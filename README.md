@@ -8,8 +8,8 @@ as first-class platforms. The name `gatelo` was chosen after screening GitHub, n
 
 ## Status
 
-Pre-alpha. Phase 0 (foundations) is in progress. The skeleton runs, but it does not analyse code
-yet. The table lists only what has been built and verified.
+Pre-alpha. Phase 0 (foundations) is in progress. The skeleton runs, but it does not upload or
+store analysis results yet. The table lists only what has been built and verified.
 
 | Feature | Status |
 |---|---|
@@ -17,13 +17,14 @@ yet. The table lists only what has been built and verified.
 | `gatelo-server`: health, readiness and version endpoints, embedded UI shell, security headers (CSP, no inline script or style) | Built |
 | PostgreSQL schema (migration `0001_init`: 29 tables, 48 partitions; applied on start) | Built |
 | Job queue library (leases, heartbeat, fencing token, backoff) | Built; no worker loop yet |
-| `gatelo` CLI: `gatelo version`, `gatelo scan --local` | Built. `gatelo scan --local` imports SARIF and coverage files that other tools produced; it does not run any engine and does not upload to a server |
-| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built as a library; no engines listed yet; no signature verification |
+| `gatelo` CLI: `gatelo version`, `gatelo scan --local` | Built. `gatelo scan --local` imports SARIF and coverage files that other tools produced, and can run Gitleaks with `--engine gitleaks`; it does not upload to a server |
+| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built; used by `gatelo scan --engine`; Gitleaks 8.30.1 is the only engine listed; no signature verification |
 | Tree-sitter spike (`spikes/treesitter/`) | Done: pure-Go runtime chosen, behind an interface |
 | Issue-tracking matcher (`internal/server/tracking`) | Prototype: a pure library with unit tests and a replay on real git history (`spikes/tracking/`); not connected to the server |
 | MSBuild analyzer injection spike (`spikes/msbuild/`) | Done on macOS with the .NET SDK; not tested on Windows or with `msbuild.exe` |
 | Scanner libraries (`internal/scanner/`): finding model, SARIF 2.1.0 import and export, changed-line (new code) set from `git diff`, coverage import (LCOV, Cobertura, OpenCover, Go cover), `gatelo.yml` parsing, local quality gate, cross-engine deduplication | Built with unit and fuzz tests; called by `gatelo scan --local`. SARIF and coverage test fixtures are hand-written, not captured engine output. Deduplication merges findings from different engines when they share a canonical rule ID; the rule map and engine precedence come from the `dedup:` section of `gatelo.yml`. No built-in rule map ships yet |
-| Engine adapters, server upload from `gatelo scan`, ingest | Not started |
+| Engine adapters (`internal/scanner/runner`) | Gitleaks only (directory tree, not git history). Tested with fake engines; the real Gitleaks binary has not yet been run through it |
+| Server upload from `gatelo scan`, ingest | Not started |
 | GitHub integration | Not started |
 | Azure DevOps integration | Not started |
 
@@ -58,14 +59,83 @@ bin/gatelo scan --local --sarif results.sarif --coverage lcov.info --base origin
 | `--config FILE` | Path to `gatelo.yml`. Without it, `gatelo.yml` in the root is used when present, otherwise defaults. |
 | `--sarif FILE` | SARIF 2.1.0 input; repeatable. |
 | `--coverage FILE` | LCOV, Cobertura, OpenCover or Go cover input; repeatable. |
+| `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. Only `gitleaks`. |
 | `--base REF` | Git ref to diff against (merge base). Without it, every finding counts as new code, and coverage on new code has no data, so a new-line coverage condition is reported as `NO DATA` and does not fail the gate. |
 | `--out FILE` | Write the merged, deduplicated findings as SARIF 2.1.0. |
 | `--root DIR` | Directory to analyse; default is the current directory. It can be a subdirectory of the git repository. Paths in SARIF and coverage files, and relative `--config`, `--sarif`, `--coverage` and `--out` paths, are relative to it. |
 
 Exit codes: `0` gate passed, `1` gate failed, `2` usage or input error. The local gate is
 advisory: a pull request author can change `gatelo.yml`, so it is not a tamper-resistant gate. With
-neither `--sarif` nor `--coverage` the command reports that there is nothing to analyse and exits
-`2`. With coverage but no SARIF it prints a warning and still evaluates the gate.
+none of `--sarif`, `--coverage` and `--engine` the command reports that there is nothing to analyse
+and exits `2`. With coverage but neither SARIF nor an engine it prints a warning and still evaluates
+the gate.
+
+#### Engines
+
+```bash
+bin/gatelo scan --local --engine gitleaks
+```
+
+The first use of an engine downloads it from the URL in [`engines.lock`](engines.lock) (embedded in
+the binary) and verifies its size and SHA-256; signatures are not verified. If an engine cannot be
+provisioned, fails, times out (10 minutes) or writes missing or unreadable SARIF, the command prints
+the reason, exits `2` and does not evaluate the gate. Engines get only `PATH`, `HOME`, `TMPDIR`,
+`TEMP`, `TMP`, `LANG`, `LC_ALL` (and `SystemRoot` on Windows), so proxy settings are not passed to
+them. They are not sandboxed and network access is not blocked.
+
+Gitleaks scans the files in the root, not git history. Secret values are redacted, and every leak is
+rated `major`. Gatelo pins Gitleaks to its built-in default rules,
+`gitleaks:allow` comments are ignored, a `.gitleaks.toml` in the root is ignored with a warning, and a
+`.gitleaksignore` in the root makes the engine fail (exit `2`) because Gitleaks has no flag to ignore
+it. Gatelo reads artifact paths as file paths, preserving percent escapes, scheme-like prefixes,
+and Unix backslashes. Each reported path must name an existing regular file under the scan root,
+with no symlink components. Gitleaks can skip unreadable files or directories and still report
+success. Its default rules also skip some paths by name. A pull request author can still change
+`gatelo.yml` (including `dedup`). Validation and scanning use the live checkout, and runtime
+behavior on Windows is untested. On Unix, processes left in the engine's process group are killed
+when it ends; this is cleanup, not containment. The real Gitleaks binary has not been run through
+the adapter yet; see the [threat model](docs/threat-model.md).
+
+With `--base`, Gatelo maps the lines changed between the merge base of `--base` and `HEAD`, and
+a finding counts as new code when:
+
+- any line in its reported range is new or changed;
+- it names no line and its file was touched at all. Gitleaks reports file rules such as
+  `pkcs12-file` with every region field `0`; a missing region or a region without a start line is
+  treated the same. Touched means added, renamed, copied, changed in type or content since the
+  merge base, changed in the checkout, or untracked;
+- its path has no exact byte match in Git's checkout path list;
+- its file is untracked, missing or unreadable when Gatelo compares the checkout, or its
+  checkout bytes differ from the HEAD blob. The whole file is then new.
+
+A finding without a line on a file that is unchanged since the merge base is existing code. When
+`dedup` merges findings, the one kept is new if any of them was.
+
+Gatelo runs Git from the top level of the working tree, so neither the scan root nor
+`diff.relative` can drop paths from the diff. Every Git command gets fixed options that override
+configuration that changes diff output (header prefixes, `diff.relative`, algorithm, order file,
+colour, inter-hunk context, external diff and textconv drivers, `core.quotePath`, submodules).
+Replace refs, `info/grafts` and the commit-graph file are ignored. Every inherited `GIT_*`
+variable is dropped, including `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, object directory,
+replace-ref and `GIT_CONFIG_*` parameter variables, except `GIT_CONFIG_GLOBAL`,
+`GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM`, which only choose the runner's own configuration
+files. If the top level and prefix Git reports do not lead back to the scan root (for example
+because `core.worktree` points elsewhere), or Git fails, the scan exits `2`.
+
+What `--base` still gets wrong:
+
+- **Fails open:** without `--base`, `new_code.base` comes from `gatelo.yml` in the checkout,
+  which the pull request controls. CI should always pass `--base`, as a commit SHA.
+- **Fails open:** in a shallow clone Git can pick an older merge base, and a line deleted on the
+  base branch after it and re-added by the pull request then counts as existing. Fetch full
+  history (`fetch-depth: 0`). If the clone is too shallow for any merge base, the scan exits `2`.
+- **Fails open:** the checkout is not snapshotted. A process that rewrites files after the engine
+  ran, or a build step that moves the base ref, plants a nested `.git` or edits the repository,
+  decides what Git reports. Run the scan before untrusted build steps.
+- **Fails closed (noisy):** every file converted on checkout (`core.autocrlf`, Git LFS pointers,
+  `ident`, other filters) differs from its HEAD blob and counts as new in full. A conversion such
+  as `working-tree-encoding` can also change what Gitleaks detects in the first place.
+- **Fails closed:** Git older than 2.28 lacks `--no-relative`, so the scan exits `2`.
 
 Two engines often report the same problem under different rule IDs. Map them to one canonical
 rule in `gatelo.yml` and the scan keeps one finding per location:
@@ -97,6 +167,7 @@ yet. See [SECURITY.md](SECURITY.md) and [docs/threat-model.md](docs/threat-model
 |---|---|---|
 | `GATELO_DATABASE_URL` | none, required | PostgreSQL connection URL. The server exits if it is not set. |
 | `GATELO_LISTEN` | `:8080` | Listen address. |
+| `GATELO_CACHE_DIR` | `<user cache dir>/gatelo/engines` | `gatelo scan --engine`: where downloaded engines are cached. |
 
 ### Development
 

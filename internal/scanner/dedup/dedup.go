@@ -77,7 +77,9 @@ func Dedup(fs []model.Finding, precedence []string) (kept, dropped []model.Findi
 		totalSort(members)
 		best, bestRank := model.Severity(""), -1
 		allSuppressed := true
+		anyNew := false
 		for _, f := range members {
+			anyNew = anyNew || f.IsNewCode
 			if r := f.Severity.Rank(); r > bestRank {
 				best, bestRank = f.Severity, r
 			}
@@ -93,6 +95,7 @@ func Dedup(fs []model.Finding, precedence []string) (kept, dropped []model.Findi
 			}
 			if firstWinner {
 				f.Severity = best
+				f.IsNewCode = anyNew
 				if !allSuppressed {
 					f.Suppressed = nil
 				}

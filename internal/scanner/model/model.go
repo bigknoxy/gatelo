@@ -120,19 +120,49 @@ type BranchCount struct {
 type Coverage map[string]*FileCoverage
 
 // LineSet is a set of 1-based line numbers per repo-relative file path. It is
-// used for the new-code (changed lines) set.
+// used for the new-code (changed lines) set. A present path with a nil set
+// includes every positive line. A present path with an empty set was touched
+// (added, renamed, copied, type change) without a specific new line.
 type LineSet map[string]map[int]struct{}
 
 // Has reports whether the set contains the line of the file.
 func (s LineSet) Has(path string, line int) bool {
-	_, ok := s[path][line]
+	lines, exists := s[path]
+	if exists && lines == nil {
+		return line > 0
+	}
+	_, ok := lines[line]
 	return ok
+}
+
+// Intersects reports whether any line within the inclusive range is present.
+// It is the single new-code rule for findings. A start of zero or less means
+// the finding names no line (a path-only finding, or a missing region): it is
+// about the whole file and intersects whenever the path is present at all.
+func (s LineSet) Intersects(path string, start, end int) bool {
+	lines, exists := s[path]
+	if start <= 0 {
+		return exists
+	}
+	if exists && lines == nil {
+		return true
+	}
+	end = max(start, end)
+	for line := range lines {
+		if start <= line && line <= end {
+			return true
+		}
+	}
+	return false
 }
 
 // Add puts the line of the file into the set.
 func (s LineSet) Add(path string, line int) {
-	m := s[path]
-	if m == nil {
+	m, exists := s[path]
+	if exists && m == nil {
+		return
+	}
+	if !exists {
 		m = make(map[int]struct{})
 		s[path] = m
 	}

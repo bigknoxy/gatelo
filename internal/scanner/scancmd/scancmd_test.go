@@ -41,6 +41,9 @@ func TestUsageErrors(t *testing.T) {
 
 func TestLocalScanEndToEnd(t *testing.T) {
 	root, base := testRepo(t)
+	git(t, root, "add", "src.go")
+	git(t, root, "commit", "-m", "change source")
+
 	write(t, root, "gatelo.yml", "version: 1\ngate:\n  conditions:\n    - metric: new_findings\n      min_severity: major\n      op: gt\n      threshold: 1\n    - metric: new_line_coverage\n      op: lt\n      threshold: 80\n")
 	write(t, root, "input.sarif", fixtureSARIFResults("tool", findingSpec{"R1", 2, false}, findingSpec{"R2", 1, false}))
 	write(t, root, "coverage.info", "SF:src.go\nDA:2,1\nend_of_record\n")

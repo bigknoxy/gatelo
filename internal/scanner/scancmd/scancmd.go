@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -28,6 +27,7 @@ Options:
   --config FILE       configuration file (default: gatelo.yml when present)
   --sarif FILE        SARIF 2.1.0 input (repeatable)
   --coverage FILE     coverage input, format auto-detected (repeatable)
+  --engine NAME       run a pinned engine: gitleaks (repeatable)
   --base REF          calculate new code relative to REF
   --out FILE          write merged findings as SARIF 2.1.0
   --root DIR          repository root (default: current directory)
@@ -51,11 +51,12 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() { fmt.Fprint(stderr, usage) }
 	var local bool
 	var configPath, base, out, root string
-	var sarifPaths, coveragePaths paths
+	var sarifPaths, coveragePaths, engineNames paths
 	fs.BoolVar(&local, "local", false, "")
 	fs.StringVar(&configPath, "config", "", "")
 	fs.Var(&sarifPaths, "sarif", "")
 	fs.Var(&coveragePaths, "coverage", "")
+	fs.Var(&engineNames, "engine", "")
 	fs.StringVar(&base, "base", "", "")
 	fs.StringVar(&out, "out", "", "")
 	fs.StringVar(&root, "root", ".", "")
@@ -72,6 +73,12 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 	if !local {
 		fmt.Fprintln(stderr, "gatelo scan: server upload is not built yet; use --local")
+		return 2
+	}
+	selected, err := selectEngines(engineNames)
+	if err != nil {
+		fmt.Fprintf(stderr, "gatelo scan: %v\n", err)
+		fs.Usage()
 		return 2
 	}
 	absRoot, err := filepath.Abs(root)
@@ -94,14 +101,14 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if len(coveragePaths) == 0 {
 		coveragePaths = append(coveragePaths, cfg.Coverage...)
 	}
-	if len(sarifPaths) == 0 && len(coveragePaths) == 0 {
-		fmt.Fprintln(stderr, "gatelo scan: nothing to analyse: provide --sarif or --coverage")
+	if len(sarifPaths) == 0 && len(coveragePaths) == 0 && len(selected) == 0 {
+		fmt.Fprintln(stderr, "gatelo scan: nothing to analyse: provide --sarif, --coverage or --engine")
 		return 2
 	}
 	if base == "" {
 		base = cfg.NewBase
 	}
-	if len(sarifPaths) == 0 {
+	if len(sarifPaths) == 0 && len(selected) == 0 {
 		fmt.Fprintln(stderr, "gatelo scan: no SARIF input; nothing was analysed")
 	}
 	findings, sarifSkipped, err := importSARIF(absRoot, sarifPaths)
@@ -114,11 +121,11 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "gatelo scan: SARIF %q: skipped %d item(s)\n", sarifPaths[i], n)
 		}
 	}
-	findings = dedup.Canonicalize(findings, dedup.Map(cfg.CanonicalRules))
-	findings, dropped := dedup.Dedup(findings, cfg.Precedence)
-	if len(dropped) > 0 {
-		fmt.Fprintf(stderr, "gatelo scan: deduplicated %d finding(s)\n", len(dropped))
+	engineFindings, ok := runEngines(selected, absRoot, stderr)
+	if !ok {
+		return 2 // an engine that did not complete must never reach the gate
 	}
+	findings = append(findings, engineFindings...)
 	var newLines model.LineSet
 	if base == "" {
 		for i := range findings {
@@ -131,15 +138,18 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "gatelo scan: new code: %v\n", err)
 			return 2
 		}
-		newLines, err = rootRelativeLines(absRoot, res.Lines)
-		if err != nil {
-			fmt.Fprintf(stderr, "gatelo scan: new code: %v\n", err)
-			return 2
-		}
+		newLines = rootRelativeLines(res.Prefix, res.Lines)
 		for i := range findings {
 			f := &findings[i]
-			f.IsNewCode = newLines.Has(f.Location.Path, f.Location.StartLine)
+			loc := f.Location
+			_, known := res.KnownPaths[loc.Path]
+			f.IsNewCode = !known || newLines.Intersects(loc.Path, loc.StartLine, loc.EndLine)
 		}
+	}
+	findings = dedup.Canonicalize(findings, dedup.Map(cfg.CanonicalRules))
+	findings, dropped := dedup.Dedup(findings, cfg.Precedence)
+	if len(dropped) > 0 {
+		fmt.Fprintf(stderr, "gatelo scan: deduplicated %d finding(s)\n", len(dropped))
 	}
 	cov, coverageSkipped, err := importCoverage(absRoot, coveragePaths)
 	if err != nil {
@@ -177,24 +187,17 @@ func Run(args []string, stdout, stderr io.Writer) int {
 }
 
 // rootRelativeLines converts git-top-level paths to paths relative to root.
-func rootRelativeLines(root string, lines model.LineSet) (model.LineSet, error) {
-	cmd := exec.Command("git", "-C", root, "rev-parse", "--show-prefix")
-	b, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git root prefix: %w", err)
-	}
-	prefix := strings.TrimSpace(string(b))
+func rootRelativeLines(prefix string, lines model.LineSet) model.LineSet {
 	if prefix == "" {
-		return lines, nil
+		return lines
 	}
-	prefix = strings.TrimSuffix(filepath.ToSlash(prefix), "/") + "/"
 	out := model.LineSet{}
 	for path, set := range lines {
 		if strings.HasPrefix(path, prefix) {
 			out[strings.TrimPrefix(path, prefix)] = set
 		}
 	}
-	return out, nil
+	return out
 }
 
 func loadConfig(root, requested string) (*config.Config, error) {

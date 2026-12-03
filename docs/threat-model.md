@@ -1,6 +1,6 @@
 # Gatelo threat model
 
-> **Status: design stage.** This is the Phase 0 threat model required by `docs/implementation-plan.md` §4.8. **Nothing described here is built.** Every mitigation is either **Planned** (it is in the plan, and the table gives the phase that delivers it) or a **Gap** (it is not in the plan; this document proposes it, and the plan has to change before it counts).
+> **Status: mostly design.** This is the Phase 0 threat model required by `docs/implementation-plan.md` §4.8. Parts of the scanner are now built, including an engine runner with a Gitleaks adapter ([§4.1](#41-built-today-the-engine-runner)); the server-side analysis, decoration and enforcement controls are not. Every mitigation is either **Planned** (it is in the plan, and the table gives the phase that delivers it) or a **Gap** (it is not in the plan; this document proposes it, and the plan has to change before it counts). A row that says **Built (partial)** names what exists in code today; everything else in that row does not.
 >
 > Written 2026-12-02 from `docs/implementation-plan.md` (§4.1, §4.5–§4.8, with §2, §4.3, §4.4, §4.9, §6, §9 where needed) and `docs/research/05-plan-critique.md`. Platform facts were checked against `docs/research/03-github-and-azure-devops-integration.md`. Where those sources mark a platform fact as unverified, this document says **unverified**. Re-check those facts before relying on them.
 
@@ -121,10 +121,10 @@ flowchart LR
     srvIngest -->|"TB7"| outbound
 ```
 
-| ID | Boundary | What crosses it | Planned controls (nothing built) |
+| ID | Boundary | What crosses it | Planned controls (see §4.1 for what is built) |
 |---|---|---|---|
 | TB1 | PR content → CI job | Code, `gatelo.yml`, pipeline YAML (when the PR can edit it), build scripts, tests, suppression comments | Serverless mode labelled advisory (§4.1). In server mode, gate and profile come from the server (§4.8). Enforced setups use protected pipelines (§4.8). |
-| TB2 | Engine supply chain → CI job | Engine binaries, runtimes, the scanner image | `engines.lock` with version, URL, SHA-256 and signature, verified before execution and reviewed on every bump (§4.1, §4.7) |
+| TB2 | Engine supply chain → CI job | Engine binaries, runtimes, the scanner image | `engines.lock` with version, URL, SHA-256 and signature, verified before execution and reviewed on every bump (§4.1, §4.7). Built (partial): size and SHA-256 are verified before execution, with a race between that check and execution; signatures are not verified (§4.1 below) |
 | TB3 | CI job → `gatelo-server` | The analysis bundle and the upload credential | GitHub OIDC exchange or ADO project token. Claim verification. Size, schema and path checks. Forks flagged untrusted (§4.5–§4.8). |
 | TB4 | CI job → platform (serverless mode only) | Checks, statuses and comments posted with the CI's own token | None that make this a control. It is advisory by design (§4.1). |
 | TB5 | Platform ↔ `gatelo-server` | In: webhooks and service hooks, OIDC signing keys, build verification answers. Out: checks, statuses, threads, source fetches. | GitHub App and Entra SP/MI or PAT. Immutable repository IDs. Batching and rate-limit handling (§4.3, §4.5, §4.6). Webhook authentication is a **Gap** (S6). |
@@ -133,6 +133,58 @@ flowchart LR
 | TB8 | `gatelo-server` → storage | Stored platform credentials, source cache, bundles, audit rows | Tokens hashed at rest (§4.7). How credentials are stored is a **Gap** (I5). |
 
 **There is no boundary inside the CI job.** The plan does not create one between PR code (builds, tests), the engines and the scanner. They run as the same user in the same job, and that is the root cause of T3 and I3. A protected pipeline prevents edits to the pipeline. It does not stop PR code that the pipeline executes.
+
+### 4.1 Built today: the engine runner
+
+`gatelo scan --local --engine gitleaks` runs one pinned engine over the checkout (`internal/scanner/runner`, `internal/scanner/runner/gitleaks`, `internal/scanner/scancmd`). It has been tested with fake engines only. **The real Gitleaks binary has not been run through the adapter yet**, so what this section says about Gitleaks' own behaviour (flags, configuration loading, redaction, SARIF paths) comes from its source, not from a run.
+
+**What it does**
+- Verifies the engine's size and SHA-256 against the embedded `engines.lock` before it is used.
+- Gives the engine an allow-listed environment: `PATH`, `HOME`, `TMPDIR`, `TEMP`, `TMP`, `LANG`, `LC_ALL`, and `SystemRoot` on Windows. CI tokens and engine configuration variables are not passed.
+- Writes the engine's output to a private temporary directory that must lie outside the analysed root.
+- Stops the engine after 10 minutes. On Unix it runs the engine in its own process group and kills that group on timeout, on interrupt, `SIGTERM` or `SIGHUP`, and after every exit, successful or not. On Linux the engine process also gets `SIGKILL` if `gatelo` itself is killed. This is cleanup hygiene, not containment: a process can leave the group.
+- Fails closed: if an engine cannot be provisioned, fails, times out, or writes missing, unreadable or partly importable SARIF, the command exits `2` and the gate is not evaluated.
+- Pins Gitleaks' configuration: it passes `--config` with a file in the private directory that only extends the built-in default rules, and `--ignore-gitleaks-allow`. A `.gitleaks.toml` in the analysed root is ignored, with a warning. A `.gitleaksignore` in the analysed root cannot be switched off by a flag, so the run fails before the engine starts.
+- Asks Gitleaks for full redaction (`--redact=100`) and omits SARIF snippets from imported findings.
+- Reads Gitleaks artifact paths as file paths, preserving percent escapes, scheme-like prefixes, and Unix backslashes. Windows backslashes become path separators. Path checks enforce root containment and require each reported path to name an existing regular file with no symlink components.
+
+**New code under `--base`.** The property is that content or configuration of the analysed repository cannot make an engine finding on added or changed content count as existing code. Where Gatelo cannot trust the mapping it fails closed: the finding counts as new, or the scan exits `2`.
+- Gatelo computes the lines changed between the merge base of `--base` and `HEAD`. A finding is new when any line in its reported range is new or changed.
+- A finding that names no line is new when its file was touched at all: added, renamed, copied, changed in type or content since the merge base, changed in the checkout, or untracked. Gitleaks reports file rules such as `pkcs12-file` with every region field `0`. A missing region and a region without a start line are treated the same way. A finding without a line on a tracked file that is unchanged since the merge base is existing code.
+- A reported path with no exact byte match in Git's checkout path list counts as new.
+- Untracked files, files missing or unreadable when Gatelo compares the checkout, and checkout files whose raw bytes differ from the HEAD blob count as new in full. Gatelo compares raw bytes itself, without checkout filters. The open handle must be a regular file and the same file Gatelo checked before opening it, so a path swapped for a symlink or another file in between counts as new in full.
+- When `dedup` merges findings, the representative is new if any member was.
+
+**Git environment under `--base`.**
+- Git runs from the top level of the working tree, and paths are mapped back to the scan root, so the scan root and `diff.relative` cannot drop paths from the diff. If the top level and prefix Git reports do not lead back to the scan root (for example through `core.worktree` or a `.git` file pointing elsewhere), the scan exits `2`.
+- Every Git command gets fixed options that override configuration that changes diff output: header prefixes (`diff.noprefix`, `diff.mnemonicPrefix`, `diff.srcPrefix`, `diff.dstPrefix`), `diff.relative`, rename detection, algorithm, `diff.orderFile`, colour, inter-hunk context, `diff.external` and textconv drivers, `core.quotePath`, `diff.ignoreSubmodules`. `diff.suppressBlankEmpty` only changes context lines, and Gatelo asks for none.
+- Replace refs (`GIT_NO_REPLACE_OBJECTS=1`, `--no-replace-objects`, `core.useReplaceRefs=false`), `info/grafts` (`GIT_GRAFT_FILE` set to the null device) and the commit-graph file (`core.commitGraph=false`) are ignored, so the repository cannot give a commit different parents or contents than its objects hold.
+- Every inherited `GIT_*` variable is dropped, including `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_REPLACE_REF_BASE`, `GIT_EXTERNAL_DIFF` and the `GIT_CONFIG_PARAMETERS`/`GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_*`/`GIT_CONFIG_VALUE_*` variables. `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM` are kept: they only choose the runner's own configuration files, which the repository cannot write, and every key that affects the diff is overridden on the command line anyway.
+- A Git failure, or a history too shallow for any merge base, exits `2`.
+
+**What it does not do**
+- **No sandbox.** The engine runs as the user running the scan and can read and write whatever that user can, including the checkout.
+- **Network access is not blocked.**
+- **Verify-then-execute race on the cache.** Verification ends before the engine is started. A process running as the same user (T3), or any user who can write to a shared cache, can swap the file in between.
+- **No owner or ACL check on the cache directory on Windows.**
+- **No Windows job object**, so processes started by an engine survive a timeout, a cancellation or a normal exit.
+- **The Windows environment is incomplete:** `USERPROFILE`, `LOCALAPPDATA`, `APPDATA`, `WINDIR`, `PATHEXT` and `ComSpec` are not passed. Windows code is compiled but its behaviour is not tested.
+- **No cleanup guarantee.** A process that leaves the group (`setsid`) survives. If `gatelo` is killed with `SIGKILL`, processes started by the engine survive on Linux, and the engine itself survives too on macOS.
+- **No checkout snapshot.** The engine and new-code validation read the live tree at different times. Gitleaks can read a `.gitleaksignore` created by another process after the check.
+- **Gitleaks can skip unreadable files and directories** and still report success. An `ok` engine status can therefore represent a partial scan.
+- **The built-in Gitleaks rules skip some paths by name** through their own allow-list. Checkout conversions such as `working-tree-encoding` can change what the engine detects.
+- **Deduplication configuration from the pull request can merge findings.** `dedup.canonical_rules` and `dedup.precedence` in `gatelo.yml` control grouping and which source represents a group. The representative retains the highest severity and the new-code status of the group.
+- **`--base` excludes existing leaks by design.** A finding whose reported range lies entirely on unchanged lines, or a finding without a line on an unchanged file, is existing code.
+- **`--base` still fails open in these cases:**
+  - Without `--base`, `new_code.base` comes from `gatelo.yml` in the checkout, which the pull request controls. A pull request can name its own head, or any commit, as the base. CI must always pass `--base` as a commit SHA.
+  - In a shallow clone Git can pick an older merge base. A line deleted on the base branch after that commit and re-added by the pull request then counts as existing. CI must fetch full history (`fetch-depth: 0`).
+  - The checkout is not snapshotted. A process that rewrites files after the engine ran, or a build step that moves the base ref, plants a nested `.git`, or edits objects, refs or configuration before the scan, decides what Git reports. The scan must run before untrusted build steps.
+- **`--base` fails closed, noisily, in these cases:**
+  - Every file converted on checkout (`core.autocrlf`, Git LFS pointers, `ident`, other clean or smudge filters) differs from its HEAD blob and counts as new in full.
+  - Git older than 2.28 lacks `--no-relative`, so the scan exits `2`.
+- **Not tested:** commit-graph forgery (it is switched off, not exercised), the Git path on Windows (including the null device as graft and order file), and real Gitleaks line numbers.
+- **The PR author still controls the gate** in serverless mode: `gatelo.yml`, the workflow and the scan step (§6.2).
+- **No signature verification** of engines.
 
 ---
 
@@ -161,8 +213,8 @@ flowchart LR
 | T2 | The scanner selects engines and rules from config in the PR's checkout (§4.1: "selects engines from the active quality profile"). A weaker profile runs, and the server then applies the correct thresholds to fewer findings. | PR author | Planned: the profile hash is stored with each analysis (§4.4). Gap: the plan does not say that the scanner fetches the profile from the server in server mode, or that the server rejects or flags a hash mismatch. | Planned + Gap | 2a |
 | T3 | PR code runs inside the scan job: `gatelo exec -- dotnet build`, Maven/Gradle builds, and test runs that produce coverage. It can change the scanner's inputs, outputs or engine cache, and can read the job's credentials. This holds even when the pipeline itself is protected. | PR author, fork contributor | Gap: the plan has no mitigation. Proposed: run the engines that need no build before any PR code executes. Keep upload credentials out of the environment of build and test subprocesses. Mark findings and measures that depend on executed PR code (build-coupled engines, coverage, test results) in the bundle and in the UI. Document that gate conditions on them are not tamper-resistant. | Gap | 1 / 2a |
 | T4 | Bundle content is forged: findings removed, coverage inflated, engine versions or statuses misreported. | Malicious uploader, PR author, compromised CI token | Claim verification (S3, S4), schema validation (§4.7), and `engines.lock` and profile hashes for each analysis (§4.4). Residual: no server-side check can prove a bundle's findings are complete (§4.8). | Planned (partial) | 2a / 2b |
-| T5 | An engine is made to fail, time out or analyse only part of the tree, for example with a crafted file or a path-scoped scan, so findings go missing. | PR author, fork contributor, compromised engine | Planned: each bundle carries per-engine status, version, rule-set hash and the set of files analysed, and old issues close only within that scope (§4.4, critique §6). Gap: the plan does not define the gate result when a required engine failed, or when a changed file is missing from every engine's analysed set. Proposed: the gate result is `error` or failed, never passed. | Planned + Gap | 2a |
-| T6 | The PR adds inline suppressions or changes engine configuration (for example, analyzer settings read by the build). | PR author | Planned: inline suppressions are allowed, counted, can be disallowed per rule, and can be used as a gate condition (§4.8). Gap: engine and analyzer configuration files in the repository are not addressed. | Planned + Gap | n/a |
+| T5 | An engine is made to fail, time out or analyse only part of the tree, for example with a crafted file or a path-scoped scan, so findings go missing. | PR author, fork contributor, compromised engine | Planned: each bundle carries per-engine status, version, rule-set hash and the set of files analysed, and old issues close only within that scope (§4.4, critique §6). Gap: the plan does not define the gate result when a required engine failed, or when a changed file is missing from every engine's analysed set. Proposed: the gate result is `error` or failed, never passed. Built (partial) in `gatelo scan --local`: a required engine that fails, times out or writes output that cannot be fully imported ends the run with exit `2` and no gate (§4.1). The set of files an engine analysed is not recorded or checked. | Planned + Gap | 2a |
+| T6 | The PR adds inline suppressions or changes engine configuration (for example, analyzer settings read by the build). | PR author | Planned: inline suppressions are allowed, counted, can be disallowed per rule, and can be used as a gate condition (§4.8). Gap: engine and analyzer configuration files in the repository are not addressed in general. Built (partial) for Gitleaks: `.gitleaks.toml` is ignored, `gitleaks:allow` comments are ignored, and a `.gitleaksignore` in the analysed root fails the run (§4.1). Such suppressions are therefore not counted or allowed per rule. | Planned + Gap | n/a |
 | T7 | A malicious engine is released upstream (plan §2: Trivy 0.69.4), or the download host or mirror is compromised. | Compromised engine binary | `engines.lock` pins version, URL, SHA-256 and signature. Engines are verified before execution, reviewed on every bump, and run without network access unless they need it. An air-gapped scanner image is provided, and revocation releases ship fast (§4.1, §4.7, §9). | Planned | 0 (lock and checksum); signatures and no-network: n/a |
 | T8 | Unpinned code sits on the engine path. Runtimes come from the agent when provisioning them is "not practical" (§4.1). Analyzers or plugins may also resolve from the project's own dependencies: the plan does not say whether ESLint plugins or Roslyn analyzer packages are pinned in `engines.lock`. | Compromised engine binary, PR author | Planned: pinned runtimes "where practical", plus a Phase 0 spike (§4.1, §6). Gap: record the runtime's identity and version in the bundle, and state which engine components sit outside `engines.lock`. | Planned + Gap | 0 |
 | T9 | The `gatelo` binary, scanner image, `gatelo/scan-action` or ADO extension is tampered with. | Supply-chain attacker | Planned: releases signed with cosign, with SLSA provenance and an SBOM per release (§4.7). The Action verifies the binary's checksum (§4.5). Gap: a checksum fetched from the same place as the binary only detects corruption. Proposed: the Action and tasks verify the cosign signature, and the docs tell users to pin the Action to a commit. | Planned + Gap | 0 / 1 |
@@ -186,9 +238,9 @@ flowchart LR
 
 | ID | Threat | Actor | Mitigation | Status | Phase |
 |---|---|---|---|---|---|
-| I1 | Secrets found by Gitleaks leak through the bundle, the `CodeAnalysisLogs` artifact (published by default, §2 and §4.6), check annotations, PR comments or the SARIF upload. | Anyone who can read the PR or the build artifacts | Planned: secrets are stored redacted on the server (§4.7). Gap: redact in the scanner, before it writes SARIF, the bundle, the artifact or any decoration. | Planned + Gap | 1 |
+| I1 | Secrets found by Gitleaks leak through the bundle, the `CodeAnalysisLogs` artifact (published by default, §2 and §4.6), check annotations, PR comments or the SARIF upload. | Anyone who can read the PR or the build artifacts | Planned: secrets are stored redacted on the server (§4.7). Gap: redact in the scanner, before it writes SARIF, the bundle, the artifact or any decoration. Built (partial): Gitleaks is run with `--redact=100` and SARIF snippets are not imported; not yet checked against the real binary. The engine's stderr tail is printed as is, apart from control characters. | Planned + Gap | 1 |
 | I2 | The server can read all source in the repositories it is connected to (App `contents: read`, an SP with Basic access) and caches it. A server user may then see code they cannot see on the platform. | UI user, server admin | Planned: per-project permissions (§4.3). Gap: the plan does not say server permissions follow platform permissions. Proposed: deny by default, with optional sync from the platform. | Planned + Gap | 2a |
-| I3 | PR code or engines can read credentials in the scan job: the OIDC token (issued per job, research 03), the upload token, `System.AccessToken`, `GITHUB_TOKEN`. | PR author, compromised engine | Planned: on GitHub, a short-lived upload token and no stored secret (§4.5). Engines run without network unless they need it (§4.1). Gap: the plan does not keep credentials out of the environment of engine, build and test subprocesses. The ADO upload token is a stored secret that every step mapping it can read. | Planned + Gap | 1 / 2a / 2b |
+| I3 | PR code or engines can read credentials in the scan job: the OIDC token (issued per job, research 03), the upload token, `System.AccessToken`, `GITHUB_TOKEN`. | PR author, compromised engine | Planned: on GitHub, a short-lived upload token and no stored secret (§4.5). Engines run without network unless they need it (§4.1). Gap: the plan does not keep credentials out of the environment of engine, build and test subprocesses. The ADO upload token is a stored secret that every step mapping it can read. Built (partial): engines get an allow-listed environment (§4.1). That does not stop an engine from reading credentials from files or other processes, and the network is not blocked. | Planned + Gap | 1 / 2a / 2b |
 | I4 | PR decoration discloses security findings. On public repositories that makes them public. | Anyone who can read the PR | Gap: an option to keep vulnerability details out of comments and annotations (a count only, plus a link to the server). | Gap | 2a |
 | I5 | Platform credentials at rest on the server (GitHub App private key, webhook secret, ADO SP secret, ADO Server PAT), and in backups. | Server admin, an attacker with database or backup access | Planned: the server's own issued tokens are hashed (§4.7). Gap: outbound credentials cannot be hashed, and the plan does not say how they are stored (encryption, external secret store). Backups (§4.9) contain them. | Gap | 2a |
 | I6 | Traffic the server sends out: user webhooks (SSRF, data sent to arbitrary URLs), source sent to an AI provider, telemetry. | UI user who can configure webhooks, admin | Planned: AI is optional, off by default and bring-your-own-model (§3, Phase 6). Telemetry is off by default (§7). Gap: an egress allow-list for webhooks, and limits on who can configure them. | Planned + Gap | 2a / 6 |
@@ -201,7 +253,7 @@ flowchart LR
 | D1 | A flood of uploads, or very large bundles, fills the PostgreSQL queue. Because ingest is serialized per branch, one branch's backlog delays its verdicts. | Malicious uploader, compromised CI token | Planned: size limits (§4.7). Gap: rate limits and quotas per token and per project. | Planned + Gap | 2a |
 | D2 | Many PRs exhaust platform rate limits: on GitHub, content creation is about 80 per minute and 500 per hour; on ADO, 200 TSTUs per identity per 5 minutes (research 03, verified). Verdicts are delayed, and in enforced setups a missing verdict blocks merges (fail closed). | Someone opening many PRs | Planned: batched writes, with one check, one review and one summary comment per PR (§4.5). Honour `Retry-After` and the TSTU budget (§4.6). Inline threads are capped (§4.6). | Planned | 2a / 2b |
 | D3 | A required check never reports: per-project checks on PRs that do not touch the project, or a merge queue without `merge_group` handling. | Design flaw, no attacker needed | Planned: one aggregate check or status per repository (§4.5, §4.6), and `merge_group` handling (§4.5). | Planned | 2a / 2b |
-| D4 | Pathological input makes engines run very long or crash, blocking CI. | PR author | Planned: per-engine status records timeouts (§4.4). Gap: the plan sets no time or memory limits per engine. | Planned + Gap | 1 |
+| D4 | Pathological input makes engines run very long or crash, blocking CI. | PR author | Planned: per-engine status records timeouts (§4.4). Gap: the plan sets no time or memory limits per engine. Built (partial): a 10 minute time limit per engine run and a size limit on its SARIF output; no memory limit. | Planned + Gap | 1 |
 
 ### Elevation of privilege
 
@@ -224,7 +276,7 @@ flowchart LR
 - **Server mode:** the job uploads a bundle, and the server evaluates the gate and posts the decoration (§4.2, §4.5, §4.6). Delivered in Phase 2a for GitHub and 2b for ADO.
 - **Enforced setup:** server mode plus the per-platform setup that the plan says it will document (§4.8). Three conditions apply: (a) the scan runs from a pipeline the PR cannot edit; (b) only the server's identity can satisfy the merge rule; (c) the gate and profile come from the server or the target branch.
 
-Every statement in this section describes the **planned** design. None of it holds today.
+Every statement in this section describes the **planned** design. Server mode and platform decoration are not built. Of serverless mode, only the local scan, the local gate and the Gitleaks engine runner (§4.1) exist today.
 
 ### 6.2 GitHub, serverless (advisory)
 
@@ -238,7 +290,7 @@ Every statement in this section describes the **planned** design. None of it hol
 - **Who posted the check.** It is posted with `GITHUB_TOKEN`, and "any workflow can post a same-named check with `GITHUB_TOKEN`" (critique §1). Making this check required does not turn it into a control.
 - **Fork PRs.** A fork's job has a read-only token (research 03, verified), so decoration goes through the `workflow_run` pattern, and its input artifact is controlled by the attacker (critique §2). The verdict reflects whatever the fork supplied.
 - **Triage.** There is no server, so the only way to dismiss a false positive is a suppression in the repository, which the PR author controls.
-- **Issues induced in unchanged code.** In serverless mode, new code means the set of changed lines. Matching against a baseline needs the server (§4.4).
+- **Issues induced in unchanged code.** In serverless mode, new code means the set of changed lines, plus the touched files for findings without a line. Matching against a baseline needs the server (§4.4).
 
 ### 6.3 GitHub, server mode
 
@@ -321,7 +373,7 @@ These remain after every planned mitigation and every gap above is closed.
 | ID | Question | Why it matters |
 |---|---|---|
 | Q1 | What does an "untrusted" analysis (fork PR, §4.5) do to the check: pass, neutral, fail, or wait for maintainer approval? | Until this is defined, fork PR verdicts are forgeable in server mode. |
-| Q2 | What is the gate result when a required engine fails or times out, or when a changed file is in no engine's analysed set? | Without an answer, crashing an engine is a bypass (T5). |
+| Q2 | What is the gate result when a required engine fails or times out, or when a changed file is in no engine's analysed set? (`gatelo scan --local` answers the first part: exit `2`, no gate.) | Without an answer, crashing an engine is a bypass (T5). |
 | Q3 | In server mode, does the scanner fetch the profile from the server? Does the server reject or flag a profile-hash mismatch? | §4.8 promises the profile never comes from the PR head, but §4.1 selects engines in CI (T2). |
 | Q4 | What does the server do when a PR changed the pipeline definition (§4.8): fail, require approval, or only display it? | Recording the change does not enforce anything. |
 | Q5 | Can an ADO Status-check policy be restricted to the identity that posts the status? If not, how is S2 prevented? | ADO enforced mode depends on it. |
@@ -345,5 +397,5 @@ These remain after every planned mitigation and every gap above is closed.
 - `docs/implementation-plan.md`: §4.1 scanner and serverless mode, §4.3 data model, §4.4 tracking and new code, §4.5 GitHub, §4.6 Azure DevOps, §4.7 supply chain, §4.8 trust model for the gate, §4.9 operations, §6 phases, §9 risks. This is design intent only.
 - `docs/research/05-plan-critique.md`: items 1 (forgeable gate), 2 (fork PRs), 3 (merge ref versus head), 6 (partial runs), 11 (ADO auth), 15 (authorization model). The critic labels each item's confidence. Item 11 is "moderate confidence".
 - `docs/research/03-github-and-azure-devops-integration.md`: platform facts. Its V (verified), I (inference) and U (unverified) labels are carried into this document. Wherever this document says **unverified**, research 03 or plan §9 marked the fact as U, as a gap, or did not cover it.
-- No code exists, so nothing here was tested.
+- Statements about built code (§4.1 and rows marked **Built (partial)**) come from the code and its tests with fake engines. The planned design is untested.
 - Update this document whenever §4.5–§4.8 of the plan change, and close each **Gap** row either by changing the plan or by recording an explicit risk acceptance.

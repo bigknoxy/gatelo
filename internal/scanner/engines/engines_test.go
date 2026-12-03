@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -370,8 +371,21 @@ func TestRepoLockFileValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(l.Engines) != 0 {
-		t.Error("expected empty engines list")
+	e := l.Engine("gitleaks")
+	if e == nil || e.Version != "8.30.1" || e.License != "MIT" {
+		t.Fatalf("gitleaks entry: %+v", e)
+	}
+	got := map[string]bool{}
+	for _, a := range e.Artifacts {
+		got[a.OS+"/"+a.Arch] = true
+		if !strings.Contains(a.URL, "/v"+e.Version+"/") {
+			t.Errorf("url does not match version: %s", a.URL)
+		}
+	}
+	for _, p := range []string{"linux/amd64", "linux/arm64", "darwin/arm64", "darwin/amd64", "windows/amd64"} {
+		if !got[p] {
+			t.Errorf("no artifact for %s", p)
+		}
 	}
 }
 

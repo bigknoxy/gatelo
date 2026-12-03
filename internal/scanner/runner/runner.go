@@ -1,0 +1,394 @@
+// Package runner executes a provisioned analysis engine as a subprocess and
+// turns its SARIF output into findings. It fails closed: anything other than a
+// successful exit with complete, parseable SARIF is not "zero findings".
+package runner
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"gatelo/internal/scanner/model"
+	"gatelo/internal/scanner/sarif"
+)
+
+// Adapter describes how to run one engine.
+type Adapter interface {
+	// Name is the engine's name in engines.lock.
+	Name() string
+	// Argv returns the full command line (argv[0] is exe). The process runs
+	// with its working directory set to root and must write SARIF to out.
+	Argv(exe, root, out string) []string
+	// Succeeded reports whether the exit code means "ran successfully".
+	Succeeded(exitCode int) bool
+}
+
+// SeverityMapper is implemented by adapters whose engine does not report a
+// usable severity in SARIF.
+type SeverityMapper interface {
+	Severity(model.Finding) model.Severity
+}
+
+// RawPathReporter is implemented by adapters whose engine writes plain file
+// paths, not URI references, as SARIF artifact URIs.
+type RawPathReporter interface {
+	RawPaths() bool
+}
+
+// Preparer is implemented by adapters that must check the analysed tree or
+// write files before the engine starts. dir is the run's private temporary
+// directory, the one that holds the out path later given to Argv. An error
+// fails the run without starting the engine. Warnings are copied to the result.
+type Preparer interface {
+	Prepare(root, dir string) (warnings []string, err error)
+}
+
+// Status is the outcome of one engine run.
+type Status string
+
+// Statuses.
+const (
+	StatusOK      Status = "ok"
+	StatusFailed  Status = "failed"
+	StatusTimeout Status = "timeout"
+)
+
+const (
+	// DefaultTimeout bounds one engine run.
+	DefaultTimeout = 10 * time.Minute
+
+	defaultStderrBytes = 8 << 10
+	maxSARIFBytes      = 64 << 20
+	// waitDelay bounds how long Wait lingers when the engine has exited (or
+	// been killed) but something else still holds its stderr pipe.
+	waitDelay = 5 * time.Second
+)
+
+// Options tunes Run.
+type Options struct {
+	Version     string        // engine version from engines.lock, copied to the result
+	Timeout     time.Duration // 0 means DefaultTimeout
+	StderrBytes int           // size of the retained stderr tail; 0 means 8 KiB
+}
+
+// Result is the outcome of Run. Findings is only set when Status is StatusOK.
+type Result struct {
+	Engine     string
+	Version    string
+	Status     Status
+	Duration   time.Duration
+	Findings   []model.Finding
+	Reason     string // why Status is not ok
+	StderrTail string // control characters other than newline and tab are replaced
+	Warnings   []string
+}
+
+// Run executes the engine at exe against the directory root.
+func Run(ctx context.Context, a Adapter, exe, root string, opts Options) Result {
+	res := Result{Engine: a.Name(), Version: opts.Version, Status: StatusFailed}
+	start := time.Now()
+	limit := opts.StderrBytes
+	if limit <= 0 {
+		limit = defaultStderrBytes
+	}
+	stderr := &tailBuffer{max: limit}
+	status, findings, err := run(ctx, a, exe, root, opts.Timeout, stderr, &res.Warnings)
+	res.Duration = time.Since(start)
+	res.StderrTail = stderr.String()
+	res.Status = status
+	if err != nil {
+		res.Reason = err.Error()
+		return res
+	}
+	res.Findings = findings
+	return res
+}
+
+func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration, stderr io.Writer, warnings *[]string) (Status, []model.Finding, error) {
+	fail := func(format string, args ...any) (Status, []model.Finding, error) {
+		return StatusFailed, nil, fmt.Errorf(format, args...)
+	}
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	// The process runs in root, so relative paths would change meaning.
+	exe, err := filepath.Abs(exe)
+	if err != nil {
+		return fail("executable: %w", err)
+	}
+	root, err = filepath.Abs(root)
+	if err != nil {
+		return fail("root: %w", err)
+	}
+	dir, err := os.MkdirTemp("", "gatelo-engine-*") // created 0700
+	if err != nil {
+		return fail("output directory: %w", err)
+	}
+	defer os.RemoveAll(dir)
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return fail("output directory: %w", err)
+	}
+	inside, err := within(root, dir)
+	if err != nil {
+		return fail("output directory: %w", err)
+	}
+	if inside {
+		return fail("the temporary directory is inside the analysed root; set TMPDIR (TMP on Windows) outside it")
+	}
+	out := filepath.Join(dir, "result.sarif")
+	if p, ok := a.(Preparer); ok {
+		w, err := p.Prepare(root, dir)
+		*warnings = w
+		if err != nil {
+			return fail("%w", err)
+		}
+	}
+
+	argv := a.Argv(exe, root, out)
+	if len(argv) == 0 {
+		return fail("adapter returned an empty command line")
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
+	cmd.Dir = root
+	cmd.Env = allowedEnv(os.Environ(), runtime.GOOS)
+	cmd.Stdin = nil // the null device: the engine reads EOF
+	cmd.Stdout = nil
+	cmd.Stderr = stderr
+	cmd.WaitDelay = waitDelay
+	isolate(cmd)
+
+	// On Linux the parent-death signal set by isolate is tied to the thread
+	// that starts the process, so that thread must outlive the engine.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	waitErr := cmd.Run()
+	// Whatever happened, leave nothing of the engine's process group running,
+	// and do so before its output is read. The usual error is "no such process".
+	_ = killTree(cmd)
+	code := 0
+	if waitErr != nil {
+		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			return StatusTimeout, nil, fmt.Errorf("exceeded the %s time limit", timeout)
+		}
+		if runCtx.Err() != nil {
+			return fail("cancelled: %w", runCtx.Err())
+		}
+		if errors.Is(waitErr, exec.ErrWaitDelay) {
+			return fail("engine exited but left a process holding its output open")
+		}
+		var exit *exec.ExitError
+		if !errors.As(waitErr, &exit) {
+			return fail("run: %w", waitErr)
+		}
+		code = exit.ExitCode()
+		if code < 0 {
+			return fail("engine was terminated: %w", waitErr)
+		}
+	}
+	if !a.Succeeded(code) {
+		return fail("exit code %d", code)
+	}
+	raw := false
+	if r, ok := a.(RawPathReporter); ok {
+		raw = r.RawPaths()
+	}
+	findings, err := readSARIF(out, root, a.Name(), raw)
+	if err != nil {
+		return fail("%w", err)
+	}
+	if m, ok := a.(SeverityMapper); ok {
+		for i := range findings {
+			findings[i].Severity = m.Severity(findings[i])
+		}
+	}
+	return StatusOK, findings, nil
+}
+
+// readSARIF reads the engine's output. A missing, empty, invalid or partly
+// unreadable file is an error, never an empty result.
+func readSARIF(path, root, engine string, rawPaths bool) ([]model.Finding, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errors.New("engine reported success but wrote no SARIF file")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("SARIF output: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("SARIF output is not a regular file")
+	}
+	if info.Size() == 0 {
+		return nil, errors.New("engine reported success but wrote an empty SARIF file")
+	}
+	if info.Size() > maxSARIFBytes {
+		return nil, fmt.Errorf("SARIF output exceeds the %d byte limit", maxSARIFBytes)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("SARIF output: %w", err)
+	}
+	parsed, err := sarif.Parse(bytes.NewReader(data), sarif.Options{Root: root, EngineID: engine, MaxBytes: maxSARIFBytes, RawPaths: rawPaths})
+	if err != nil {
+		return nil, fmt.Errorf("SARIF output: %w", err)
+	}
+	var shape struct {
+		Runs []json.RawMessage `json:"runs"`
+	}
+	if err := json.Unmarshal(data, &shape); err != nil {
+		return nil, fmt.Errorf("SARIF output: %w", err)
+	}
+	if len(shape.Runs) == 0 {
+		return nil, errors.New("SARIF output contains no runs")
+	}
+	if n := len(parsed.Skipped); n > 0 {
+		return nil, fmt.Errorf("SARIF output: %d result(s) could not be imported (first: %s)", n, sanitize(parsed.Skipped[0].Reason))
+	}
+	if rawPaths && len(parsed.Findings) > 0 {
+		if err := validateFindingPaths(root, parsed.Findings); err != nil {
+			return nil, err
+		}
+	}
+	for i := range parsed.Findings {
+		for k, v := range parsed.Findings[i].Fingerprints {
+			if v == "" {
+				delete(parsed.Findings[i].Fingerprints, k)
+			}
+		}
+	}
+	return parsed.Findings, nil
+}
+
+func validateFindingPaths(dir string, findings []model.Finding) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("open scan root: %w", err)
+	}
+	defer root.Close()
+	for _, f := range findings {
+		if err := validateFindingPath(root, f.Location.Path); err != nil {
+			return err
+		}
+		for _, loc := range f.SecondaryLocations {
+			if err := validateFindingPath(root, loc.Path); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func validateFindingPath(root *os.Root, path string) error {
+	local, err := filepath.Localize(path)
+	if err != nil {
+		return fmt.Errorf("finding path %q: %w", path, err)
+	}
+	// Lstat each parent as well so symlink directories are rejected. Root
+	// confines lookups if a directory is replaced during validation.
+	for i := range len(local) {
+		if local[i] != filepath.Separator {
+			continue
+		}
+		info, err := root.Lstat(local[:i])
+		if err != nil {
+			return fmt.Errorf("finding path %q: %w", path, err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("finding path %q: parent %q is not a directory", path, local[:i])
+		}
+	}
+	info, err := root.Lstat(local)
+	if err != nil {
+		return fmt.Errorf("finding path %q: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("finding path %q is not a regular file", path)
+	}
+	return nil
+}
+
+// within reports whether path is root or lies below it, after resolving links.
+func within(root, path string) (bool, error) {
+	r, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return false, err
+	}
+	p, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false, err
+	}
+	rel, err := filepath.Rel(r, p)
+	if err != nil {
+		return false, nil // different volumes
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))), nil
+}
+
+// allowedEnv returns the only variables an engine may see. Everything else,
+// including CI tokens and engine-specific configuration variables, is dropped.
+// The result is never nil: a nil exec.Cmd.Env would inherit everything.
+func allowedEnv(environ []string, goos string) []string {
+	allowed := []string{"PATH", "HOME", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL"}
+	if goos == "windows" {
+		allowed = append(allowed, "SystemRoot")
+	}
+	out := []string{}
+	for _, kv := range environ {
+		name, _, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		for _, a := range allowed {
+			if name == a || (goos == "windows" && strings.EqualFold(name, a)) {
+				out = append(out, kv)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// tailBuffer keeps the last max bytes written to it.
+type tailBuffer struct {
+	max int
+	buf []byte
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	n := len(p)
+	if len(p) >= t.max {
+		t.buf = append(t.buf[:0], p[len(p)-t.max:]...)
+		return n, nil
+	}
+	if over := len(t.buf) + len(p) - t.max; over > 0 {
+		t.buf = t.buf[:copy(t.buf, t.buf[over:])]
+	}
+	t.buf = append(t.buf, p...)
+	return n, nil
+}
+
+func (t *tailBuffer) String() string { return sanitize(string(t.buf)) }
+
+// sanitize keeps engine-controlled text from driving the user's terminal.
+func sanitize(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return r
+		}
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) {
+			return '?'
+		}
+		return r
+	}, strings.ToValidUTF8(s, "?"))
+}

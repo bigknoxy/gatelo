@@ -13,7 +13,7 @@ import (
 const usage = `Usage: gatelo <command>
 
 Commands:
-  scan       import local SARIF and coverage reports, then evaluate the advisory gate
+  scan       import reports or run pinned engines, then evaluate the advisory gate
   version    print version, commit and build date
 `
 

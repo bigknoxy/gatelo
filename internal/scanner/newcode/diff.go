@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -146,7 +147,7 @@ func checkPath(p string) error {
 	if strings.ContainsRune(p, 0) {
 		return fmt.Errorf("path %q contains NUL", p)
 	}
-	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\`) {
+	if strings.HasPrefix(p, "/") || (runtime.GOOS == "windows" && strings.HasPrefix(p, `\`)) {
 		return fmt.Errorf("absolute path %q", p)
 	}
 	for _, seg := range strings.Split(p, "/") {

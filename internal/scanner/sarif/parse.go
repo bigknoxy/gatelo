@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -28,6 +29,10 @@ type Options struct {
 	Root     string // absolute path of the repo root; used to make file URIs repo-relative. May be "".
 	EngineID string // if set, overrides the engine id taken from tool.driver.name
 	MaxBytes int64  // input size limit; 0 means 64 MiB
+	// RawPaths is for producers that write plain file paths instead of URI
+	// references. Schemes, percent escapes, and whitespace are kept literally.
+	// All other path checks still apply.
+	RawPaths bool
 }
 
 // Skip describes one result that was dropped.
@@ -56,6 +61,8 @@ type run struct {
 	Results            []result               `json:"results"`
 	Artifacts          []artifact             `json:"artifacts"`
 	OriginalURIBaseIDs map[string]artifactLoc `json:"originalUriBaseIds"`
+
+	rawPaths bool // copied from Options.RawPaths
 }
 
 type driver struct {
@@ -182,9 +189,10 @@ func Parse(r io.Reader, opt Options) (*Result, error) {
 		return nil, fmt.Errorf("sarif: unsupported version %q (want \"2.1.0\")", log.Version)
 	}
 	res := &Result{Findings: []model.Finding{}}
-	root := normRoot(opt.Root)
+	root := normRoot(opt.Root, opt.RawPaths)
 	for ri := range log.Runs {
 		rn := &log.Runs[ri]
+		rn.rawPaths = opt.RawPaths
 		engine := opt.EngineID
 		if engine == "" {
 			engine = engineFromName(rn.Tool.Driver.Name)
@@ -473,49 +481,55 @@ func hasDrive(p string) bool {
 	return c >= 'a' && c <= 'z'
 }
 
-func isAbs(p string) bool { return strings.HasPrefix(p, "/") || hasDrive(p) }
+func isAbs(p string, rawPaths bool) bool {
+	return strings.HasPrefix(p, "/") || (usesWindowsPaths(rawPaths) && hasDrive(p))
+}
 
-// uriToPath turns a SARIF URI reference into a slash-separated path string.
-// The result may still be absolute or contain "..".
-func uriToPath(raw string) (string, error) {
-	s := strings.TrimSpace(raw)
-	if m := schemeRe.FindStringSubmatch(s); m != nil {
-		if !strings.EqualFold(m[1], "file") {
-			return "", fmt.Errorf("unsupported URI scheme %q", m[1])
+func usesWindowsPaths(rawPaths bool) bool { return !rawPaths || runtime.GOOS == "windows" }
+
+// uriToPath turns a SARIF URI reference or a literal file path into a
+// slash-separated path string. The result may still be absolute or contain "..".
+func uriToPath(raw string, literal bool) (string, error) {
+	dec := raw
+	if !literal {
+		s := strings.TrimSpace(raw)
+		if m := schemeRe.FindStringSubmatch(s); m != nil {
+			if !strings.EqualFold(m[1], "file") {
+				return "", fmt.Errorf("unsupported URI scheme %q", m[1])
+			}
+			s = s[len(m[0]):]
+			if strings.HasPrefix(s, "//") {
+				host, rest, hasSlash := strings.Cut(s[2:], "/")
+				if host != "" && !strings.EqualFold(host, "localhost") {
+					return "", errors.New("UNC or remote file URI")
+				}
+				s = rest
+				if hasSlash {
+					s = "/" + s
+				}
+			}
 		}
-		s = s[len(m[0]):]
-		if strings.HasPrefix(s, "//") {
-			s = s[2:]
-			i := strings.IndexByte(s, '/')
-			host := s
-			rest := ""
-			if i >= 0 {
-				host, rest = s[:i], s[i:]
-			}
-			if host != "" && !strings.EqualFold(host, "localhost") {
-				return "", errors.New("UNC or remote file URI")
-			}
-			s = rest
+		var err error
+		if dec, err = url.PathUnescape(s); err != nil {
+			return "", fmt.Errorf("bad percent-encoding: %w", err)
 		}
 	}
-	dec, err := url.PathUnescape(s)
-	if err != nil {
-		return "", fmt.Errorf("bad percent-encoding: %w", err)
+	if usesWindowsPaths(literal) {
+		dec = strings.ReplaceAll(dec, `\`, "/")
 	}
-	dec = strings.ReplaceAll(dec, `\`, "/")
 	for i := 0; i < len(dec); i++ {
 		if dec[i] < 0x20 || dec[i] == 0x7f {
 			return "", errors.New("control character in path")
 		}
 	}
-	if len(dec) >= 3 && dec[0] == '/' && hasDrive(dec[1:]) && (len(dec) == 3 || dec[3] == '/') {
+	if !literal && len(dec) >= 3 && dec[0] == '/' && hasDrive(dec[1:]) && (len(dec) == 3 || dec[3] == '/') {
 		dec = dec[1:]
 	}
 	return dec, nil
 }
 
 func joinPath(base, p string) string {
-	if base == "" || isAbs(p) {
+	if base == "" {
 		return p
 	}
 	return strings.TrimRight(base, "/") + "/" + p
@@ -533,11 +547,11 @@ func resolveBase(rn *run, id string, seen map[string]bool) (string, error) {
 	s := ""
 	if e.URI != "" {
 		var err error
-		if s, err = uriToPath(e.URI); err != nil {
+		if s, err = uriToPath(e.URI, rn.rawPaths); err != nil {
 			return "", err
 		}
 	}
-	if !isAbs(s) && e.URIBaseID != "" {
+	if !isAbs(s, rn.rawPaths) && e.URIBaseID != "" {
 		b, err := resolveBase(rn, e.URIBaseID, seen)
 		if err != nil {
 			return "", err
@@ -557,25 +571,30 @@ func resolveURI(rn *run, al *artifactLoc, root string) (string, error) {
 			uri, ubi = a.URI, a.URIBaseID
 		}
 	}
-	if strings.TrimSpace(uri) == "" {
+	if uri == "" || (!rn.rawPaths && strings.TrimSpace(uri) == "") {
 		return "", errors.New("no uri")
 	}
-	p, err := uriToPath(uri)
+	p, err := uriToPath(uri, rn.rawPaths)
 	if err != nil {
 		return "", err
 	}
-	if !isAbs(p) && ubi != "" {
+	if !isAbs(p, rn.rawPaths) && ubi != "" {
 		b, err := resolveBase(rn, ubi, map[string]bool{})
 		if err != nil {
 			return "", err
 		}
 		p = joinPath(b, p)
 	}
-	return makeRelative(p, root)
+	return makeRelative(p, root, rn.rawPaths)
 }
 
-func normRoot(root string) string {
-	root = strings.ReplaceAll(strings.TrimSpace(root), `\`, "/")
+func normRoot(root string, rawPaths bool) string {
+	if !rawPaths {
+		root = strings.TrimSpace(root)
+	}
+	if usesWindowsPaths(rawPaths) {
+		root = strings.ReplaceAll(root, `\`, "/")
+	}
 	if root == "" {
 		return ""
 	}
@@ -583,14 +602,13 @@ func normRoot(root string) string {
 }
 
 // makeRelative returns a clean repo-relative path or an error. It is the
-// path-traversal defence: nothing it returns starts with "/" or "..", has a
-// drive letter, or contains a backslash.
-func makeRelative(p, root string) (string, error) {
+// path-traversal defence for both URI references and literal paths.
+func makeRelative(p, root string, rawPaths bool) (string, error) {
 	if strings.HasPrefix(p, "//") {
 		return "", errors.New("UNC path")
 	}
 	rel := ""
-	if isAbs(p) {
+	if isAbs(p, rawPaths) {
 		if root == "" {
 			return "", errors.New("absolute path and no repo root given")
 		}
@@ -603,7 +621,7 @@ func makeRelative(p, root string) (string, error) {
 			return "", errors.New("path is outside the repo root")
 		}
 		head := p[:len(prefix)]
-		if head != prefix && !(hasDrive(prefix) && strings.EqualFold(head, prefix)) {
+		if head != prefix && !(usesWindowsPaths(rawPaths) && hasDrive(prefix) && strings.EqualFold(head, prefix)) {
 			return "", errors.New("path is outside the repo root")
 		}
 		rel = p[len(prefix):]
@@ -613,7 +631,7 @@ func makeRelative(p, root string) (string, error) {
 	switch {
 	case rel == "" || rel == "." || rel == ".." || strings.HasPrefix(rel, "../"):
 		return "", errors.New("path is empty or escapes the repo root")
-	case strings.HasPrefix(rel, "/") || hasDrive(rel) || strings.Contains(rel, `\`):
+	case isAbs(rel, rawPaths):
 		return "", errors.New("path is not repo-relative")
 	}
 	return rel, nil

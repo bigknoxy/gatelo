@@ -1,11 +1,14 @@
 package newcode
 
 import (
-	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"os/exec"
@@ -17,9 +20,7 @@ import (
 )
 
 const (
-	maxUntrackedSize = 16 << 20
-	binarySniff      = 8000
-	maxStderr        = 2048
+	maxStderr = 2048
 )
 
 // Options configures Compute.
@@ -33,51 +34,147 @@ type Options struct {
 
 // Result is the outcome of Compute.
 type Result struct {
-	Lines   model.LineSet
-	BaseSHA string            // the commit actually diffed against
-	HeadSHA string            // resolved Head, or HEAD's SHA when Head == ""
-	Deleted []string          // files deleted since base, sorted
-	Renames map[string]string // old path -> new path
+	// Lines holds the new lines per path relative to the Git top level. A nil
+	// set means whole-file new; an empty set means the path was touched (added,
+	// renamed, copied or changed in type) without a specific new line.
+	Lines      model.LineSet
+	KnownPaths map[string]struct{} // exact worktree paths, relative to the scan root (working-tree mode only)
+	Prefix     string              // scan root relative to the Git top level, including trailing slash (working-tree mode only)
+	BaseSHA    string              // the commit actually diffed against
+	HeadSHA    string              // resolved Head, or HEAD's SHA when Head == ""
+	Deleted    []string            // files deleted since base or missing from the working tree, sorted (informational: a missing file is also whole-file new in Lines)
+	Renames    map[string]string   // old path -> new path
 }
 
-// hardening holds the git configuration overrides passed to every invocation.
-// Each one stops user/repository configuration from changing the output or
-// executing a program:
+// hardening holds the git options passed to every invocation, ahead of the
+// subcommand. Command-line -c has the highest precedence of any configuration
+// source, so each entry below overrides user, system and repository
+// configuration that could change the output or execute a program:
 //
-//	core.quotepath=off       print non-ASCII path bytes raw instead of octal-quoted
-//	                         (-z output is unaffected either way).
-//	diff.noprefix=false      a configured "no prefix" would drop a/ b/ from headers.
-//	diff.mnemonicprefix=false  would replace a/ b/ with i/ w/ c/ o/.
-//	core.fsmonitor=false     prevents running a configured fsmonitor hook/daemon
-//	                         when git refreshes status data.
-//	diff.external=           clears a configured external diff driver (also
-//	                         defeated by --no-ext-diff; belt and braces. It is
-//	                         unverified that an empty value is parsed as "unset"
-//	                         by every git version, --no-ext-diff is the real guard).
+//	--no-replace-objects       ignore refs/replace/*: a replace ref can give the
+//	                           base or head commit another tree or other parents,
+//	                           which hides added lines (see also gitEnv).
+//	core.useReplaceRefs=false  the same, as configuration.
+//	core.commitGraph=false     read parents from the commit objects themselves,
+//	                           not from the commit-graph file, a cache under
+//	                           .git/objects/info that git does not check against
+//	                           the objects.
+//	core.quotepath=off         print non-ASCII path bytes raw instead of
+//	                           octal-quoted (-z output is unaffected either way;
+//	                           ParseDiff also accepts quoted paths).
+//	core.fsmonitor=false       never run a configured fsmonitor hook or daemon.
+//	diff.noprefix=false, diff.mnemonicPrefix=false, diff.srcPrefix=a/,
+//	diff.dstPrefix=b/          header prefixes; --src-prefix and --dst-prefix
+//	                           below already override all four.
+//	diff.relative=false        a relative diff drops every path outside the
+//	                           current directory and strips the prefix from the
+//	                           rest (also --no-relative, and Compute runs from
+//	                           the top level).
+//	diff.external=             clears a configured external diff driver;
+//	                           --no-ext-diff is the real guard.
+//	advice.graftFileDeprecated=false
+//	                           gitEnv points GIT_GRAFT_FILE at the null device,
+//	                           and git would print a deprecation hint ahead of
+//	                           the real error in every failure message.
 var hardening = []string{
+	"--no-replace-objects",
+	"-c", "core.useReplaceRefs=false",
+	"-c", "core.commitGraph=false",
 	"-c", "core.quotepath=off",
-	"-c", "diff.noprefix=false",
-	"-c", "diff.mnemonicprefix=false",
 	"-c", "core.fsmonitor=false",
+	"-c", "diff.noprefix=false",
+	"-c", "diff.mnemonicPrefix=false",
+	"-c", "diff.srcPrefix=a/",
+	"-c", "diff.dstPrefix=b/",
+	"-c", "diff.relative=false",
 	"-c", "diff.external=",
+	"-c", "advice.graftFileDeprecated=false",
 }
 
-// diffFlags are used for both patch and name-status diffs:
+// diffFlags are used for the patch diff. Each flag overrides the configuration
+// of the same name:
 //
 //	--no-ext-diff            never run an external diff program (diff.external,
 //	                         GIT_EXTERNAL_DIFF, gitattributes diff drivers).
 //	--no-textconv            never run textconv filters from gitattributes.
-//	--no-color               config color.diff=always must not add escapes.
+//	--no-color               color.diff=always must not add escapes.
+//	--text                   emits hunks even for files marked or detected as
+//	                         binary (attributes, core.bigFileThreshold).
 //	--unified=0              overrides diff.context; no context lines.
+//	--inter-hunk-context=0   overrides diff.interHunkContext (ParseDiff also
+//	                         handles context lines).
 //	-M                       rename detection regardless of diff.renames.
-//	--src/dst-prefix         fixed a/ b/ prefixes.
-//	--diff-algorithm=myers   a configured diff.algorithm changes which lines are
-//	                         reported as changed.
-//	--ignore-submodules=all  submodule pointers are not lines of code.
+//	--no-relative            paths from the top level whatever diff.relative and
+//	                         the current directory say.
+//	--src/dst-prefix         fixed a/ b/ prefixes (diff.noprefix,
+//	                         diff.mnemonicPrefix, diff.srcPrefix, diff.dstPrefix).
+//	-O<null device>          an empty order file instead of diff.orderFile (the
+//	                         order does not change the line set, but a missing
+//	                         order file makes git fail).
+//	--diff-algorithm=myers   overrides diff.algorithm and diff driver algorithms.
+//	--ignore-submodules=all  submodule pointers are not lines of code
+//	                         (diff.ignoreSubmodules).
+//
+// diff.suppressBlankEmpty only changes context lines, of which there are none.
+// diff.indentHeuristic and the algorithm can move an added line among
+// identical lines, but no line that exists nowhere in the base can be matched.
 var diffFlags = []string{
-	"--no-ext-diff", "--no-textconv", "--no-color", "--unified=0", "-M",
-	"--src-prefix=a/", "--dst-prefix=b/",
+	"--no-ext-diff", "--no-textconv", "--no-color", "--text", "--unified=0",
+	"--inter-hunk-context=0", "-M", "--no-relative",
+	"--src-prefix=a/", "--dst-prefix=b/", "-O" + os.DevNull,
 	"--diff-algorithm=myers", "--ignore-submodules=all",
+}
+
+// nameStatusFlags are used for the name-status diff, with the same meaning as
+// in diffFlags.
+var nameStatusFlags = []string{
+	"--name-status", "-M", "-z", "--no-ext-diff", "--no-textconv", "--no-color",
+	"--no-relative", "-O" + os.DevNull, "--ignore-submodules=all",
+}
+
+// keptGitEnv lists the only inherited GIT_* variables passed to git. They
+// choose which configuration files of the runner are read; they cannot be
+// set by the analysed repository, and every setting that changes the output
+// is overridden on the command line anyway.
+var keptGitEnv = map[string]bool{
+	"GIT_CONFIG_GLOBAL":   true,
+	"GIT_CONFIG_SYSTEM":   true,
+	"GIT_CONFIG_NOSYSTEM": true,
+}
+
+// gitEnv returns the environment for git. Every inherited GIT_* variable
+// except keptGitEnv is dropped, including GIT_DIR, GIT_WORK_TREE,
+// GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES,
+// GIT_COMMON_DIR, GIT_REPLACE_REF_BASE, GIT_SHALLOW_FILE, GIT_ATTR_SOURCE,
+// GIT_EXTERNAL_DIFF, GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT,
+// GIT_CONFIG_KEY_* and GIT_CONFIG_VALUE_*. Names are compared case-insensitively
+// because Windows environment names are. Then:
+//
+//	GIT_NO_REPLACE_OBJECTS=1   ignore refs/replace/*.
+//	GIT_GRAFT_FILE=<null>      ignore .git/info/grafts, which can give any commit
+//	                           other parents. Replace-object switches do not
+//	                           cover grafts.
+//	GIT_OPTIONAL_LOCKS=0       no index lock to refresh stat data; we never
+//	                           write to the repository.
+//	GIT_TERMINAL_PROMPT=0      no credential prompts.
+//	LC_ALL=C                   fixed message language and sorting.
+func gitEnv(environ []string) []string {
+	env := make([]string, 0, len(environ)+5)
+	for _, e := range environ {
+		key, _, _ := strings.Cut(e, "=")
+		key = strings.ToUpper(key)
+		if strings.HasPrefix(key, "GIT_") && !keptGitEnv[key] {
+			continue
+		}
+		env = append(env, e)
+	}
+	return append(env,
+		"GIT_NO_REPLACE_OBJECTS=1",
+		"GIT_GRAFT_FILE="+os.DevNull,
+		"GIT_OPTIONAL_LOCKS=0",
+		"GIT_TERMINAL_PROMPT=0",
+		"LC_ALL=C",
+	)
 }
 
 type runner struct {
@@ -85,23 +182,13 @@ type runner struct {
 	dir string
 }
 
-// run executes git with the hardening config and returns stdout. Environment:
-// GIT_OPTIONAL_LOCKS=0 stops git from taking the index lock to refresh stat
-// info (we never write to the repository), GIT_TERMINAL_PROMPT=0 forbids
-// credential prompts, LC_ALL=C pins message language and sorting. An inherited
-// GIT_EXTERNAL_DIFF is removed.
+// run executes git from r.dir with the hardening options and the gitEnv
+// environment, and returns stdout.
 func (r runner) run(ctx context.Context, args ...string) ([]byte, error) {
 	full := append([]string{"-C", r.dir}, hardening...)
 	full = append(full, args...)
 	cmd := exec.CommandContext(ctx, r.git, full...)
-	env := make([]string, 0, len(os.Environ())+3)
-	for _, e := range os.Environ() {
-		if strings.HasPrefix(e, "GIT_EXTERNAL_DIFF=") {
-			continue
-		}
-		env = append(env, e)
-	}
-	cmd.Env = append(env, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Env = gitEnv(os.Environ())
 	var stdout bytes.Buffer
 	stderr := &capWriter{max: maxStderr + 1}
 	cmd.Stdout = &stdout
@@ -162,6 +249,11 @@ func (r runner) resolve(ctx context.Context, ref string) (string, error) {
 }
 
 // Compute returns the lines added or changed relative to the base.
+//
+// A path that was touched but has no added line (a pure rename or copy, an
+// added empty file, a type change) is present in Lines with an empty set, so
+// a finding that names only the path counts as new while line findings on a
+// renamed file stay rename-aware.
 func Compute(ctx context.Context, opt Options) (*Result, error) {
 	if opt.Dir == "" {
 		return nil, errors.New("newcode: Dir is required")
@@ -177,16 +269,24 @@ func Compute(ctx context.Context, opt Options) (*Result, error) {
 		git = "git"
 	}
 	r := runner{git: git, dir: opt.Dir}
-
-	baseSHA, err := r.resolve(ctx, opt.Base)
-	if err != nil {
-		return nil, err
+	var prefix string
+	if opt.Head == "" {
+		top, p, err := r.topLevel(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("newcode: worktree: %w", err)
+		}
+		r.dir, prefix = top, p
 	}
+
 	headRef := opt.Head
 	if headRef == "" {
 		headRef = "HEAD"
 	}
 	headSHA, err := r.resolve(ctx, headRef)
+	if err != nil {
+		return nil, err
+	}
+	baseSHA, err := r.resolve(ctx, opt.Base)
 	if err != nil {
 		return nil, err
 	}
@@ -198,11 +298,7 @@ func Compute(ctx context.Context, opt Options) (*Result, error) {
 		baseSHA = mb
 	}
 
-	sides := []string{baseSHA}
-	if opt.Head != "" {
-		sides = append(sides, headSHA)
-	}
-	sides = append(sides, "--")
+	sides := []string{baseSHA, headSHA, "--"}
 
 	patchArgs := append(append([]string{"diff"}, diffFlags...), sides...)
 	patch, err := r.run(ctx, patchArgs...)
@@ -214,23 +310,63 @@ func Compute(ctx context.Context, opt Options) (*Result, error) {
 		return nil, err
 	}
 
-	nsArgs := append([]string{"diff", "--name-status", "-M", "-z", "--no-ext-diff",
-		"--no-textconv", "--no-color", "--ignore-submodules=all"}, sides...)
+	nsArgs := append(append([]string{"diff"}, nameStatusFlags...), sides...)
 	ns, err := r.run(ctx, nsArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("newcode: diff --name-status: %w", err)
 	}
-	deleted, renames, err := parseNameStatus(ns)
+	status, err := parseNameStatus(ns)
 	if err != nil {
 		return nil, err
 	}
-
-	if opt.Head == "" {
-		if err := r.addUntracked(ctx, lines); err != nil {
-			return nil, err
+	for _, p := range status.touched {
+		if _, ok := lines[p]; !ok {
+			lines[p] = map[int]struct{}{}
 		}
 	}
-	return &Result{Lines: lines, BaseSHA: baseSHA, HeadSHA: headSHA, Deleted: deleted, Renames: renames}, nil
+
+	result := &Result{Lines: lines, Prefix: prefix, BaseSHA: baseSHA, HeadSHA: headSHA,
+		Deleted: status.deleted, Renames: status.renames}
+	if opt.Head == "" {
+		if err := r.compareWorktree(ctx, result); err != nil {
+			return nil, fmt.Errorf("newcode: worktree: %w", err)
+		}
+	}
+	return result, nil
+}
+
+// topLevel returns the top level of the working tree and the prefix of r.dir
+// within it, with a trailing slash. Compute runs every later command from the
+// top level, so neither the current directory nor diff.relative can change
+// which paths git reports. The top level joined with the prefix must be r.dir
+// itself; otherwise (core.worktree pointing elsewhere, for example) git
+// would describe another tree than the one that was scanned.
+func (r runner) topLevel(ctx context.Context) (string, string, error) {
+	out, err := r.run(ctx, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", "", err
+	}
+	top := strings.TrimSuffix(string(out), "\n")
+	out, err = r.run(ctx, "rev-parse", "--show-prefix")
+	if err != nil {
+		return "", "", err
+	}
+	prefix := strings.TrimSuffix(string(out), "\n")
+	if !filepath.IsAbs(filepath.FromSlash(top)) {
+		return "", "", fmt.Errorf("git reported top level %q", top)
+	}
+	if prefix != "" && (!strings.HasSuffix(prefix, "/") || checkPath(strings.TrimSuffix(prefix, "/")) != nil) {
+		return "", "", fmt.Errorf("git reported prefix %q", prefix)
+	}
+	want, err := os.Stat(r.dir)
+	if err != nil {
+		return "", "", err
+	}
+	got, err := os.Stat(filepath.Join(top, filepath.FromSlash(prefix)))
+	if err != nil || !os.SameFile(want, got) {
+		return "", "", fmt.Errorf("git top level %q and prefix %q do not name the scan directory", top, prefix)
+	}
+	return top, prefix, nil
 }
 
 func (r runner) mergeBase(ctx context.Context, a, b string) (string, error) {
@@ -252,10 +388,16 @@ func (r runner) mergeBase(ctx context.Context, a, b string) (string, error) {
 	return "", errors.New("newcode: no merge base found between base and head")
 }
 
+// nameStatus is the parsed output of `git diff --name-status -M -z`.
+type nameStatus struct {
+	deleted []string          // sorted
+	renames map[string]string // old path -> new path
+	touched []string          // new-side paths added, renamed, copied or changed in type
+}
+
 // parseNameStatus parses `git diff --name-status -M -z` output.
-func parseNameStatus(b []byte) ([]string, map[string]string, error) {
-	var deleted []string
-	renames := map[string]string{}
+func parseNameStatus(b []byte) (nameStatus, error) {
+	ns := nameStatus{renames: map[string]string{}}
 	toks := strings.Split(string(b), "\x00")
 	if n := len(toks); n > 0 && toks[n-1] == "" {
 		toks = toks[:n-1]
@@ -264,104 +406,168 @@ func parseNameStatus(b []byte) ([]string, map[string]string, error) {
 		st := toks[i]
 		i++
 		if st == "" {
-			return nil, nil, errors.New("newcode: malformed name-status output")
+			return nameStatus{}, errors.New("newcode: malformed name-status output")
 		}
 		switch st[0] {
 		case 'R', 'C':
 			if i+1 >= len(toks) {
-				return nil, nil, errors.New("newcode: truncated name-status output")
+				return nameStatus{}, errors.New("newcode: truncated name-status output")
 			}
 			oldP, newP := toks[i], toks[i+1]
 			i += 2
 			if err := checkPath(oldP); err != nil {
-				return nil, nil, fmt.Errorf("newcode: name-status: %w", err)
+				return nameStatus{}, fmt.Errorf("newcode: name-status: %w", err)
 			}
 			if err := checkPath(newP); err != nil {
-				return nil, nil, fmt.Errorf("newcode: name-status: %w", err)
+				return nameStatus{}, fmt.Errorf("newcode: name-status: %w", err)
 			}
 			if st[0] == 'R' {
-				renames[oldP] = newP
+				ns.renames[oldP] = newP
 			}
+			ns.touched = append(ns.touched, newP)
 		default:
 			if i >= len(toks) {
-				return nil, nil, errors.New("newcode: truncated name-status output")
+				return nameStatus{}, errors.New("newcode: truncated name-status output")
 			}
 			p := toks[i]
 			i++
 			if err := checkPath(p); err != nil {
-				return nil, nil, fmt.Errorf("newcode: name-status: %w", err)
+				return nameStatus{}, fmt.Errorf("newcode: name-status: %w", err)
 			}
-			if st[0] == 'D' {
-				deleted = append(deleted, p)
+			switch st[0] {
+			case 'D':
+				ns.deleted = append(ns.deleted, p)
+			case 'A', 'T':
+				ns.touched = append(ns.touched, p)
 			}
 		}
 	}
-	sort.Strings(deleted)
-	return deleted, renames, nil
+	sort.Strings(ns.deleted)
+	sort.Strings(ns.touched)
+	return ns, nil
 }
 
-// addUntracked adds every line of every untracked, non-ignored regular text
-// file to the set.
-func (r runner) addUntracked(ctx context.Context, set model.LineSet) error {
-	topOut, err := r.run(ctx, "rev-parse", "--show-toplevel")
+// compareWorktree checks every regular HEAD blob, since a checkout conversion
+// can change the bytes of a path that has no committed changes. No Git
+// worktree diff is needed, so the tree cannot select a clean filter here.
+// r.dir must be the top level. Any path whose bytes cannot be shown to equal
+// the HEAD blob, including a path that is missing or unreadable, becomes
+// whole-file new: no committed-diff line is ever dropped here.
+func (r runner) compareWorktree(ctx context.Context, result *Result) error {
+	root, err := os.OpenRoot(r.dir)
 	if err != nil {
-		return fmt.Errorf("newcode: %w", err)
+		return err
 	}
-	top := strings.TrimRight(string(topOut), "\n")
-	out, err := r.run(ctx, "ls-files", "--others", "--exclude-standard", "--full-name", "-z")
+	defer root.Close()
+
+	known, err := r.run(ctx, "ls-files", "-z", "--cached", "--others")
 	if err != nil {
-		return fmt.Errorf("newcode: %w", err)
+		return err
 	}
-	for _, p := range strings.Split(string(out), "\x00") {
-		if p == "" || strings.HasSuffix(p, "/") || checkPath(p) != nil {
+	result.KnownPaths = make(map[string]struct{})
+	checkoutPaths := make(map[string]struct{})
+	for _, p := range strings.Split(string(known), "\x00") {
+		if p == "" || strings.HasSuffix(p, "/") {
 			continue
 		}
-		n, ok := countFileLines(filepath.Join(top, filepath.FromSlash(p)))
-		if !ok {
-			continue
-		}
-		for l := 1; l <= n; l++ {
-			set.Add(p, l)
+		checkoutPaths[p] = struct{}{}
+		if relative, ok := strings.CutPrefix(p, result.Prefix); ok {
+			result.KnownPaths[relative] = struct{}{}
 		}
 	}
+
+	staged, err := r.run(ctx, "diff", "--cached", "--name-only", "-z", "--no-renames",
+		"--no-relative", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", result.HeadSHA, "--")
+	if err != nil {
+		return err
+	}
+	for _, p := range strings.Split(string(staged), "\x00") {
+		if p != "" {
+			result.Lines[p] = nil
+		}
+	}
+
+	tree, err := r.run(ctx, "ls-tree", "-r", "-z", "--full-tree", result.HeadSHA)
+	if err != nil {
+		return err
+	}
+	deleted := make(map[string]struct{})
+	for _, p := range result.Deleted {
+		deleted[p] = struct{}{}
+	}
+	for _, entry := range strings.Split(string(tree), "\x00") {
+		if entry == "" {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		meta, p, ok := strings.Cut(entry, "\t")
+		fields := strings.Fields(meta)
+		if !ok || len(fields) != 3 || checkPath(p) != nil {
+			return errors.New("malformed ls-tree output")
+		}
+		delete(checkoutPaths, p)
+		if fields[0] != "100644" && fields[0] != "100755" {
+			// A regular file replacing a symlink or submodule has no usable line map.
+			result.Lines[p] = nil
+			continue
+		}
+		name, err := filepath.Localize(p)
+		if err != nil {
+			result.Lines[p] = nil
+			continue
+		}
+		info, err := root.Lstat(name)
+		if err != nil {
+			// Missing or unreadable now, but the scan may have seen it: keep
+			// every line rather than drop the committed diff.
+			if errors.Is(err, os.ErrNotExist) {
+				deleted[p] = struct{}{}
+			}
+			result.Lines[p] = nil
+			continue
+		}
+		if !info.Mode().IsRegular() || !matchesBlob(root, name, info, fields[2]) {
+			result.Lines[p] = nil
+		}
+	}
+	for p := range checkoutPaths {
+		result.Lines[p] = nil
+	}
+	result.Deleted = result.Deleted[:0]
+	for p := range deleted {
+		result.Deleted = append(result.Deleted, p)
+	}
+	sort.Strings(result.Deleted)
 	return nil
 }
 
-// countFileLines returns the number of lines of a regular text file, or false
-// if it is a symlink, not regular, over the size limit, binary or unreadable.
-func countFileLines(path string) (int, bool) {
-	fi, err := os.Lstat(path)
-	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxUntrackedSize {
-		return 0, false
+// matchesBlob reports whether the regular file name, described by info from
+// Lstat, still is that file and has exactly the content of blob oid. The open
+// handle is checked against info, so a path swapped for a symlink or another
+// file after the Lstat does not match.
+func matchesBlob(root *os.Root, name string, info os.FileInfo, oid string) bool {
+	var digest hash.Hash
+	switch len(oid) {
+	case sha1.Size * 2:
+		digest = sha1.New()
+	case sha256.Size * 2:
+		digest = sha256.New()
+	default:
+		return false
 	}
-	f, err := os.Open(path)
+	file, err := root.Open(name)
 	if err != nil {
-		return 0, false
+		return false
 	}
-	defer f.Close()
-	br := bufio.NewReaderSize(f, 64<<10)
-	head, _ := br.Peek(binarySniff)
-	if bytes.IndexByte(head, 0) >= 0 {
-		return 0, false
+	defer file.Close()
+	st, err := file.Stat()
+	if err != nil || !st.Mode().IsRegular() || !os.SameFile(info, st) || st.Size() != info.Size() {
+		return false
 	}
-	n := 0
-	var last byte = '\n'
-	buf := make([]byte, 64<<10)
-	for {
-		k, err := br.Read(buf)
-		if k > 0 {
-			n += bytes.Count(buf[:k], []byte{'\n'})
-			last = buf[k-1]
-		}
-		if err != nil {
-			if err != io.EOF {
-				return 0, false
-			}
-			break
-		}
-	}
-	if last != '\n' {
-		n++
-	}
-	return n, true
+	size := info.Size()
+	fmt.Fprintf(digest, "blob %d\x00", size)
+	n, err := io.Copy(digest, io.LimitReader(file, size+1))
+	return err == nil && n == size && hex.EncodeToString(digest.Sum(nil)) == oid
 }

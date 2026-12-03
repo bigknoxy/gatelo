@@ -44,7 +44,37 @@ Rules enforced at parse time:
 - `executable` is the path of the executable inside the archive (a plain file name when `archive` is `none`); it must be relative, with no `..`, and must pass the same entry-name rules as archive entries (below).
 - `signature` is **reserved**: shape-checked, never verified (see below).
 
-The committed `engines.lock` has an empty `engines` list. No real engine is pinned yet; checksums must come from reviewing real release artifacts, never be invented.
+## The committed lock
+
+The repository-root `engines.lock` is embedded in the `gatelo` binary (`engineslock.go`, `go:embed`). `gatelo scan --engine` reads only that embedded copy; there is no option to use another file, so changing a pin means rebuilding. Checksums must come from real release artifacts, never be invented.
+
+It pins one engine, Gitleaks 8.30.1 (MIT), for `linux/amd64`, `linux/arm64`, `darwin/arm64`, `darwin/amd64` and `windows/amd64`. One artifact, as an example:
+
+```json
+{
+  "schema_version": 1,
+  "engines": [
+    {
+      "name": "gitleaks",
+      "version": "8.30.1",
+      "license": "MIT",
+      "artifacts": [
+        {
+          "os": "linux",
+          "arch": "amd64",
+          "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz",
+          "sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
+          "size": 8230402,
+          "archive": "tar.gz",
+          "executable": "gitleaks"
+        }
+      ]
+    }
+  ]
+}
+```
+
+On a version bump, recompute every size and digest, compare with the release's checksums file, and recheck the flags in `internal/scanner/runner/gitleaks`.
 
 ## Verification steps (`Manager.Ensure`)
 
@@ -74,4 +104,4 @@ The committed `engines.lock` has an empty `engines` list. No real engine is pinn
 - fsync durability depends on the filesystem and device honouring it; directory fsync is a no-op on Windows.
 - **Mirrors / fallback URLs** and an offline or air-gapped cache seeding flow (the `gatelo/scanner` image is the intended air-gap path).
 - **Runtime provisioning** (Python, Node, JRE, .NET) for engines that need one.
-- Executing engines, sandboxing, and network isolation (later phases).
+- Sandboxing and network isolation of running engines (later phases). Execution itself is in `internal/scanner/runner`: environment allow-list, time limit, private output directory.

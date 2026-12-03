@@ -17,7 +17,7 @@ test:
 
 lint:
 	go vet ./...
-	@test -z "$$(gofmt -l cmd internal web/embed.go)" || (gofmt -l cmd internal web/embed.go; echo "gofmt needed"; exit 1)
+	@test -z "$$(gofmt -l cmd internal web/embed.go engineslock.go)" || (gofmt -l cmd internal web/embed.go engineslock.go; echo "gofmt needed"; exit 1)
 
 web:
 	cd web && pnpm install --frozen-lockfile && pnpm build

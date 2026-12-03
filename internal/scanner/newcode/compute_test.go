@@ -120,6 +120,28 @@ func TestComputeScenario(t *testing.T) {
 	}
 }
 
+func TestComputeTreatsBinaryDiffsAsText(t *testing.T) {
+	needGit(t)
+	dir := newRepo(t)
+	write(t, dir, "prod.env", "base\n")
+	write(t, dir, "data", "base\n")
+	base := commit(t, dir, "base")
+
+	write(t, dir, ".gitattributes", "*.env -diff\n")
+	write(t, dir, "prod.env", "base\nadded\n")
+	write(t, dir, "data", "base\nadded\x00byte\n")
+	head := commit(t, dir, "added lines")
+
+	for _, optHead := range []string{head, ""} {
+		res := compute(t, Options{Dir: dir, Base: base, Head: optHead})
+		for _, name := range []string{"prod.env", "data"} {
+			if !res.Lines.Has(name, 2) || res.Lines.Has(name, 1) {
+				t.Errorf("head %q, %s: expected only line 2 to be new", optHead, name)
+			}
+		}
+	}
+}
+
 func TestComputeDiverged(t *testing.T) {
 	needGit(t)
 	dir := newRepo(t)
@@ -197,21 +219,14 @@ func TestComputeWorkingTree(t *testing.T) {
 	}
 
 	res := compute(t, Options{Dir: dir, Base: base})
-	want := map[string][]int{
-		"staged.txt":    {2},
-		"unstaged.txt":  {4},
-		"newstaged.txt": {1, 2},
-		"untracked.txt": {1, 2, 3},
-		"sub/deep.txt":  {1},
-	}
-	if len(res.Lines) != len(want) {
-		t.Errorf("keys: %v", res.Lines)
-	}
-	for p, w := range want {
-		if got := linesOf(res.Lines, p); !reflect.DeepEqual(got, w) {
-			t.Errorf("%s = %v want %v", p, got, w)
+	for _, p := range []string{"staged.txt", "unstaged.txt", "newstaged.txt", "untracked.txt", "sub/deep.txt", "ignored.txt", "bin.dat"} {
+		if !res.Lines.Has(p, 1) {
+			t.Errorf("%s should count as whole-file new", p)
 		}
 	}
+	// A tracked file missing from the working tree keeps every line: the
+	// engines may have read it before it went away.
+	wantWholeFileNew(t, res, "gone.txt")
 	if !reflect.DeepEqual(res.Deleted, []string{"gone.txt"}) {
 		t.Errorf("deleted: %v", res.Deleted)
 	}
@@ -235,13 +250,13 @@ func TestComputeUntrackedBigFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Truncate(maxUntrackedSize + 1); err != nil {
+	if err := f.Truncate(16<<20 + 1); err != nil {
 		t.Fatal(err)
 	}
 	f.Close()
 	res := compute(t, Options{Dir: dir, Base: base})
-	if len(res.Lines) != 0 {
-		t.Errorf("big file counted: %d keys", len(res.Lines))
+	if lines, ok := res.Lines["big.txt"]; !ok || lines != nil || !res.Lines.Has("big.txt", 1) {
+		t.Errorf("large file should count as wholly new without materializing its lines: %v", res.Lines)
 	}
 }
 
@@ -295,6 +310,14 @@ func TestComputeConfigTraps(t *testing.T) {
 		"core.quotepath":          "true",
 		"core.fsmonitor":          script,
 		"diff.suppressBlankEmpty": "true",
+		"diff.srcPrefix":          "x/",
+		"diff.dstPrefix":          "y/",
+		"diff.relative":           "true",
+		"diff.orderFile":          filepath.Join(t.TempDir(), "missing-order"),
+		"diff.interHunkContext":   "10",
+		"diff.ignoreSubmodules":   "none",
+		"diff.indentHeuristic":    "false",
+		"core.useReplaceRefs":     "true",
 	} {
 		git(t, dir, "config", k, v)
 	}
@@ -307,6 +330,7 @@ func TestComputeConfigTraps(t *testing.T) {
 		t.Fatal(".gitattributes should be untracked-new")
 	}
 	delete(after.Lines, ".gitattributes")
+	delete(after.KnownPaths, ".gitattributes")
 	if !reflect.DeepEqual(before, after) {
 		t.Errorf("worktree result changed:\n%+v\n%+v", before, after)
 	}
@@ -354,6 +378,11 @@ func TestComputeUnrelatedHistories(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "no merge base") {
 		t.Fatalf("got %v", err)
 	}
+	// GIT_GRAFT_FILE makes git print a deprecation hint unless advice is off;
+	// it must not bury git's own message.
+	if strings.Contains(err.Error(), "hint:") {
+		t.Errorf("git advice in error: %v", err)
+	}
 	if res := compute(t, Options{Dir: dir, Base: "main", Head: "other", NoMergeBase: true}); !res.Lines.Has("b", 1) {
 		t.Errorf("lines: %v", res.Lines)
 	}
@@ -378,15 +407,18 @@ func TestComputeCancelAndBadGit(t *testing.T) {
 }
 
 func TestParseNameStatus(t *testing.T) {
-	d, r, err := parseNameStatus([]byte("M\x00a\x00D\x00z\x00D\x00b\x00R090\x00o\x00n\x00C100\x00s\x00t\x00A\x00new\x00"))
+	ns, err := parseNameStatus([]byte("M\x00a\x00D\x00z\x00D\x00b\x00R090\x00o\x00n\x00C100\x00s\x00t\x00A\x00new\x00T\x00ty\x00"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(d, []string{"b", "z"}) || !reflect.DeepEqual(r, map[string]string{"o": "n"}) {
-		t.Errorf("%v %v", d, r)
+	if !reflect.DeepEqual(ns.deleted, []string{"b", "z"}) || !reflect.DeepEqual(ns.renames, map[string]string{"o": "n"}) {
+		t.Errorf("%v %v", ns.deleted, ns.renames)
+	}
+	if !reflect.DeepEqual(ns.touched, []string{"n", "new", "t", "ty"}) {
+		t.Errorf("touched: %v", ns.touched)
 	}
 	for _, bad := range []string{"\x00", "M", "R100\x00o\x00", "M\x00/abs\x00", "R1\x00../x\x00y\x00", "R1\x00x\x00/y\x00"} {
-		if _, _, err := parseNameStatus([]byte(bad)); err == nil {
+		if _, err := parseNameStatus([]byte(bad)); err == nil {
 			t.Errorf("expected error for %q", bad)
 		}
 	}
@@ -399,5 +431,37 @@ func TestCapWriter(t *testing.T) {
 	w.Write([]byte("h"))
 	if w.buf.String() != "abcd" {
 		t.Errorf("got %q", w.buf.String())
+	}
+}
+
+func TestComputeCheckoutConversion(t *testing.T) {
+	needGit(t)
+	dir := newRepo(t)
+	write(t, dir, ".gitattributes", "*.txt text eol=crlf\n")
+	write(t, dir, "scan with space/a.txt", "one\ntwo\n")
+	base := commit(t, dir, "base")
+	git(t, dir, "checkout", "--detach", base)
+	if err := os.Remove(filepath.Join(dir, "scan with space", "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "checkout", "--", "scan with space/a.txt")
+	res := compute(t, Options{Dir: filepath.Join(dir, "scan with space"), Base: base})
+	if res.Prefix != "scan with space/" || res.HeadSHA != base || !res.Lines.Has("scan with space/a.txt", 1) || !res.Lines.Has("scan with space/a.txt", 2) {
+		t.Fatalf("converted checkout: %+v", res)
+	}
+	if _, ok := res.KnownPaths["a.txt"]; !ok {
+		t.Errorf("exact relative path missing: %v", res.KnownPaths)
+	}
+	if _, ok := res.KnownPaths["A.txt"]; ok {
+		t.Errorf("unexpected alternate spelling: %v", res.KnownPaths)
+	}
+}
+
+func TestComputeUnbornHEAD(t *testing.T) {
+	needGit(t)
+	dir := newRepo(t)
+	_, err := Compute(context.Background(), Options{Dir: dir, Base: "main"})
+	if err == nil || !strings.Contains(err.Error(), `cannot resolve "HEAD"`) {
+		t.Fatalf("expected a clear HEAD error, got %v", err)
 	}
 }

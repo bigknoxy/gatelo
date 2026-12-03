@@ -136,3 +136,17 @@ func TestDedupPrecedenceAndAggregation(t *testing.T) {
 		t.Fatalf("kept = %#v", k)
 	}
 }
+
+// Findings without a line share a group per path. When any engine's copy is
+// new code, the finding that is kept is new code.
+func TestDedupKeepsNewCodeForPathOnlyFindings(t *testing.T) {
+	winner := finding("a", "pkcs12", "c", "p.pfx", 0, model.SeverityMajor, false, "a")
+	loser := finding("b", "pkcs12-file", "c", "p.pfx", 0, model.SeverityMajor, false, "b")
+	loser.IsNewCode = true
+	for _, fs := range [][]model.Finding{{winner, loser}, {loser, winner}} {
+		k, d := Dedup(fs, []string{"a", "b"})
+		if len(k) != 1 || k[0].EngineID != "a" || !k[0].IsNewCode || len(d) != 1 {
+			t.Fatalf("kept %#v dropped %#v", k, d)
+		}
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -879,5 +880,56 @@ func TestExpandBounded(t *testing.T) {
 	got := expand(strings.Repeat("é", maxMessageBytes), nil)
 	if !utf8.ValidString(got) || len(got) > maxMessageBytes || len(got) < maxMessageBytes-1 {
 		t.Fatalf("bad cut: valid=%v len=%d", utf8.ValidString(got), len(got))
+	}
+}
+
+func TestRawPaths(t *testing.T) {
+	// want "" means the result is skipped.
+	cases := []struct{ name, uri, decoded, raw string }{
+		{name: "encoded separator", uri: "a%2fb.txt", decoded: "a/b.txt", raw: "a%2fb.txt"},
+		{name: "lone percent", uri: "100%.json", decoded: "", raw: "100%.json"},
+		{name: "encoded space", uri: "a%20b", decoded: "a b", raw: "a%20b"},
+		{name: "encoded dots", uri: "%2e%2e/x", decoded: "", raw: "%2e%2e/x"},
+		{name: "surrounding space", uri: " a.txt ", decoded: "a.txt", raw: " a.txt "},
+		{name: "backslash", uri: `d\\f.go`, decoded: "d/f.go", raw: `d\f.go`},
+		{name: "traversal", uri: "../x", decoded: "", raw: ""},
+		{name: "backslash traversal", uri: `..\\x`, decoded: "", raw: `..\x`},
+		{name: "control character", uri: `a\u0001b`, decoded: "", raw: ""},
+		{name: "outside root", uri: "/etc/passwd", decoded: "", raw: ""},
+		{name: "inside root", uri: "/repo/p%41", decoded: "pA", raw: "p%41"},
+		{name: "file scheme", uri: "file:x", decoded: "x", raw: "file:x"},
+		{name: "other scheme", uri: "data:x", decoded: "", raw: "data:x"},
+		{name: "drive-like name", uri: "c:x", decoded: "", raw: "c:x"},
+		{name: "whitespace name", uri: " ", decoded: "", raw: " "},
+	}
+	for _, tc := range cases {
+		for _, rawMode := range []bool{false, true} {
+			want := tc.decoded
+			if rawMode {
+				want = tc.raw
+				if runtime.GOOS == "windows" {
+					switch tc.name {
+					case "backslash", "backslash traversal":
+						want = tc.decoded
+					case "drive-like name":
+						want = ""
+					}
+				}
+			}
+			t.Run(fmt.Sprintf("%s raw=%v", tc.name, rawMode), func(t *testing.T) {
+				doc := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"x"}},"results":[{"ruleId":"R","message":{"text":"m"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"` + tc.uri + `"},"region":{"startLine":1}}}]}]}]}`
+				res, err := Parse(strings.NewReader(doc), Options{Root: "/repo", RawPaths: rawMode})
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := ""
+				if len(res.Findings) == 1 {
+					got = res.Findings[0].Location.Path
+				}
+				if got != want {
+					t.Fatalf("got %q want %q (skipped %v)", got, want, res.Skipped)
+				}
+			})
+		}
 	}
 }
