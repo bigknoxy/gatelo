@@ -40,6 +40,10 @@ func emit(doc string) string { return "printf '%s' '" + doc + "' > \"$1\"" }
 
 func TestRunOKWithFindings(t *testing.T) {
 	root := t.TempDir()
+	// Every engine's primary paths are checked against the tree now.
+	if err := os.WriteFile(filepath.Join(root, "f.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	// Records cwd and output location, then exits with a non-zero "success" code.
 	exe := script(t, emit(oneSARIF)+"\npwd -P > cwd\necho \"$1\" > outpath\nls -ld \"$(dirname \"$1\")\" > perms\nexit 3")
 	r := Run(context.Background(), fake{}, exe, root, Options{Version: "9.9"})
@@ -235,7 +239,8 @@ func TestRunRawPaths(t *testing.T) {
 }
 
 func TestRunRejectsInvalidRawFindingPaths(t *testing.T) {
-	for _, name := range []string{"missing", "directory", "link", "linked-directory/f.txt", "related"} {
+	// "related" moved to TestRunDropsBadSecondaryLocation: a bad secondary is dropped, not fatal.
+	for _, name := range []string{"missing", "directory", "link", "linked-directory/f.txt"} {
 		t.Run(name, func(t *testing.T) {
 			doc := strings.ReplaceAll(oneSARIF, "f.txt", name)
 			root := t.TempDir()
@@ -260,11 +265,6 @@ func TestRunRejectsInvalidRawFindingPaths(t *testing.T) {
 				if err := os.Symlink(target, link); err != nil {
 					t.Fatal(err)
 				}
-			case "related":
-				if err := os.WriteFile(filepath.Join(root, "f.txt"), nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
-				doc = strings.TrimSuffix(oneSARIF, "}]}]}") + `,"relatedLocations":[{"physicalLocation":{"artifactLocation":{"uri":"related"}}}]}]}]}`
 			}
 			r := Run(context.Background(), rawFake{}, script(t, emit(doc)), root, Options{})
 			if r.Status != StatusFailed || len(r.Findings) != 0 || !strings.Contains(r.Reason, name) {

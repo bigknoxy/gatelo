@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"gatelo/internal/scanner/model"
@@ -67,7 +68,6 @@ const (
 	DefaultTimeout = 10 * time.Minute
 
 	defaultStderrBytes = 8 << 10
-	maxSARIFBytes      = 64 << 20
 	// waitDelay bounds how long Wait lingers when the engine has exited (or
 	// been killed) but something else still holds its stderr pipe.
 	waitDelay = 5 * time.Second
@@ -204,10 +204,11 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 	if r, ok := a.(RawPathReporter); ok {
 		raw = r.RawPaths()
 	}
-	findings, err := readSARIF(out, root, a.Name(), raw)
+	findings, sarifWarnings, err := readSARIF(out, root, a.Name(), raw)
 	if err != nil {
 		return fail("%w", err)
 	}
+	*warnings = append(*warnings, sarifWarnings...)
 	if m, ok := a.(SeverityMapper); ok {
 		for i := range findings {
 			findings[i].Severity = m.Severity(findings[i])
@@ -217,8 +218,52 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 }
 
 // readSARIF reads the engine's output. A missing, empty, invalid or partly
-// unreadable file is an error, never an empty result.
-func readSARIF(path, root, engine string, rawPaths bool) ([]model.Finding, error) {
+// unreadable file is an error, never an empty result. The returned warnings
+// describe findings that were kept but had a location dropped.
+func readSARIF(path, root, engine string, rawPaths bool) ([]model.Finding, []string, error) {
+	data, err := readSARIFFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	// LocalPaths: the engine ran on this machine, so a backslash is a path
+	// separator only on Windows. Every engine gets this, not only raw ones.
+	parsed, err := sarif.Parse(bytes.NewReader(data), sarif.Options{Root: root, EngineID: engine, MaxBytes: maxSARIFBytes, RawPaths: rawPaths, LocalPaths: true})
+	if err != nil {
+		return nil, nil, fmt.Errorf("SARIF output: %w", err)
+	}
+	var shape struct {
+		Runs []json.RawMessage `json:"runs"`
+	}
+	if err := json.Unmarshal(data, &shape); err != nil {
+		return nil, nil, fmt.Errorf("SARIF output: %w", err)
+	}
+	if len(shape.Runs) == 0 {
+		return nil, nil, errors.New("SARIF output contains no runs")
+	}
+	if n := len(parsed.Skipped); n > 0 {
+		return nil, nil, fmt.Errorf("SARIF output: %d result(s) could not be imported (first: %s)", n, sanitize(parsed.Skipped[0].Reason))
+	}
+	warnings, err := validateFindingPaths(root, parsed.Findings, parsed.Notifications, parsed.DroppedSecondaryLocations)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i := range parsed.Findings {
+		for k, v := range parsed.Findings[i].Fingerprints {
+			if v == "" {
+				delete(parsed.Findings[i].Fingerprints, k)
+			}
+		}
+	}
+	return parsed.Findings, warnings, nil
+}
+
+// errSARIFTooLarge reports SARIF output beyond maxSARIFBytes.
+var errSARIFTooLarge = errors.New("SARIF output exceeds the size limit")
+
+// readSARIFFile returns the content of the engine's output file. The file is
+// opened once; its type and size are checked on the open handle, and no more
+// than one byte beyond the limit is ever read.
+func readSARIFFile(path string) ([]byte, error) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, errors.New("engine reported success but wrote no SARIF file")
@@ -229,91 +274,334 @@ func readSARIF(path, root, engine string, rawPaths bool) ([]model.Finding, error
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("SARIF output is not a regular file")
 	}
-	if info.Size() == 0 {
+	// Non-blocking, so that a FIFO swapped in after the Lstat cannot stall the
+	// open.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, fmt.Errorf("SARIF output: %w", err)
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("SARIF output: %w", err)
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return nil, errors.New("SARIF output changed while being opened")
+	}
+	if opened.Size() == 0 {
 		return nil, errors.New("engine reported success but wrote an empty SARIF file")
 	}
-	if info.Size() > maxSARIFBytes {
-		return nil, fmt.Errorf("SARIF output exceeds the %d byte limit", maxSARIFBytes)
+	tooLarge := fmt.Errorf("SARIF output exceeds the %d byte limit", maxSARIFBytes)
+	if opened.Size() > maxSARIFBytes {
+		return nil, tooLarge
 	}
-	data, err := os.ReadFile(path)
+	if afterSARIFStat != nil {
+		afterSARIFStat()
+	}
+	data, err := readLimited(f, maxSARIFBytes)
+	if errors.Is(err, errSARIFTooLarge) {
+		return nil, tooLarge
+	}
 	if err != nil {
 		return nil, fmt.Errorf("SARIF output: %w", err)
 	}
-	parsed, err := sarif.Parse(bytes.NewReader(data), sarif.Options{Root: root, EngineID: engine, MaxBytes: maxSARIFBytes, RawPaths: rawPaths})
+	return data, nil
+}
+
+// readLimited reads r to its end. More than limit bytes is errSARIFTooLarge.
+func readLimited(r io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil {
-		return nil, fmt.Errorf("SARIF output: %w", err)
+		return nil, err
 	}
-	var shape struct {
-		Runs []json.RawMessage `json:"runs"`
+	if int64(len(data)) > limit {
+		return nil, errSARIFTooLarge
 	}
-	if err := json.Unmarshal(data, &shape); err != nil {
-		return nil, fmt.Errorf("SARIF output: %w", err)
+	return data, nil
+}
+
+// validateFindingPaths checks the primary location of every finding and every
+// notification path against the tree under dir. A bad primary or notification
+// path is an error: the run fails. A bad secondary location is dropped from
+// its finding; the finding itself is kept. The warning counts those together
+// with the parserDropped locations that the parser had already left out.
+// Running out of directory handles is an error wherever it happens.
+func validateFindingPaths(dir string, findings []model.Finding, notes []sarif.Notification, parserDropped int) ([]string, error) {
+	c, err := newPathChecker(dir)
+	if err != nil {
+		return nil, err
 	}
-	if len(shape.Runs) == 0 {
-		return nil, errors.New("SARIF output contains no runs")
-	}
-	if n := len(parsed.Skipped); n > 0 {
-		return nil, fmt.Errorf("SARIF output: %d result(s) could not be imported (first: %s)", n, sanitize(parsed.Skipped[0].Reason))
-	}
-	if rawPaths && len(parsed.Findings) > 0 {
-		if err := validateFindingPaths(root, parsed.Findings); err != nil {
+	defer c.close()
+	for i := range findings {
+		if err := c.check(findings[i].Location.Path); err != nil {
 			return nil, err
 		}
 	}
-	for i := range parsed.Findings {
-		for k, v := range parsed.Findings[i].Fingerprints {
-			if v == "" {
-				delete(parsed.Findings[i].Fingerprints, k)
+	for _, n := range notes {
+		for _, p := range n.Paths {
+			if err := c.check(p); err != nil {
+				return nil, err
 			}
 		}
 	}
-	return parsed.Findings, nil
+	var warnings []string
+	dropped := parserDropped
+	for i := range findings {
+		kept := findings[i].SecondaryLocations[:0]
+		for _, loc := range findings[i].SecondaryLocations {
+			if err := c.check(loc.Path); err != nil {
+				if exhausted(err) {
+					return nil, err
+				}
+				dropped++
+				continue
+			}
+			kept = append(kept, loc)
+		}
+		findings[i].SecondaryLocations = kept
+	}
+	if dropped > 0 {
+		warnings = append(warnings, fmt.Sprintf("dropped %d secondary location(s) that were invalid, failed validation or exceeded the per-finding limit", dropped))
+	}
+	return warnings, nil
 }
 
-func validateFindingPaths(dir string, findings []model.Finding) error {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return fmt.Errorf("open scan root: %w", err)
+const (
+	// maxPathComponents bounds the depth of one finding path.
+	maxPathComponents = 256
+	// dirChunk is the number of directory entries read at a time.
+	dirChunk = 1024
+)
+
+// Variables only so that tests can lower them.
+var (
+	// maxDirEntries bounds the entries read from one directory for the
+	// exact-name check.
+	maxDirEntries = 100_000
+	// maxCachedDirs bounds the directories, the root included, that one run
+	// keeps open.
+	maxCachedDirs = 4096
+	// maxCachedNames and maxCachedNameBytes bound the entry names read, and
+	// their total length, over all the directories of one run.
+	maxCachedNames     = 1_000_000
+	maxCachedNameBytes = 64 << 20
+	// maxSARIFBytes bounds the output read from one engine run.
+	maxSARIFBytes int64 = 64 << 20
+	// afterSARIFStat, if set, runs between the size check of the SARIF file
+	// and the read. Tests use it to change the file at that point.
+	afterSARIFStat func()
+)
+
+var (
+	errTooManyDirs  = errors.New("finding paths span too many directories")
+	errTooManyNames = errors.New("the directories on finding paths hold too much to check exact names")
+)
+
+// exhausted reports whether err means the checker cannot go on, as opposed to
+// one path being bad.
+func exhausted(err error) bool {
+	return errors.Is(err, errTooManyDirs) || errors.Is(err, errTooManyNames) ||
+		errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE)
+}
+
+// cleanError is an error whose text, which may repeat a path, is sanitised.
+type cleanError struct{ err error }
+
+func (e cleanError) Error() string { return sanitize(e.err.Error()) }
+func (e cleanError) Unwrap() error { return e.err }
+
+// pathChecker validates finding paths against one tree. It walks by handle:
+// each directory is verified once, then held open, and everything below it is
+// reached through that handle, never by resolving a longer path string again.
+type pathChecker struct {
+	dirs map[string]*checkedDir // by local path; "." is the root
+	// beforeOpen, if set, runs between the Lstat and the open of a directory.
+	// Tests use it to change the tree at that point.
+	beforeOpen func(dir string)
+	budget     nameBudget
+}
+
+// nameBudget counts the entry names read over all directories of one checker.
+type nameBudget struct{ names, bytes int }
+
+func (b *nameBudget) add(name string) error {
+	b.names++
+	b.bytes += len(name)
+	if b.names > maxCachedNames {
+		return fmt.Errorf("%w: more than %d directory entries", errTooManyNames, maxCachedNames)
 	}
-	defer root.Close()
-	for _, f := range findings {
-		if err := validateFindingPath(root, f.Location.Path); err != nil {
-			return err
-		}
-		for _, loc := range f.SecondaryLocations {
-			if err := validateFindingPath(root, loc.Path); err != nil {
-				return err
-			}
-		}
+	if b.bytes > maxCachedNameBytes {
+		return fmt.Errorf("%w: more than %d bytes of directory entry names", errTooManyNames, maxCachedNameBytes)
 	}
 	return nil
 }
 
-func validateFindingPath(root *os.Root, path string) error {
+// checkedDir is an open, verified directory and its listing, read on first use.
+type checkedDir struct {
+	handle  *os.Root
+	listed  bool
+	names   map[string]bool // exact entry names
+	listErr error
+}
+
+func newPathChecker(dir string) (*pathChecker, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("open scan root: %w", err)
+	}
+	return &pathChecker{dirs: map[string]*checkedDir{".": {handle: root}}}, nil
+}
+
+func (c *pathChecker) close() {
+	for _, d := range c.dirs {
+		_ = d.handle.Close()
+	}
+}
+
+// entries returns the exact entry names of d. The result, good or bad, is
+// kept, so that an over-large directory is read only once.
+func (d *checkedDir) entries(budget *nameBudget) (map[string]bool, error) {
+	if !d.listed {
+		d.names, d.listErr = readNames(d.handle, budget)
+		d.listed = true
+	}
+	return d.names, d.listErr
+}
+
+func readNames(dir *os.Root, budget *nameBudget) (map[string]bool, error) {
+	f, err := dir.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	names := map[string]bool{}
+	read := 0
+	for {
+		list, err := f.ReadDir(dirChunk)
+		read += len(list)
+		if read > maxDirEntries {
+			return nil, fmt.Errorf("a directory on the path has more than %d entries, too many to check the exact name", maxDirEntries)
+		}
+		for _, e := range list {
+			if err := budget.add(e.Name()); err != nil {
+				return nil, err
+			}
+			names[e.Name()] = true
+		}
+		if errors.Is(err, io.EOF) {
+			return names, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+}
+
+// errChanged reports that a directory was replaced while it was being opened.
+var errChanged = errors.New("directory changed while being checked")
+
+// openDir verifies that name in parent is a real directory and opens it. After
+// the open the name is examined again: it must still be a real directory, and
+// the same one both as before the open and as the opened handle. This detects
+// a replacement made between the first examination and the open that is still
+// in place afterwards, including a symlink to the directory first seen.
+func (c *pathChecker) openDir(parent *os.Root, name, key string) (*os.Root, error) {
+	info, err := parent.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("parent %q is not a directory", sanitize(key))
+	}
+	if len(c.dirs) >= maxCachedDirs {
+		return nil, fmt.Errorf("%w (limit %d)", errTooManyDirs, maxCachedDirs)
+	}
+	if c.beforeOpen != nil {
+		c.beforeOpen(key)
+	}
+	changed := fmt.Errorf("parent %q: %w", sanitize(key), errChanged)
+	sub, err := openSubdir(parent, name)
+	if errors.Is(err, errChanged) {
+		return nil, changed
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := sameDirectory(parent, name, info, sub, changed); err != nil {
+		_ = sub.Close()
+		return nil, err
+	}
+	return sub, nil
+}
+
+// sameDirectory requires name in parent to be a real directory that is both
+// the one described by before and the one opened as sub.
+func sameDirectory(parent *os.Root, name string, before os.FileInfo, sub *os.Root, changed error) error {
+	opened, err := sub.Stat(".")
+	if err != nil {
+		return err
+	}
+	after, err := parent.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !after.IsDir() || !os.SameFile(before, opened) || !os.SameFile(before, after) || !os.SameFile(after, opened) {
+		return changed
+	}
+	return nil
+}
+
+// check requires path to be a relative path to a regular file, reached
+// through real directories only (no symlink at any level), where every
+// component is stored under exactly that name. The name check matters on
+// case-insensitive file systems, where Lstat alone accepts a wrong case.
+func (c *pathChecker) check(path string) error {
+	shown := sanitize(path)
 	local, err := filepath.Localize(path)
 	if err != nil {
-		return fmt.Errorf("finding path %q: %w", path, err)
+		return fmt.Errorf("finding path %q is not a valid local path", shown)
 	}
-	// Lstat each parent as well so symlink directories are rejected. Root
-	// confines lookups if a directory is replaced during validation.
-	for i := range len(local) {
-		if local[i] != filepath.Separator {
+	parts := strings.Split(local, string(filepath.Separator))
+	if len(parts) > maxPathComponents {
+		return fmt.Errorf("finding path %q has more than %d components", shown, maxPathComponents)
+	}
+	fail := func(err error) error {
+		return fmt.Errorf("finding path %q: %w", shown, cleanError{err})
+	}
+	dir := c.dirs["."]
+	key := ""
+	for i, name := range parts {
+		last := i == len(parts)-1
+		if !last {
+			key = filepath.Join(key, name)
+			if d, ok := c.dirs[key]; ok {
+				dir = d
+				continue
+			}
+		}
+		names, err := dir.entries(&c.budget)
+		if err != nil {
+			return fail(err)
+		}
+		if !names[name] {
+			return fmt.Errorf("finding path %q: %q is not stored under that name", shown, sanitize(name))
+		}
+		if !last {
+			sub, err := c.openDir(dir.handle, name, key)
+			if err != nil {
+				return fail(err)
+			}
+			dir = &checkedDir{handle: sub}
+			c.dirs[key] = dir
 			continue
 		}
-		info, err := root.Lstat(local[:i])
+		info, err := dir.handle.Lstat(name)
 		if err != nil {
-			return fmt.Errorf("finding path %q: %w", path, err)
+			return fail(err)
 		}
-		if !info.IsDir() {
-			return fmt.Errorf("finding path %q: parent %q is not a directory", path, local[:i])
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("finding path %q is not a regular file", shown)
 		}
-	}
-	info, err := root.Lstat(local)
-	if err != nil {
-		return fmt.Errorf("finding path %q: %w", path, err)
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("finding path %q is not a regular file", path)
 	}
 	return nil
 }

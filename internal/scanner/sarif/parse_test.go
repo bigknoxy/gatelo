@@ -120,8 +120,6 @@ func TestRuleID(t *testing.T) {
 		{"rule.id", `{"rule":{"id":"B"},` + loc + `}`, "B"},
 		{"ruleIndex", `{"ruleIndex":1,` + loc + `}`, "R1"},
 		{"rule.index", `{"rule":{"index":0},` + loc + `}`, "R0"},
-		{"ruleId wins", `{"ruleId":"A","ruleIndex":1,` + loc + `}`, "A"},
-		{"index out of range", `{"ruleIndex":9,` + loc + `}`, ""},
 		{"negative index", `{"ruleIndex":-1,` + loc + `}`, ""},
 		{"none", `{` + loc + `}`, ""},
 	}
@@ -170,19 +168,20 @@ func TestSeverity(t *testing.T) {
 		{"note", "note", "", "", "", model.SeverityInfo},
 		{"none", "none", "", "", "", model.SeverityInfo},
 		{"default warning", "", "", "", "", model.SeverityMinor},
-		{"unknown level", "weird", "", "", "", model.SeverityMinor},
 		{"rule default", "", "error", "", "", model.SeverityMajor},
 		{"result beats rule", "note", "error", "", "", model.SeverityInfo},
 		{"sec 9.0", "note", "", `"9.0"`, "", model.SeverityBlocker},
 		{"sec 7 number", "note", "", `7`, "", model.SeverityCritical},
 		{"sec 6.9", "note", "", `"6.9"`, "", model.SeverityMajor},
 		{"sec 4", "note", "", `"4.0"`, "", model.SeverityMajor},
-		{"sec 3.9", "error", "", `3.9`, "", model.SeverityMinor},
+		{"sec 3.9 does not lower", "error", "", `3.9`, "", model.SeverityMajor},
 		{"sec 0 falls back", "error", "", `"0.0"`, "", model.SeverityMajor},
-		{"sec garbage falls back", "error", "", `"high"`, "", model.SeverityMajor},
-		{"sec bool falls back", "error", "", `true`, "", model.SeverityMajor},
 		{"rule sec", "warning", "", "", `"8.1"`, model.SeverityCritical},
-		{"result sec beats rule sec", "warning", "", `"2.0"`, `"9.5"`, model.SeverityMinor},
+		{"result_sec_does_not_hide_rule_sec", "warning", "", `"2.0"`, `"9.5"`, model.SeverityBlocker},
+		{"rule sec 9.5 result sec 2 level error", "error", "", `"2.0"`, `"9.5"`, model.SeverityBlocker},
+		{"rule sec 9.5 result sec 2 no level", "", "", `"2.0"`, `"9.5"`, model.SeverityBlocker},
+		{"result sec 9.5 rule sec 2", "warning", "", `"9.5"`, `"2.0"`, model.SeverityBlocker},
+		{"rule sec 2 result sec 2 level error", "error", "", `"2.0"`, `"2.0"`, model.SeverityMajor},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -339,7 +338,12 @@ func TestURIBaseID(t *testing.T) {
 		{"relative base", `{"SRC":{"uri":"sub/dir/"}}`, `,"uriBaseId":"SRC"`, "", "sub/dir/x/a.go", ""},
 		{"chain", `{"A":{"uri":"pkg/","uriBaseId":"B"},"B":{"uri":"file:///repo/"}}`, `,"uriBaseId":"A"`, "/repo", "pkg/x/a.go", ""},
 		{"unresolved id ignored", `{}`, `,"uriBaseId":"%SRCROOT%"`, "", "x/a.go", ""},
-		{"empty base uri", `{"SRC":{"uri":""}}`, `,"uriBaseId":"SRC"`, "", "x/a.go", ""},
+		{"empty base uri", `{"SRC":{"uri":""}}`, `,"uriBaseId":"SRC"`, "", "", "not a known scan-root id"},
+		{"empty base object", `{"X":{}}`, `,"uriBaseId":"X"`, "", "", "not a known scan-root id"},
+		{"empty base uri field", `{"X":{"uri":""}}`, `,"uriBaseId":"X"`, "", "", "not a known scan-root id"},
+		{"empty base object is root when allowed", `{"%SRCROOT%":{}}`, `,"uriBaseId":"%SRCROOT%"`, "", "x/a.go", ""},
+		{"chain ends at empty unlisted base", `{"A":{"uri":"pkg/","uriBaseId":"B"},"B":{"uri":""}}`, `,"uriBaseId":"A"`, "", "", "not a known scan-root id"},
+		{"chain ends at empty allowed base", `{"A":{"uri":"pkg/","uriBaseId":"%SRCROOT%"},"%SRCROOT%":{}}`, `,"uriBaseId":"A"`, "", "pkg/x/a.go", ""},
 		{"cycle", `{"A":{"uri":"p/","uriBaseId":"B"},"B":{"uri":"q/","uriBaseId":"A"}}`, `,"uriBaseId":"A"`, "", "", "cycle"},
 		{"self cycle", `{"A":{"uri":"p/","uriBaseId":"A"}}`, `,"uriBaseId":"A"`, "", "", "cycle"},
 		{"base outside root", `{"SRC":{"uri":"file:///other/"}}`, `,"uriBaseId":"SRC"`, "/repo", "", "outside"},
@@ -353,6 +357,35 @@ func TestURIBaseID(t *testing.T) {
 			if tc.skip != "" {
 				if len(r.Skipped) != 1 || !strings.Contains(r.Skipped[0].Reason, tc.skip) {
 					t.Fatalf("want skip %q, got %+v / %+v", tc.skip, r.Skipped, r.Findings)
+				}
+				return
+			}
+			if len(r.Findings) != 1 || r.Findings[0].Location.Path != tc.want {
+				t.Fatalf("got %+v skipped %+v", r.Findings, r.Skipped)
+			}
+		})
+	}
+}
+
+func TestURIBaseIDRootList(t *testing.T) {
+	mk := func(base, id string) string {
+		return one(`{"ruleId":"R","message":{"text":"m"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"x/a.go","uriBaseId":"`+id+`"}}}]}`,
+			`"originalUriBaseIds":`+base)
+	}
+	tests := []struct {
+		name, base, id string
+		roots          []string
+		want           string // "" means skipped
+	}{
+		{"custom root id empty entry", `{"X":{}}`, "X", []string{"X"}, "x/a.go"},
+		{"empty root list skips default id", `{"%SRCROOT%":{}}`, "%SRCROOT%", []string{}, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := parseStr(t, mk(tc.base, tc.id), Options{RootBaseIDs: tc.roots})
+			if tc.want == "" {
+				if len(r.Findings) != 0 || len(r.Skipped) != 1 {
+					t.Fatalf("want skip, got %+v / %+v", r.Findings, r.Skipped)
 				}
 				return
 			}

@@ -70,6 +70,25 @@ none of `--sarif`, `--coverage` and `--engine` the command reports that there is
 and exits `2`. With coverage but neither SARIF nor an engine it prints a warning and still evaluates
 the gate.
 
+SARIF import is strict, for `--sarif` files and for engine output alike. A malformed value fails the
+whole file (exit `2`) instead of being guessed at:
+
+- a `level` that is not `none`, `note`, `warning` or `error`, or a `security-severity` that is not a
+  number from 0 to 10;
+- a rule reference that contradicts itself: `ruleId` and `rule.id` differ, a rule index is out of
+  range or below `-1`, an index names a rule with another id (a hierarchical id such as `A/sub` on
+  rule `A` is accepted when no rule `A/sub` exists), a `toolComponent` names no extension or more
+  than one, or an id without an index matches several rules;
+- a rule id, or a path or URI, over its length limit (1024 and 4096 bytes);
+- an object that repeats a key Gatelo reads, including keys that differ only in case.
+
+A finding's severity is the highest of its level, the result's `security-severity` and the rule's
+`security-severity`. A rule id with no rule of its own is looked up again with its last `/segment`
+removed, at most 8 times. A path under a `uriBaseId` is taken as relative to the root only for
+`%SRCROOT%`, `SRCROOT`, `ROOTPATH` and `PROJECTROOT` when the file does not resolve that id; other
+unresolved ids make the path invalid. These rules have been tested with hand-written SARIF only, so
+output from a real tool may be rejected; the error names the run and result.
+
 #### Engines
 
 ```bash
