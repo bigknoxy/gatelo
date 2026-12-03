@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gatelo architecture</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font: 16px/1.55 system-ui, sans-serif; max-width: 980px; margin: 2rem auto; padding: 0 1rem; color: #1c2430; }
+  h1, h2 { line-height: 1.2; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { border: 1px solid #c9d1dc; padding: .45rem .6rem; text-align: left; vertical-align: top; }
+  th { background: #eef2f7; }
+  code { background: #eef2f7; padding: .1rem .3rem; border-radius: 3px; }
+  .note { background: #fff7e0; border-left: 4px solid #d9a400; padding: .6rem .9rem; }
+  footer { margin-top: 3rem; color: #5b6675; font-size: .9rem; }
+</style>
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+  mermaid.initialize({ startOnLoad: true });
+</script>
+</head>
+<body>
+<h1>Gatelo architecture</h1>
+<p class="note">Status: design only. This page describes the planned system from
+<a href="implementation-plan.md">the implementation plan</a>. Each section is marked
+<em>planned</em> until the code exists and is verified.</p>
+
+<h2>System topology (planned)</h2>
+<pre class="mermaid">
+flowchart LR
+  subgraph CI["CI job: GitHub Actions / Azure Pipelines / local"]
+    scan["gatelo scan"] --> engines["Pinned engines (subprocesses, engines.lock)"]
+    engines --> sarif["SARIF 2.1.0"] --> bundle["Analysis bundle (zstd tar)"]
+  end
+  bundle -- "upload: OIDC (GitHub) or project token (ADO)" --> api
+  subgraph Server["gatelo-server (single Go binary)"]
+    api["REST API (OpenAPI)"] --> queue["Ingest queue"] --> worker["Workers: tracking, measures, gate"]
+    worker --> dec["Decorators"]
+    ui["Embedded React UI"]
+  end
+  worker <--> pg[("PostgreSQL only")]
+  api <--> pg
+  dec -- "check run, review, summary comment" --> gh["GitHub / GHES (GitHub App)"]
+  dec -- "PR status, threads" --> ado["Azure DevOps Services / Server"]
+  scan -. "serverless mode: advisory gate + decoration with CI token" .-> gh
+  scan -. "serverless mode" .-> ado
+</pre>
+
+<h2>Analysis data flow (planned)</h2>
+<pre class="mermaid">
+sequenceDiagram
+  participant CI as CI job (gatelo scan)
+  participant S as gatelo-server
+  participant DB as PostgreSQL
+  participant P as GitHub / Azure DevOps
+  CI->>CI: run engines, normalize to SARIF, build bundle
+  CI->>S: upload bundle (short-lived or project token)
+  S->>P: verify claims (repository ID, commit, build)
+  S->>DB: enqueue ingest job
+  S->>DB: match issues, store measures, evaluate gate (server-side config)
+  S->>P: post check / status and comments
+</pre>
+
+<h2>Key design decisions</h2>
+<table>
+<tr><th>Decision</th><th>Reason</th></tr>
+<tr><td>Analysis runs in CI, never on the server</td><td>The server never executes user code.</td></tr>
+<tr><td>PostgreSQL only (queue with <code>SKIP LOCKED</code>, search with <code>tsvector</code>)</td><td>One container and one database to operate.</td></tr>
+<tr><td>Engines run as pinned subprocesses, never linked</td><td>License separation (GPL engines) and supply-chain control (version + SHA-256).</td></tr>
+<tr><td>Gate and profile come from server configuration, never the PR head</td><td>A PR author controls the PR's CI; see the trust model in the plan, section 4.8.</td></tr>
+<tr><td>Apache-2.0 for everything, DCO, no CLA</td><td>The license cannot be changed later by a single owner.</td></tr>
+</table>
+
+<h2>Cost</h2>
+<p>The software is free. There are no model, TPM or per-seat costs. Running cost is the user's own
+CI minutes, one server container and one PostgreSQL database.</p>
+
+<h2>Security and compliance (planned controls)</h2>
+<table>
+<tr><th>Control</th><th>Status</th></tr>
+<tr><td>Engines pinned by version and SHA-256, verified before execution</td><td>Planned, Phase 0</td></tr>
+<tr><td>Bundle upload treated as untrusted input (size limits, schema validation, path checks)</td><td>Planned, Phase 2a</td></tr>
+<tr><td>Tokens hashed at rest, audit events for permission, token and gate changes</td><td>Planned, Phase 2a</td></tr>
+<tr><td>Signed releases, SLSA provenance, SBOM per release</td><td>Planned, Phase 0</td></tr>
+</table>
+
+<h2>Observability</h2>
+<p>Not built yet. Health and metrics endpoints and example queries are added here with the server.</p>
+
+<footer>Last updated: 2026-12-02</footer>
+</body>
+</html>

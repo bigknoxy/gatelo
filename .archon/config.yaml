@@ -1,0 +1,7 @@
+# Archon project configuration for this repository.
+# Workflows run with Claude; tiers follow the "lowest tier that fits" routing rule.
+defaultAssistant: claude
+tiers:
+  small: { provider: claude, model: haiku }
+  medium: { provider: claude, model: sonnet }
+  large: { provider: claude, model: opus }
