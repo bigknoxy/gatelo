@@ -1,0 +1,349 @@
+# Gatelo threat model
+
+> **Status: design stage.** This is the Phase 0 threat model required by `docs/implementation-plan.md` §4.8. **Nothing described here is built.** Every mitigation is either **Planned** (it is in the plan, and the table gives the phase that delivers it) or a **Gap** (it is not in the plan; this document proposes it, and the plan has to change before it counts).
+>
+> Written 2026-12-02 from `docs/implementation-plan.md` (§4.1, §4.5–§4.8, with §2, §4.3, §4.4, §4.9, §6, §9 where needed) and `docs/research/05-plan-critique.md`. Platform facts were checked against `docs/research/03-github-and-azure-devops-integration.md`. Where those sources mark a platform fact as unverified, this document says **unverified**. Re-check those facts before relying on them.
+
+## Contents
+
+1. [Scope and summary](#1-scope-and-summary)
+2. [Assets](#2-assets)
+3. [Actors](#3-actors)
+4. [Trust boundaries](#4-trust-boundaries)
+5. [Threats (STRIDE)](#5-threats-stride)
+6. [What the quality gate does and does not guarantee](#6-what-the-quality-gate-does-and-does-not-guarantee)
+7. [Residual risks](#7-residual-risks)
+8. [Open questions](#8-open-questions)
+9. [Sources and confidence](#9-sources-and-confidence)
+
+---
+
+## 1. Scope and summary
+
+**In scope:** the `gatelo` scanner CLI, its engine manager and engines, the analysis bundle, `gatelo-server` (upload API, ingest, tracking, gate, decorators, UI, database), the GitHub App and `gatelo/scan-action`, the Azure DevOps (ADO) extension tasks and the separate decorator extension, and the release artifacts of the project.
+
+**Out of scope:** the security of GitHub, GHES, ADO Services and ADO Server themselves; host, Kubernetes and PostgreSQL hardening; the VS Code extension and GitLab/Bitbucket (Phase 7).
+
+**Three points every reader should take away:**
+
+1. **Whoever controls the CI job controls the results.** Analysis runs in CI, never on the server (plan §4). The server can control *which thresholds are applied* and *who posts the verdict*, and it can check *which workflow and commit* a bundle claims to come from. It cannot check that the findings in a bundle are honest. The plan says this in §4.8: "OIDC proves which workflow ran, not that its results are honest."
+2. **Serverless mode is advisory on both platforms.** The PR author can change the config, the pipeline, or the step that posts the verdict (§4.1).
+3. **Server mode is enforced only under three conditions:** the PR cannot edit the pipeline that produces the bundle, only the server's identity can satisfy the merge rule, and the gate does not depend on output from PR code that runs in the job. Coverage and test conditions always depend on PR code that ran. So does build-coupled analysis (C# through `gatelo exec`, Java/Kotlin).
+
+---
+
+## 2. Assets
+
+| ID | Asset | Where it lives | Why it matters |
+|---|---|---|---|
+| A1 | **Gate verdict**: the check run (GitHub) or the `gatelo/gate` PR status (ADO) | Platform, posted by the CI job (serverless mode) or the server (server mode) | This is the merge control. Forging it bypasses everything else. |
+| A2 | **Gate configuration**: quality gates, conditions, quality profiles, rule catalog, new-code definitions | Server database. In serverless mode, `gatelo.yml` in the repo. | Changing it changes what passes. |
+| A3 | **Triage state and history**: false-positive and accepted decisions, comments, issue continuity across commits and branches | Server database | Marking an issue false positive or accepted changes the gate (§4.8). If it is lost, users lose trust and the noise comes back. |
+| A4 | **Source code** | CI checkout. Server cache of code fetched from the SCM. The optional full-source upload. Snippets in bundles and PR comments. | Confidentiality of customer code. |
+| A5 | **Secrets found by scanners** | Gitleaks output, the bundle, the `CodeAnalysisLogs` artifact, PR decoration, the server | Live credentials belonging to the scanned project. |
+| A6 | **Credentials** | Server: GitHub App private key and webhook secret, ADO service principal or managed identity, ADO Server PAT. CI: GitHub OIDC token and the upload token issued for it, `GITHUB_TOKEN`, `System.AccessToken`, ADO project upload token. Users: sessions and API tokens. | They let someone post verdicts, upload bundles, or read source. |
+| A7 | **Analysis bundles and measures**: findings, coverage, test results, SBOM, per-engine status | Blob store and database | The input to the gate. |
+| A8 | **Distribution artifacts**: `gatelo` binary, `gatelo/scanner` image, the Action, the ADO extension, the private ADO decorator extension, `engines.lock`, engine binaries and runtimes | Release hosts, mirrors, CI agents | These run inside every customer's CI. The decorator extension runs in every pipeline of an org (§4.6). |
+| A9 | **Audit log** | Server database, with export and streaming in Phase 4 | The record of who weakened a gate or triaged an issue. |
+| A10 | **Integrity of the CI job** | Customer runners and agents | The scan often shares a job with the customer's build. A compromised engine there can tamper with build output. |
+| A11 | **Availability of the merge path** | Platform plus server | In an enforced setup, a verdict that never arrives blocks merges. |
+
+---
+
+## 3. Actors
+
+| Actor | What they can do (assumed) | What they want | Boundaries |
+|---|---|---|---|
+| **PR author** (branch in the same repository) | Push any change to their branch: code, tests, build scripts, `gatelo.yml`, inline suppressions. They can also change pipeline or workflow YAML unless it is protected. They run code in CI: GitHub `pull_request` jobs, and ADO PR validation, which "runs the PR's YAML" (critique §1). | Merge code that would fail the gate. Hide findings. Get a waiver. | TB1, TB4 |
+| **Fork contributor** (GitHub) | Same as the PR author, but on GitHub a fork's `pull_request` job gets a read-only token and no secrets (research 03, verified). The plan and the critique also say it gets no OIDC token (§4.5, critique §2), but research 03 marks fork OIDC behavior **unverified**. They control the contents of the artifact that the privileged `workflow_run` job consumes. | The same as a PR author, plus getting privileged base-repository workflows or the server to act on attacker data. | TB1, TB3 |
+| **Pipeline editor** | Changes the workflow, pipeline or template that runs the scan. That may be on the PR branch, on the default branch, in a template repository, or in an org-level required workflow. They can remove the scan, change its arguments, or change what is uploaded. | Bypass the gate for one repository or for many. | TB1, TB3 |
+| **Compromised engine binary** | A malicious upstream release (plan §2 cites Trivy 0.69.4), a compromised download host or mirror, or a compromised runtime. It runs as a subprocess in the CI job with the scanner's privileges, reads the checkout, and possibly the job's credentials. | Steal source or credentials, falsify results, tamper with the customer's build output. | TB2 |
+| **Malicious bundle uploader** | Reaches the upload API, with or without a valid credential. This includes a forged fork artifact forwarded by a `workflow_run` job. | Forge a passing analysis. Poison another project's triage or history. Exploit the bundle parser. Inject content into the UI or PR comments. | TB3 |
+| **Server admin** | Full control of server configuration, gates, profiles, tokens, permissions and platform credentials, and possibly direct database access. The admin may be malicious, or the account may be compromised. | Wave a PR through, read all source, cover tracks. | TB6, TB8 |
+| **Compromised CI token** | A leaked GitHub OIDC token or the short-lived upload token issued for it. A leaked `GITHUB_TOKEN`, ADO project upload token (a stored secret) or `System.AccessToken`. | Upload forged bundles. Post checks, statuses or comments. | TB3, TB4 |
+| **Unauthenticated network caller** (added for completeness) | Sends requests to the server's webhook, API and badge endpoints. | Forge events, enumerate projects, cause denial of service. | TB5, TB6 |
+
+---
+
+## 4. Trust boundaries
+
+```mermaid
+flowchart LR
+    subgraph Z1["Contributors - untrusted"]
+        prAuthor["PR author /<br/>fork contributor"]
+    end
+
+    subgraph Z2["Hosting platform - GitHub, GHES, ADO Services, ADO Server"]
+        platRepo["Repos, PRs,<br/>pipeline YAML"]
+        platGate["Required check /<br/>status-check policy"]
+        platApi["REST API, OIDC issuer,<br/>webhooks, service hooks"]
+    end
+
+    subgraph Z3["CI job - trusted only as far as its pipeline is protected"]
+        ciCode["PR checkout: code, gatelo.yml,<br/>build scripts, tests"]
+        ciScanner["gatelo scanner"]
+        ciEngines["Engine subprocesses"]
+        ciCreds["Job credentials: OIDC token,<br/>GITHUB_TOKEN, System.AccessToken,<br/>ADO upload token"]
+    end
+
+    subgraph Z4["Engine supply chain"]
+        supUpstream["Upstream releases,<br/>mirrors, scanner image"]
+    end
+
+    subgraph Z5["gatelo-server - trusted"]
+        srvApi["Upload API +<br/>claim verification"]
+        srvIngest["Ingest, tracking, gate"]
+        srvDeco["Decorators"]
+        srvUi["Web UI / REST API"]
+        srvSecrets["Platform credentials:<br/>App key, SP / MI, PAT"]
+        srvDb[("PostgreSQL +<br/>blob store")]
+    end
+
+    admins["Server admins,<br/>UI users"]
+    outbound["Outbound: user webhooks,<br/>AI provider - opt-in"]
+
+    prAuthor -->|"push code, edit config"| platRepo
+    platRepo -->|"TB1 checkout"| ciCode
+    supUpstream -->|"TB2 download, SHA-256 check"| ciEngines
+    ciCode --> ciScanner
+    ciScanner --> ciEngines
+    ciCreds -.-> ciScanner
+    ciScanner -->|"TB3 bundle upload"| srvApi
+    ciScanner -.->|"TB4 serverless decoration"| platGate
+    platApi -->|"TB5 webhooks, OIDC keys, build checks"| srvApi
+    srvDeco -->|"TB5 checks, statuses, threads, source fetch"| platGate
+    srvApi --> srvIngest
+    srvIngest --> srvDeco
+    srvIngest -->|"TB8"| srvDb
+    srvSecrets -.-> srvDeco
+    admins -->|"TB6 SSO, tokens"| srvUi
+    srvUi -->|"TB8"| srvDb
+    srvIngest -->|"TB7"| outbound
+```
+
+| ID | Boundary | What crosses it | Planned controls (nothing built) |
+|---|---|---|---|
+| TB1 | PR content → CI job | Code, `gatelo.yml`, pipeline YAML (when the PR can edit it), build scripts, tests, suppression comments | Serverless mode labelled advisory (§4.1). In server mode, gate and profile come from the server (§4.8). Enforced setups use protected pipelines (§4.8). |
+| TB2 | Engine supply chain → CI job | Engine binaries, runtimes, the scanner image | `engines.lock` with version, URL, SHA-256 and signature, verified before execution and reviewed on every bump (§4.1, §4.7) |
+| TB3 | CI job → `gatelo-server` | The analysis bundle and the upload credential | GitHub OIDC exchange or ADO project token. Claim verification. Size, schema and path checks. Forks flagged untrusted (§4.5–§4.8). |
+| TB4 | CI job → platform (serverless mode only) | Checks, statuses and comments posted with the CI's own token | None that make this a control. It is advisory by design (§4.1). |
+| TB5 | Platform ↔ `gatelo-server` | In: webhooks and service hooks, OIDC signing keys, build verification answers. Out: checks, statuses, threads, source fetches. | GitHub App and Entra SP/MI or PAT. Immutable repository IDs. Batching and rate-limit handling (§4.3, §4.5, §4.6). Webhook authentication is a **Gap** (S6). |
+| TB6 | Users and admins → `gatelo-server` | Logins, API tokens, triage and gate changes | Local accounts and OIDC SSO, roles, hashed tokens with a maximum lifetime, audit events (§4.7, §6 Phase 2a) |
+| TB7 | `gatelo-server` → outbound | User-configured webhooks, the optional AI provider, mirrors | AI off by default (§3, Phase 6). Telemetry off by default (§7). Egress control is a **Gap** (I6). |
+| TB8 | `gatelo-server` → storage | Stored platform credentials, source cache, bundles, audit rows | Tokens hashed at rest (§4.7). How credentials are stored is a **Gap** (I5). |
+
+**There is no boundary inside the CI job.** The plan does not create one between PR code (builds, tests), the engines and the scanner. They run as the same user in the same job, and that is the root cause of T3 and I3. A protected pipeline prevents edits to the pipeline. It does not stop PR code that the pipeline executes.
+
+---
+
+## 5. Threats (STRIDE)
+
+**Status** is either **Planned** (in the plan) or **Gap** (proposed here, not in the plan). Some rows are both: part of the threat is covered by the plan, and the rest is a gap. **Phase** is the plan phase that delivers the planned part. "n/a" means the plan gives the mitigation no phase. Section numbers refer to `docs/implementation-plan.md` unless marked otherwise.
+
+### Spoofing
+
+| ID | Threat | Actor | Mitigation | Status | Phase |
+|---|---|---|---|---|---|
+| S1 | A workflow posts a passing check with our check's name, and a required check that matches by name accepts it (critique §1). | PR author, pipeline editor, compromised `GITHUB_TOKEN` | In server mode the GitHub App posts the check, and the required check is pinned to our App as the expected source (§4.5). The pinning mechanism is **unverified**: research 03 lists "rulesets gating with `app_id`" as not researched. Serverless mode has no mitigation and is labelled advisory (§4.1). | Planned | 2a (advisory label: 1) |
+| S2 | ADO: any identity with "Contribute to pull requests" posts `gatelo/gate` = `succeeded`, which satisfies a Status-check policy that references `genre/name` (research 03, verified). That includes a pipeline edited by the PR whose build identity was given the permission for serverless use (§4.6). | PR author, pipeline editor, compromised `System.AccessToken` | Planned: the server posts an iteration-scoped status with its own Entra SP/MI or PAT (§4.6). Gap: nothing in the plan limits which identity can satisfy the policy, and research does not cover whether ADO supports that (**unverified**). Proposed: check this in Phase 0. If ADO supports it, `gatelo ado setup-policy` sets it. If not, document that in enforced setups no build identity may hold "Contribute to pull requests", and have the server flag `gatelo/*` statuses it did not post. | Planned + Gap | 2b |
+| S3 | A GitHub upload claims a different repository, commit or workflow than the job that produced it. | Malicious uploader, compromised CI token | The GitHub OIDC token is exchanged for a short-lived upload token, so no secret is stored (§4.5). The server verifies repository ID, commit SHA and workflow reference against the platform (§4.8; critique §1 names `job_workflow_ref`). The GHES issuer is configured per `devops_instance` (§4.5). Research 03 verifies the `sub`, `repository`, `ref` and `job_workflow_ref` claims. Whether a repository-ID claim exists, and the audience, are **unverified**. | Planned | 2a |
+| S4 | An ADO upload uses a project upload token to claim a build that did not produce the bundle. The token is a stored secret and lives longer than an OIDC token. | Malicious uploader, compromised CI token, a PR author whose pipeline can read the secret | Planned: a project-scoped token held as a secret variable, which the server cross-checks against the ADO REST API for build ID, repository ID and commit (§4.6). Tokens are hashed and have a maximum lifetime (§4.7). Gap, proposed: accept at most one bundle per build, require the build to still be running, check that the build ran the expected protected pipeline definition, and always call the configured `devops_instance`, never a URL taken from the bundle. | Planned + Gap | 2b |
+| S5 | A fork artifact carries identifiers (PR number, repository, project) that point the privileged `workflow_run` job or the server at a different PR or project. `workflow_run.pull_requests` is empty for forks (critique §2). | Fork contributor | Planned on the server: resolve the PR from the head SHA, ignore identifiers inside the bundle, and mark the analysis untrusted (§4.5). Gap: the Phase 1 serverless fork pattern has no server, and the plan does not say how its `workflow_run` job finds the PR or validates the artifact. Gap: a head SHA can belong to more than one open PR, and the plan defines no tie-break. | Planned + Gap | 1 / 2a |
+| S6 | A forged webhook or service hook arrives, such as a fake repository delete, a fake re-run request or a fake PR update. | Unauthenticated network caller | Gap: the plan lists the events it subscribes to (§4.5, §4.6) but not how they are authenticated. Proposed: verify GitHub webhook signatures and authenticate ADO service hooks. Treat every event only as a trigger, and re-read state from the platform API before acting, especially before deleting data. | Gap | 2a / 2b |
+| S7 | A renamed, deleted or re-created repository inherits another repository's project, gate or triage. | Repository admin, server user | Repositories are keyed by the platform's immutable ID, not by name (§4.3). Rename and delete events are handled (§4.5). | Planned | 2a |
+| S8 | Someone impersonates a UI or API user (stolen session, leaked token). | Network caller, UI user | Planned: local accounts and OIDC SSO (2a); SAML, SCIM and session policies (4); hashed tokens with a configurable maximum lifetime (§4.7). Gap: CSRF and session-cookie controls are not stated. | Planned + Gap | 2a / 4 |
+
+### Tampering
+
+| ID | Threat | Actor | Mitigation | Status | Phase |
+|---|---|---|---|---|---|
+| T1 | The PR changes thresholds or exclusions in `gatelo.yml`, or changes, skips or neutralises the scan step. | PR author, pipeline editor | Serverless mode has no mitigation and is labelled advisory (§4.1). In server mode, gate and profile come from server configuration or the target branch, never the PR head (§4.8), and the server records whether the PR changed the pipeline definition (§4.8). | Planned | 1 (label) / 2a |
+| T2 | The scanner selects engines and rules from config in the PR's checkout (§4.1: "selects engines from the active quality profile"). A weaker profile runs, and the server then applies the correct thresholds to fewer findings. | PR author | Planned: the profile hash is stored with each analysis (§4.4). Gap: the plan does not say that the scanner fetches the profile from the server in server mode, or that the server rejects or flags a hash mismatch. | Planned + Gap | 2a |
+| T3 | PR code runs inside the scan job: `gatelo exec -- dotnet build`, Maven/Gradle builds, and test runs that produce coverage. It can change the scanner's inputs, outputs or engine cache, and can read the job's credentials. This holds even when the pipeline itself is protected. | PR author, fork contributor | Gap: the plan has no mitigation. Proposed: run the engines that need no build before any PR code executes. Keep upload credentials out of the environment of build and test subprocesses. Mark findings and measures that depend on executed PR code (build-coupled engines, coverage, test results) in the bundle and in the UI. Document that gate conditions on them are not tamper-resistant. | Gap | 1 / 2a |
+| T4 | Bundle content is forged: findings removed, coverage inflated, engine versions or statuses misreported. | Malicious uploader, PR author, compromised CI token | Claim verification (S3, S4), schema validation (§4.7), and `engines.lock` and profile hashes for each analysis (§4.4). Residual: no server-side check can prove a bundle's findings are complete (§4.8). | Planned (partial) | 2a / 2b |
+| T5 | An engine is made to fail, time out or analyse only part of the tree, for example with a crafted file or a path-scoped scan, so findings go missing. | PR author, fork contributor, compromised engine | Planned: each bundle carries per-engine status, version, rule-set hash and the set of files analysed, and old issues close only within that scope (§4.4, critique §6). Gap: the plan does not define the gate result when a required engine failed, or when a changed file is missing from every engine's analysed set. Proposed: the gate result is `error` or failed, never passed. | Planned + Gap | 2a |
+| T6 | The PR adds inline suppressions or changes engine configuration (for example, analyzer settings read by the build). | PR author | Planned: inline suppressions are allowed, counted, can be disallowed per rule, and can be used as a gate condition (§4.8). Gap: engine and analyzer configuration files in the repository are not addressed. | Planned + Gap | n/a |
+| T7 | A malicious engine is released upstream (plan §2: Trivy 0.69.4), or the download host or mirror is compromised. | Compromised engine binary | `engines.lock` pins version, URL, SHA-256 and signature. Engines are verified before execution, reviewed on every bump, and run without network access unless they need it. An air-gapped scanner image is provided, and revocation releases ship fast (§4.1, §4.7, §9). | Planned | 0 (lock and checksum); signatures and no-network: n/a |
+| T8 | Unpinned code sits on the engine path. Runtimes come from the agent when provisioning them is "not practical" (§4.1). Analyzers or plugins may also resolve from the project's own dependencies: the plan does not say whether ESLint plugins or Roslyn analyzer packages are pinned in `engines.lock`. | Compromised engine binary, PR author | Planned: pinned runtimes "where practical", plus a Phase 0 spike (§4.1, §6). Gap: record the runtime's identity and version in the bundle, and state which engine components sit outside `engines.lock`. | Planned + Gap | 0 |
+| T9 | The `gatelo` binary, scanner image, `gatelo/scan-action` or ADO extension is tampered with. | Supply-chain attacker | Planned: releases signed with cosign, with SLSA provenance and an SBOM per release (§4.7). The Action verifies the binary's checksum (§4.5). Gap: a checksum fetched from the same place as the binary only detects corruption. Proposed: the Action and tasks verify the cosign signature, and the docs tell users to pin the Action to a commit. | Planned + Gap | 0 / 1 |
+| T10 | A compromised org-wide ADO decorator extension injects code into every pipeline in the org. Research 03 (verified): only private extensions can contribute decorators. | Supply-chain attacker, server admin | Planned: shipped as a separate private extension package (§4.6). Gap: no release-integrity or review process is stated for it. | Planned + Gap | 6 |
+| T11 | A stale verdict: a result for an earlier commit or iteration still satisfies the merge rule after new pushes. | PR author | Planned: GitHub checks attach to the head SHA (§4.4), and ADO statuses are iteration-scoped (§4.6). Research 03 (verified) says Microsoft recommends iteration-scoped status combined with "reset on new changes". Gap: the plan does not say that `setup-policy` turns that setting on. | Planned + Gap | 1 / 2b |
+| T12 | The analysed commit differs from the commit that carries the verdict: the PR merge commit versus the head, or the target branch moves after analysis. | Race, no attacker needed | Planned: record both SHAs, analyse the checked-out tree, and map lines back to head (§4.4). Handle `merge_group` (§4.5). Residual: the verdict reflects the target branch as it was at analysis time. | Planned | 1 / 2a |
+| T13 | Full-source upload (§4.1) shows reviewers code that is not the analysed commit. | Malicious uploader | Gap: show where displayed source came from (SCM fetch or upload) in the UI, and prefer SCM fetch. | Gap | 2a |
+| T14 | Triage is lost or history corrupted by an engine upgrade, a profile change, a partial scan, or uploads that arrive out of order or twice. | Malicious uploader, ordinary failure | Planned: closures are scoped and tagged when a rule or engine change caused them. Ingest is serialized per branch, ordered by commit ancestry, idempotent and tolerant of force-push (§4.4). | Planned | 2a |
+| T15 | A malformed bundle exploits ingest: path traversal, oversized or deeply nested content, a zstd decompression bomb. | Malicious uploader | Planned: size limits, schema validation, path traversal checks and per-project token scope (§4.7), and the bundle format v1 specification (Phase 0). Gap: limit the decompressed size, not only the upload size. | Planned + Gap | 0 / 2a |
+| T16 | Mirrored engines or vulnerability data are tampered with in an air-gapped install. | Supply-chain attacker | Planned: engines from mirrors are still verified against `engines.lock` (§4.1, §4.9). Gap: the integrity of mirrored vulnerability data is not specified. | Planned + Gap | 4 |
+
+### Repudiation
+
+| ID | Threat | Actor | Mitigation | Status | Phase |
+|---|---|---|---|---|---|
+| R1 | Someone marks issues false positive or accepted, or changes a gate, token or permission, and later denies it. | UI user, admin | A specific permission is required, and every such change writes an audit event (§4.7, §4.8). The audit table ships in 2a; UI, export and streaming in 4. | Planned | 2a / 4 |
+| R2 | There is no record of who uploaded an analysis. | Malicious uploader, compromised CI token | Planned: `engines.lock` and profile hashes, plus a pipeline-changed flag, for each analysis (§4.4, §4.8). Gap: store the authenticated uploader with each analysis (OIDC subject and workflow ref, token ID, ADO build ID) and show it next to the verdict. | Planned + Gap | 2a |
+| R3 | An admin or database operator edits or deletes audit rows. | Server admin | Audit export and streaming to an external store (Phase 4). Until then this is a residual risk. | Planned | 4 |
+
+### Information disclosure
+
+| ID | Threat | Actor | Mitigation | Status | Phase |
+|---|---|---|---|---|---|
+| I1 | Secrets found by Gitleaks leak through the bundle, the `CodeAnalysisLogs` artifact (published by default, §2 and §4.6), check annotations, PR comments or the SARIF upload. | Anyone who can read the PR or the build artifacts | Planned: secrets are stored redacted on the server (§4.7). Gap: redact in the scanner, before it writes SARIF, the bundle, the artifact or any decoration. | Planned + Gap | 1 |
+| I2 | The server can read all source in the repositories it is connected to (App `contents: read`, an SP with Basic access) and caches it. A server user may then see code they cannot see on the platform. | UI user, server admin | Planned: per-project permissions (§4.3). Gap: the plan does not say server permissions follow platform permissions. Proposed: deny by default, with optional sync from the platform. | Planned + Gap | 2a |
+| I3 | PR code or engines can read credentials in the scan job: the OIDC token (issued per job, research 03), the upload token, `System.AccessToken`, `GITHUB_TOKEN`. | PR author, compromised engine | Planned: on GitHub, a short-lived upload token and no stored secret (§4.5). Engines run without network unless they need it (§4.1). Gap: the plan does not keep credentials out of the environment of engine, build and test subprocesses. The ADO upload token is a stored secret that every step mapping it can read. | Planned + Gap | 1 / 2a / 2b |
+| I4 | PR decoration discloses security findings. On public repositories that makes them public. | Anyone who can read the PR | Gap: an option to keep vulnerability details out of comments and annotations (a count only, plus a link to the server). | Gap | 2a |
+| I5 | Platform credentials at rest on the server (GitHub App private key, webhook secret, ADO SP secret, ADO Server PAT), and in backups. | Server admin, an attacker with database or backup access | Planned: the server's own issued tokens are hashed (§4.7). Gap: outbound credentials cannot be hashed, and the plan does not say how they are stored (encryption, external secret store). Backups (§4.9) contain them. | Gap | 2a |
+| I6 | Traffic the server sends out: user webhooks (SSRF, data sent to arbitrary URLs), source sent to an AI provider, telemetry. | UI user who can configure webhooks, admin | Planned: AI is optional, off by default and bring-your-own-model (§3, Phase 6). Telemetry is off by default (§7). Gap: an egress allow-list for webhooks, and limits on who can configure them. | Planned + Gap | 2a / 6 |
+| I7 | Badge and Sonar-compatible gate-status endpoints (Phase 5) reveal private project names and status. | Network caller | Gap: require authentication, or make the endpoints opt-in per project. | Gap | 5 |
+
+### Denial of service
+
+| ID | Threat | Actor | Mitigation | Status | Phase |
+|---|---|---|---|---|---|
+| D1 | A flood of uploads, or very large bundles, fills the PostgreSQL queue. Because ingest is serialized per branch, one branch's backlog delays its verdicts. | Malicious uploader, compromised CI token | Planned: size limits (§4.7). Gap: rate limits and quotas per token and per project. | Planned + Gap | 2a |
+| D2 | Many PRs exhaust platform rate limits: on GitHub, content creation is about 80 per minute and 500 per hour; on ADO, 200 TSTUs per identity per 5 minutes (research 03, verified). Verdicts are delayed, and in enforced setups a missing verdict blocks merges (fail closed). | Someone opening many PRs | Planned: batched writes, with one check, one review and one summary comment per PR (§4.5). Honour `Retry-After` and the TSTU budget (§4.6). Inline threads are capped (§4.6). | Planned | 2a / 2b |
+| D3 | A required check never reports: per-project checks on PRs that do not touch the project, or a merge queue without `merge_group` handling. | Design flaw, no attacker needed | Planned: one aggregate check or status per repository (§4.5, §4.6), and `merge_group` handling (§4.5). | Planned | 2a / 2b |
+| D4 | Pathological input makes engines run very long or crash, blocking CI. | PR author | Planned: per-engine status records timeouts (§4.4). Gap: the plan sets no time or memory limits per engine. | Planned + Gap | 1 |
+
+### Elevation of privilege
+
+| ID | Threat | Actor | Mitigation | Status | Phase |
+|---|---|---|---|---|---|
+| E1 | Triage used to bypass the gate: marking a new issue false positive or accepted turns a failed gate into a pass. | UI user, a PR author with server access | Planned: a specific permission is required and the change is audited (§4.8). Phase 3 feeds false-positive resolutions back into the rules. | Planned | 2a |
+| E2 | Fork code runs with base-repository privileges because a workflow uses `pull_request_target` with PR code. | Fork contributor | Planned: never `pull_request_target` with PR code. An unprivileged `pull_request` job hands the bundle to a `workflow_run` job that submits it (§4.5; research 03 verifies the pattern). | Planned | 1 |
+| E3 | The ADO build identity gets broader rights. Serverless docs ask admins to grant it "Contribute to pull requests" (§4.6). Research 03 (verified) says the collection-scoped build identity is the default unless configured otherwise, so granting it lets every pipeline in the collection comment on, and post statuses to, every PR it can reach. | Pipeline editor, PR author | Gap: document that the permission goes only to the project-scoped identity, and only for advisory use. | Gap | 1 |
+| E4 | A compromised server exposes the GitHub App key and the ADO credentials. With them an attacker can post passing verdicts on every connected repository and read their source. | External attacker, server admin | Planned: the server never executes user code (§4). App permissions are minimal: checks write, pull requests write, contents read, optional security events write (§4.5). `setup-policy` is run by an admin and is not a server permission (§4.6). Gap: credential storage (I5), and keeping decorator credentials apart from the UI process, are not specified. | Planned + Gap | 2a |
+| E5 | Strings in a bundle cause stored XSS in the UI, or Markdown injection in PR comments and check summaries. Those strings include rule messages, file paths, and SARIF from the generic import. | Malicious uploader, fork contributor | Planned: bundle uploads are treated as untrusted input (§4.7). Gap: the plan does not state output encoding in the UI or escaping of bundle text in decoration. | Planned + Gap | 1 / 2a |
+| E6 | A server admin changes gates, profiles or permissions to wave a PR through. | Server admin | Planned: an audit event for every gate, permission and token change (§4.7). Residual: admins are trusted. | Planned | 2a |
+
+---
+
+## 6. What the quality gate does and does not guarantee
+
+### 6.1 Terms
+
+- **Serverless (advisory) mode:** `gatelo scan --local` runs in the PR's own job. The gate comes from `gatelo.yml`, and the CI's own token posts the decoration (§4.1). Delivered in Phase 1.
+- **Server mode:** the job uploads a bundle, and the server evaluates the gate and posts the decoration (§4.2, §4.5, §4.6). Delivered in Phase 2a for GitHub and 2b for ADO.
+- **Enforced setup:** server mode plus the per-platform setup that the plan says it will document (§4.8). Three conditions apply: (a) the scan runs from a pipeline the PR cannot edit; (b) only the server's identity can satisfy the merge rule; (c) the gate and profile come from the server or the target branch.
+
+Every statement in this section describes the **planned** design. None of it holds today.
+
+### 6.2 GitHub, serverless (advisory)
+
+**What it does**
+- Runs the engines pinned in `engines.lock`, checked against SHA-256 (Phase 0/1), and evaluates the gate in `gatelo.yml` against the PR's changed lines.
+- Fails the job and posts a check run, a review and a summary comment with `GITHUB_TOKEN` (Phase 1).
+- Gives honest authors fast feedback at no infrastructure cost.
+
+**What it does NOT guarantee**
+- **Resistance to the PR author.** The author can edit `gatelo.yml`, the workflow, or the scan step (§4.1, critique §1).
+- **Who posted the check.** It is posted with `GITHUB_TOKEN`, and "any workflow can post a same-named check with `GITHUB_TOKEN`" (critique §1). Making this check required does not turn it into a control.
+- **Fork PRs.** A fork's job has a read-only token (research 03, verified), so decoration goes through the `workflow_run` pattern, and its input artifact is controlled by the attacker (critique §2). The verdict reflects whatever the fork supplied.
+- **Triage.** There is no server, so the only way to dismiss a false positive is a suppression in the repository, which the PR author controls.
+- **Issues induced in unchanged code.** In serverless mode, new code means the set of changed lines. Matching against a baseline needs the server (§4.4).
+
+### 6.3 GitHub, server mode
+
+**What it guarantees in an enforced setup (all three conditions hold)**
+- A passing verdict was posted by the server's GitHub App, not by a workflow. This assumes App pinning on required checks works as §4.5 describes, which is **unverified** (research 03 gap list).
+- The thresholds and conditions applied are the server's or the target branch's, not the PR's (§4.8). The profile is guaranteed only once gap T2 is closed.
+- The bundle was uploaded by a job whose OIDC token names the expected repository, commit and workflow (§4.8).
+- A failed gate turns into a pass only through a code change, a new analysis, or a triage or gate change made by someone holding that permission, and that change is audited (§4.7, §4.8).
+- PR issues count as new when they have no match in the target branch's baseline, so issues a change causes in unchanged code are caught (§4.4).
+
+**What it does NOT guarantee**
+- **Honest findings when the job runs PR code.** C# through `gatelo exec`, Java/Kotlin builds and test runs all execute PR code in the same job as the scanner. Assume that code can change the scanner's output and use the job's credentials, including the per-job OIDC token (T3, I3). The OIDC claim then proves only that the right workflow ran, which §4.8 already concedes. For C#, a primary target, this applies to all Roslyn analyzer findings.
+- **Coverage and test-result conditions, in any mode.** They come from files written by running the PR's tests.
+- **Fork PRs.** The analysis is marked untrusted (§4.5), but the plan does not say what an untrusted analysis does to the check (Q1). Until it does, treat fork PR verdicts as advisory.
+- **Repositories without a protected workflow.** If the PR can edit the workflow, server mode records that the pipeline changed (§4.8) and still accepts the bundle. That makes tampering visible at best. It does not prevent it.
+- **Legitimate suppressions.** Suppressions in the PR are counted and can be disallowed (§4.8). By default they are not prevented.
+- **Freshness.** The verdict reflects the target branch at the time of analysis. Merge queues are covered through `merge_group` (§4.5).
+
+### 6.4 Azure DevOps, serverless (advisory)
+
+**What it does**
+- Runs the same scan and local gate. The task posts a PR status and threads with `System.AccessToken` and publishes the `CodeAnalysisLogs` artifact (Phase 1).
+
+**What it does NOT guarantee**
+- **Resistance to the PR author.** PR validation builds run the PR's YAML (critique §1), so the author can change the YAML or `gatelo.yml`, or remove the task.
+- **Who posted the status.** The build identity posts it, and that identity needs "Contribute to pull requests". Research 03 verifies that posting a status needs this permission; that the build identity needs it is marked as inference. Any pipeline that runs as that identity can post the same `genre/name`, so a Status-check policy on it is advisory.
+- **A small blast radius.** If the permission goes to the collection-scoped build identity, which research 03 says is the default unless configured otherwise, every pipeline in the collection gets it (E3).
+- **Fork PRs.** The plan defines a fork pattern for GitHub only.
+
+### 6.5 Azure DevOps, server mode
+
+**What it guarantees in an enforced setup (all three conditions hold)**
+- The thresholds applied are the server's (§4.8).
+- The bundle names a build that ADO reports as existing for the stated repository and commit (§4.6).
+- The status is iteration-scoped, so a verdict on an earlier iteration stops counting once new commits are pushed. This depends on the policy resetting on new changes, which research 03 says Microsoft recommends. The plan does not say `setup-policy` sets it (T11).
+- Triage is audited and new code is judged against a baseline, as on GitHub.
+
+**What it does NOT guarantee**
+- **That the bundle came unaltered from that build.** The upload credential is a stored project secret, not a per-job identity (§4.6). Anything that can read it can upload for any real build of that commit, including a pipeline edited by a PR if the secret is exposed to PR builds. Build verification proves the build exists. It does not tie the bundle to it (S4).
+- **That only the server can satisfy the policy.** Unless the policy can be restricted to the server's identity (not in the plan, and **unverified**), any identity with "Contribute to pull requests" can post `gatelo/gate` = `succeeded`. That includes a build identity granted the permission for serverless use (S2).
+- **That "required templates" protect the scan.** §4.8 names the mechanism, but neither the plan nor the research describes or verifies it, including whether it applies to PR validation builds.
+- **Any of the limits listed for GitHub server mode:** build-coupled analysis, coverage and test conditions, suppressions, freshness.
+- **ADO Server behavior.** ADO Server uses PAT authentication, and research 03 marks its per-version behavior **unverified**.
+
+### 6.6 GitHub repositories built by Azure Pipelines
+
+The data model allows this combination: the SCM host and CI host are separate fields (§4.3). The plan does not say how upload claims are verified in this case. GitHub OIDC is not available to an ADO pipeline, so ADO build verification would have to confirm that the build's repository is the GitHub repository ID being decorated. Treat this combination as advisory until the plan specifies it (Q9).
+
+### 6.7 Summary
+
+| Property | GitHub serverless | GitHub server, enforced setup | ADO serverless | ADO server, enforced setup |
+|---|---|---|---|---|
+| PR cannot change gate thresholds | No | Yes | No | Yes |
+| Only gatelo can post the passing verdict | No | Yes, if App pinning works as planned (**unverified**) | No | Not in plan (**unverified** whether ADO supports it) |
+| Bundle tied to a specific job | n/a | Yes (OIDC, per job) | n/a | Partly: the build exists, but the bundle is not bound to it |
+| Findings honest when PR code runs in the job | No | No | No | No |
+| Coverage and test conditions tamper-resistant | No | No | No | No |
+| Fork PRs | Advisory | Advisory until "untrusted" is defined | Not specified | Not specified |
+| Triage requires permission and is audited | n/a (no server) | Yes | n/a (no server) | Yes |
+
+---
+
+## 7. Residual risks
+
+These remain after every planned mitigation and every gap above is closed.
+
+1. **Results computed in CI.** This is a deliberate design choice: the server never runs user code (§4). The gate is only as trustworthy as the job that produced the bundle.
+2. **PR code in the scan job.** Build-coupled analysis and coverage need PR code to run. Splitting jobs moves the problem rather than solving it, because the trusted job then consumes output from the untrusted one, just as in the fork pattern.
+3. **A malicious engine release that passed review.** `engines.lock` pins exactly what was reviewed. Detection depends on upstream disclosure, and the response is a fast revocation release (§9).
+4. **Trusted administrators.** Server admins can change any gate. Platform admins who can edit rulesets, branch protection or branch policies can remove the requirement entirely, which is outside gatelo's control. Until audit streaming ships (Phase 4), a database operator can edit the audit trail.
+5. **Server compromise.** The server holds credentials that can forge verdicts and read source for every connected repository (E4).
+6. **Rule quality.** A passing gate means the configured rules found nothing new. It does not mean the code is secure. C# taint coverage is the weakest area, and the maintenance status of Security Code Scan is **unverified** (§6 Phase 3, §9).
+7. **Fail-closed availability.** In enforced setups, a platform rate limit, an outage or a server outage blocks merges (D2). Any emergency bypass is outside this model.
+8. **Unverified platform behavior.** Everything marked **unverified** in this document can change the conclusions in §6.
+
+---
+
+## 8. Open questions
+
+| ID | Question | Why it matters |
+|---|---|---|
+| Q1 | What does an "untrusted" analysis (fork PR, §4.5) do to the check: pass, neutral, fail, or wait for maintainer approval? | Until this is defined, fork PR verdicts are forgeable in server mode. |
+| Q2 | What is the gate result when a required engine fails or times out, or when a changed file is in no engine's analysed set? | Without an answer, crashing an engine is a bypass (T5). |
+| Q3 | In server mode, does the scanner fetch the profile from the server? Does the server reject or flag a profile-hash mismatch? | §4.8 promises the profile never comes from the PR head, but §4.1 selects engines in CI (T2). |
+| Q4 | What does the server do when a PR changed the pipeline definition (§4.8): fail, require approval, or only display it? | Recording the change does not enforce anything. |
+| Q5 | Can an ADO Status-check policy be restricted to the identity that posts the status? If not, how is S2 prevented? | ADO enforced mode depends on it. |
+| Q6 | Does pinning a required check to an App work in rulesets and in branch protection, on GitHub.com and on the GHES versions we support? | GitHub enforced mode depends on it. Research 03 lists it as a gap. |
+| Q7 | Which ADO mechanism does "required templates" refer to, and does it apply to PR validation builds? | §4.8 relies on it, but it is not described anywhere. |
+| Q8 | How is an ADO bundle bound to its build: one bundle per build, build still running, pipeline definition checked? The critique (§11) also offered server-side validation of `System.AccessToken` as an alternative to a stored token. Was it rejected, and why? | The stored upload token is the weakest link on ADO (S4). |
+| Q9 | How are claims verified for a GitHub repository built by Azure Pipelines? | §4.3 allows this case, but no verification path is defined. |
+| Q10 | How are fork PRs handled on ADO, both for Azure Repos forks and for GitHub forks built by Azure Pipelines? | The plan covers GitHub forks only. |
+| Q11 | What happens when a head SHA belongs to more than one open PR? | Resolving the PR server-side (§4.5) needs a tie-break. |
+| Q12 | Where does secret redaction happen: in the scanner, before the bundle, the `CodeAnalysisLogs` artifact and decoration? | §4.7 redacts only in storage (I1). |
+| Q13 | How is "no network unless needed" enforced on Linux, Windows and macOS agents and inside the scanner image? | §4.1 and §9 rely on it, but no mechanism is named. |
+| Q14 | Do server permissions for viewing source follow the platform's permissions? | Without that, server users may read code they cannot see on the platform (I2). |
+| Q15 | How are platform credentials stored on the server, and are they in backups? | I5, E4. |
+| Q16 | Which phase delivers signature verification for engines, the inline suppression policy, the enforced-setup documentation, SLSA provenance and SBOMs, and no-network enforcement? | These are in the plan's text but in no phase. |
+| Q17 | Re-check the unverified facts this model depends on: fork OIDC behavior (research 03 marks it unverified, while the critique and the plan state it as certain), the OIDC audience and repository-ID claim, ADO threads schema, service hook delivery and retry, the ADO Server and GHES version matrix, Node handler support on ADO Server 2022, and the 2027-01-27 end date for global PATs. | Listed in plan §9 and research 03. Several change §6. |
+
+---
+
+## 9. Sources and confidence
+
+- `docs/implementation-plan.md`: §4.1 scanner and serverless mode, §4.3 data model, §4.4 tracking and new code, §4.5 GitHub, §4.6 Azure DevOps, §4.7 supply chain, §4.8 trust model for the gate, §4.9 operations, §6 phases, §9 risks. This is design intent only.
+- `docs/research/05-plan-critique.md`: items 1 (forgeable gate), 2 (fork PRs), 3 (merge ref versus head), 6 (partial runs), 11 (ADO auth), 15 (authorization model). The critic labels each item's confidence. Item 11 is "moderate confidence".
+- `docs/research/03-github-and-azure-devops-integration.md`: platform facts. Its V (verified), I (inference) and U (unverified) labels are carried into this document. Wherever this document says **unverified**, research 03 or plan §9 marked the fact as U, as a gap, or did not cover it.
+- No code exists, so nothing here was tested.
+- Update this document whenever §4.5–§4.8 of the plan change, and close each **Gap** row either by changing the plan or by recording an explicit risk acceptance.

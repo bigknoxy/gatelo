@@ -1,0 +1,193 @@
+package sarif
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/url"
+	"sort"
+	"strings"
+
+	"gatelo/internal/scanner/model"
+)
+
+// Tool describes the tool that is written into tool.driver.
+type Tool struct {
+	Name           string
+	Version        string
+	InformationURI string
+}
+
+const sarifSchema = "https://json.schemastore.org/sarif-2.1.0.json"
+
+type outLog struct {
+	Schema  string   `json:"$schema"`
+	Version string   `json:"version"`
+	Runs    []outRun `json:"runs"`
+}
+
+type outRun struct {
+	Tool    outTool     `json:"tool"`
+	Results []outResult `json:"results"`
+}
+
+type outTool struct {
+	Driver outDriver `json:"driver"`
+}
+
+type outDriver struct {
+	Name           string    `json:"name"`
+	Version        string    `json:"version,omitempty"`
+	InformationURI string    `json:"informationUri,omitempty"`
+	Rules          []outRule `json:"rules"`
+}
+
+type outRule struct {
+	ID string `json:"id"`
+}
+
+type outResult struct {
+	RuleID              string            `json:"ruleId"`
+	Level               string            `json:"level"`
+	Message             mString           `json:"message"`
+	Locations           []outLocation     `json:"locations,omitempty"`
+	RelatedLocations    []outLocation     `json:"relatedLocations,omitempty"`
+	PartialFingerprints map[string]string `json:"partialFingerprints,omitempty"`
+	Suppressions        []outSuppression  `json:"suppressions,omitempty"`
+	Properties          map[string]string `json:"properties,omitempty"`
+}
+
+type outLocation struct {
+	PhysicalLocation outPhysical `json:"physicalLocation"`
+	Message          *mString    `json:"message,omitempty"`
+}
+
+type outPhysical struct {
+	ArtifactLocation outArtifact `json:"artifactLocation"`
+	Region           *outRegion  `json:"region,omitempty"`
+}
+
+type outArtifact struct {
+	URI       string `json:"uri"`
+	URIBaseID string `json:"uriBaseId"`
+}
+
+type outRegion struct {
+	StartLine   int `json:"startLine"`
+	StartColumn int `json:"startColumn,omitempty"`
+	EndLine     int `json:"endLine,omitempty"`
+	EndColumn   int `json:"endColumn,omitempty"`
+}
+
+type outSuppression struct {
+	Kind          string `json:"kind"`
+	Justification string `json:"justification,omitempty"`
+}
+
+// Write emits findings as a deterministic SARIF 2.1.0 log with one run.
+// Blocker and critical findings also carry a "security-severity" result
+// property (9.5 and 8.0) so that Parse restores them; the SARIF level alone
+// cannot tell them from major.
+func Write(w io.Writer, tool Tool, findings []model.Finding) error {
+	if strings.TrimSpace(tool.Name) == "" {
+		return errors.New("sarif: tool name is required")
+	}
+	fs := make([]model.Finding, len(findings))
+	copy(fs, findings)
+	model.SortFindings(fs)
+
+	ruleSet := map[string]bool{}
+	results := make([]outResult, 0, len(fs))
+	for i := range fs {
+		f := &fs[i]
+		ruleSet[f.EngineRuleID] = true
+		r := outResult{
+			RuleID:              f.EngineRuleID,
+			Level:               levelOf(f.Severity),
+			Message:             mString{Text: f.Message},
+			PartialFingerprints: f.Fingerprints,
+		}
+		switch f.Severity {
+		case model.SeverityBlocker:
+			r.Properties = map[string]string{"security-severity": "9.5"}
+		case model.SeverityCritical:
+			r.Properties = map[string]string{"security-severity": "8.0"}
+		}
+		if f.Location.Path != "" {
+			r.Locations = []outLocation{toOutLocation(f.Location, "")}
+		}
+		for _, s := range f.SecondaryLocations {
+			if s.Path != "" {
+				r.RelatedLocations = append(r.RelatedLocations, toOutLocation(s.Location, s.Message))
+			}
+		}
+		if f.Suppressed != nil {
+			kind := "external"
+			if f.Suppressed.Kind == "inline" {
+				kind = "inSource"
+			}
+			r.Suppressions = []outSuppression{{Kind: kind, Justification: f.Suppressed.Reason}}
+		}
+		results = append(results, r)
+	}
+	ids := make([]string, 0, len(ruleSet))
+	for id := range ruleSet {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	rules := make([]outRule, len(ids))
+	for i, id := range ids {
+		rules[i] = outRule{ID: id}
+	}
+
+	log := outLog{
+		Schema:  sarifSchema,
+		Version: "2.1.0",
+		Runs: []outRun{{
+			Tool: outTool{Driver: outDriver{
+				Name:           tool.Name,
+				Version:        tool.Version,
+				InformationURI: tool.InformationURI,
+				Rules:          rules,
+			}},
+			Results: results,
+		}},
+	}
+	b, err := json.MarshalIndent(log, "", "  ")
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	_, err = w.Write(b)
+	return err
+}
+
+func levelOf(s model.Severity) string {
+	switch s {
+	case model.SeverityBlocker, model.SeverityCritical, model.SeverityMajor:
+		return "error"
+	case model.SeverityInfo:
+		return "note"
+	}
+	return "warning"
+}
+
+func toOutLocation(l model.Location, msg string) outLocation {
+	segs := strings.Split(l.Path, "/")
+	for i, s := range segs {
+		segs[i] = url.PathEscape(s)
+	}
+	out := outLocation{PhysicalLocation: outPhysical{
+		ArtifactLocation: outArtifact{URI: strings.Join(segs, "/"), URIBaseID: "%SRCROOT%"},
+	}}
+	if l.StartLine > 0 {
+		out.PhysicalLocation.Region = &outRegion{
+			StartLine: l.StartLine, StartColumn: l.StartColumn,
+			EndLine: l.EndLine, EndColumn: l.EndColumn,
+		}
+	}
+	if msg != "" {
+		out.Message = &mString{Text: msg}
+	}
+	return out
+}

@@ -1,0 +1,32 @@
+package main
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+func TestVersion(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run([]string{"version"}, &out, &errb); code != 0 {
+		t.Fatalf("code=%d", code)
+	}
+	for _, want := range []string{"dev", "commit:", "built:"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output missing %q: %s", want, out.String())
+		}
+	}
+}
+
+func TestUnknownCommand(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run([]string{"bogus"}, &out, &errb); code == 0 {
+		t.Fatal("expected non-zero")
+	}
+	if !strings.Contains(errb.String(), "Usage:") {
+		t.Errorf("no usage: %s", errb.String())
+	}
+	if code := run(nil, &out, &errb); code == 0 {
+		t.Fatal("expected non-zero for no args")
+	}
+}

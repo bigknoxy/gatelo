@@ -1,0 +1,77 @@
+# engines.lock
+
+`engines.lock` (repo root) pins every third-party analysis engine the scanner may download. Implementation: `internal/scanner/engines/`. See implementation plan sections 4.1 and 4.7.
+
+## Format
+
+The file is **JSON** (not YAML/TOML). This is deliberate: the scanner uses the Go standard library only, and strict parsing (unknown and duplicate keys rejected, trailing data rejected) is built on `encoding/json`. A YAML lock would need a third-party dependency in the supply-chain-critical path.
+
+```json
+{
+  "schema_version": 1,
+  "engines": [
+    {
+      "name": "example",
+      "version": "1.2.3",
+      "license": "Apache-2.0",
+      "artifacts": [
+        {
+          "os": "linux",
+          "arch": "amd64",
+          "url": "https://example.com/example-1.2.3-linux-amd64.tar.gz",
+          "sha256": "<64 lowercase hex>",
+          "size": 12345678,
+          "archive": "tar.gz",
+          "executable": "example/bin/example",
+          "signature": { "scheme": "cosign", "url": "...", "identity": "..." }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Rules enforced at parse time:
+
+- `schema_version` must be `1`.
+- Keys are checked by a token-level pre-scan before the strict decode: a **duplicate key** in any object is an error, and any key that is not **byte-exactly** a schema name is an error (so `"SHA256"` or `"Sha256"` is refused, not silently matched as Go's decoder would). Unknown fields are an error and trailing data is an error.
+- `name`: `[a-z0-9][a-z0-9._-]*`, unique. `version` and `license` (SPDX id/expression) non-empty.
+- Artifacts are a list of `os`/`arch` entries (Go `GOOS`/`GOARCH` names); duplicates per platform are an error.
+- `url` must be `https`, with a host and no userinfo. `http` is accepted only for `127.0.0.1`, `localhost`, `::1` and only when the caller sets `AllowInsecureLoopback` (tests). The same check is applied to every redirect hop; at most 5 redirects are followed.
+- `sha256` must be exactly 64 lowercase hex characters.
+- `size` is required and is the hard download cap. Limits: `archive: none` is 1 byte to 1 GiB (the extraction cap, so the lock can never pin something extraction would refuse); `tar.gz`/`zip` are 1 byte to 2 GiB. This is rejected at parse time. `New` also rejects an `archive: none` artifact larger than `Options.MaxExtractBytes`.
+- `archive` is `none` (the download is the executable), `tar.gz` or `zip`.
+- `executable` is the path of the executable inside the archive (a plain file name when `archive` is `none`); it must be relative, with no `..`, and must pass the same entry-name rules as archive entries (below).
+- `signature` is **reserved**: shape-checked, never verified (see below).
+
+The committed `engines.lock` has an empty `engines` list. No real engine is pinned yet; checksums must come from reviewing real release artifacts, never be invented.
+
+## Verification steps (`Manager.Ensure`)
+
+1. Resolve engine and the artifact for the current (or configured) `os/arch`; otherwise `ErrUnsupportedPlatform` / `ErrEngineNotFound`.
+2. **Cache directories.** The cache root and `archives`, `engines`, `tmp`, `locks` are created `0700` if absent. On unix each must be a real directory (not a symlink), owned by the effective uid, and not group- or world-writable; otherwise `Ensure` fails with `ErrUnsafeCache`. An existing `0755` directory owned by you is accepted and left alone. Only the cache root itself is checked, not its parents.
+3. **Locking.** A per-digest lock: an in-process channel semaphore plus an advisory file lock on `<cache>/locks/<sha256>.lock` (`flock` on unix, `LockFileEx` on Windows), polled every 25 ms. Both waits honour the context. The lock file is never deleted and there is no stale-lock logic: the OS releases the lock when the holder exits or crashes, so a long download cannot be taken over mid-flight.
+4. **Archive.** `<cache>/archives/<sha256>` is opened once (unix: `O_NOFOLLOW`; a symlink is `ErrUnsafeCache`), `fstat` must show a regular file (FIFO, device, directory: `ErrUnsafeCache`), the size must match the lock, and that file descriptor is hashed. On mismatch the archive and extracted tree are deleted and re-downloaded. The same descriptor (rewound) is then used for extraction (zip via `ReaderAt` and the size), so replacing the path between hash and extract cannot change what is extracted.
+5. **Download.** To a `0600` temp file in `<cache>/tmp`, reading at most `size+1` bytes while hashing. Over the cap: `ErrTooLarge`. Digest mismatch: `*ChecksumError`. The temp file is fsynced, renamed into `archives/`, and the directory fsynced. Nothing enters the cache on failure.
+6. **Existing extracted tree.** `<cache>/engines/<sha256>/` is trusted only if it holds a valid completion manifest for this archive digest and executable, contains no entry the manifest does not list, every entry matches (type, permission bits, size, symlink target), and the executable's SHA-256 matches the manifest. Otherwise it is deleted and re-extracted from the verified archive. Non-executable files are checked for existence and size only, not re-hashed.
+7. **Extraction** into a staging directory. Files, then directories, are fsynced; a manifest (`.engine-manifest.json`: per file relative path, mode, size, sha256; symlink targets) is written last inside the stage; then the stage is renamed to `engines/<sha256>/` and `engines/` fsynced. `.engine-manifest.json` is a reserved name; an archive entry using it is refused.
+8. Extraction refuses (`ErrUnsafeArchive`): absolute paths, `:` anywhere (drive letters, NTFS alternate data streams), backslashes, NUL, any `..` element, Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`, with or without extension, any case), components ending in a dot or space, entries whose parent path is a symlink, symlinks with absolute targets or targets that climb out of the root, hardlinks to anything but an earlier extracted regular file, devices/FIFOs/sockets, and **any repeated entry name after cleaning, whatever the entry types** (file, directory, symlink, hardlink). These name rules apply on every platform so an archive is accepted or refused identically everywhere. Caps on total extracted bytes (default 1 GiB; a header that understates its size cannot exceed it) and entry count (default 10000) give `ErrArchiveLimit`. Modes are normalised to files `0755`/`0644`, directories `0755`.
+9. The returned path is the extracted executable. **The package never executes it.**
+
+## Threat notes
+
+- Protects against: tampered or substituted download (digest pin), compromised CDN serving different bytes under the same URL, oversize/endless responses, zip-slip and symlink escapes, decompression bombs, replacement of the archive path between hashing and extraction, a symlinked or other-user/world-writable cache directory (unix), a tampered or half-written extracted tree, interrupted extraction after a crash, plain-HTTP and redirect downgrade, JSON key smuggling in the lock file.
+- Does not protect against: a malicious pin committed to `engines.lock` (hence review on every bump), or a malicious engine whose digest is legitimately pinned.
+
+## Not covered (known limits)
+
+- **Signatures are not verified.** The `signature` field is parsed and ignored. Digest pinning is the only authenticity control.
+- **Windows cache ownership/ACLs are not checked.** On Windows only "not a symlink/reparse point and is a directory" is verified; the unix owner and writable-bit checks have no equivalent. Place the cache in a per-user directory such as `%LOCALAPPDATA%`. The Windows `O_NOFOLLOW` equivalent is a Lstat/open/`SameFile` comparison, which narrows but does not close the race. The Windows code (locking, cache checks) is compile-checked only; it has not been run.
+- **A same-uid attacker.** Another process running as you can rewrite the archive, the extracted files and the manifest consistently, or modify the archive in place through the open file between hash and extract. The permission checks keep other users out; they cannot stop your own uid.
+- **Parents of the cache root** are not checked for symlinks or permissions.
+- **Case-insensitive duplicates** (`A` vs `a`) are not detected; on a case-insensitive filesystem the second would conflict with the first and fail at extraction rather than at name-check time.
+- Non-executable files in an extracted tree are checked by existence, type, size and mode, not by hash, on each call.
+- fsync durability depends on the filesystem and device honouring it; directory fsync is a no-op on Windows.
+- **Mirrors / fallback URLs** and an offline or air-gapped cache seeding flow (the `gatelo/scanner` image is the intended air-gap path).
+- **Runtime provisioning** (Python, Node, JRE, .NET) for engines that need one.
+- Executing engines, sandboxing, and network isolation (later phases).
