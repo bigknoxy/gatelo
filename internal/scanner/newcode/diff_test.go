@@ -167,19 +167,63 @@ func TestParseDiffContextLines(t *testing.T) {
 }
 
 func TestParseDiffHunkEndsEarly(t *testing.T) {
-	// body shorter than declared counts: next header must still be parsed
+	// body shorter than declared counts: the next header ends the hunk early
 	patch := "diff --git a/a b/a\n+++ b/a\n@@ -1,0 +1,5 @@\n+x\ndiff --git a/b b/b\n+++ b/b\n@@ -1 +1 @@\n-q\n+r\n"
-	s := mustParse(t, patch)
-	if !s.Has("a", 1) || !s.Has("b", 1) {
-		t.Errorf("got %v", s)
+	if _, err := ParseDiff(strings.NewReader(patch)); err == nil {
+		t.Error("expected error for a hunk that ends before its counts")
 	}
 }
 
-func TestParseDiffExtraPlusAfterHunkIsHeader(t *testing.T) {
+// TestParseDiffCompleteness pins hunk accounting: a hunk must consume its
+// declared counts exactly, and anything else is an error.
+func TestParseDiffCompleteness(t *testing.T) {
+	const hdr = "diff --git a/f b/f\n--- a/f\n+++ b/f\n"
+	cases := []struct {
+		name    string
+		patch   string
+		wantErr bool
+		lines   []int // expected added lines of "f" when no error
+	}{
+		{"truncated in the middle of a hunk", hdr + "@@ -1,2 +1,3 @@\n-a\n+b\n", true, nil},
+		{"truncated after the header", hdr + "@@ -1 +1,2 @@\n", true, nil},
+		{"truncated at end of input without newline", hdr + "@@ -0,0 +1,2 @@\n+x", true, nil},
+		{"extra line after counts are consumed", hdr + "@@ -1 +1 @@\n-a\n+b\n+c\n", true, nil},
+		{"extra context after counts are consumed", hdr + "@@ -1 +1 @@\n-a\n+b\n c\n", true, nil},
+		{"extra added line beyond new count", hdr + "@@ -1 +1 @@\n-a\n+b\n+c\n", true, nil},
+		{"hunk without file header", "@@ -0,0 +1 @@\n+x\n", true, nil},
+		{"hunk adds lines to deleted file", "diff --git a/f b/f\n--- a/f\n+++ /dev/null\n@@ -1 +1 @@\n+x\n", true, nil},
+		{"unexpected line inside hunk", hdr + "@@ -1,2 +1,2 @@\n-a\nnot a body line\n", true, nil},
+		{"valid hunk with omitted counts", hdr + "@@ -1 +1 @@\n-a\n+b\n", false, []int{1}},
+		{"valid zero-count hunk", hdr + "@@ -3,2 +2,0 @@\n-x\n-y\n", false, nil},
+		{"no newline marker accepted", hdr + "@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n", false, []int{1}},
+		{"deleted file hunk", "diff --git a/f b/f\n--- a/f\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-a\n-b\n", false, nil},
+		{"mode-only and binary entries accepted", "diff --git a/m b/m\nold mode 100644\nnew mode 100755\ndiff --git a/b b/b\nBinary files a/b and b/b differ\n", false, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := ParseDiff(strings.NewReader(tc.patch))
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got lines %v", s)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got := linesOf(s, "f"); !reflect.DeepEqual(got, tc.lines) {
+				t.Errorf("lines = %v, want %v", got, tc.lines)
+			}
+		})
+	}
+}
+
+// A "+++" line after a consumed hunk, without a new file record, is not
+// something git writes.
+func TestParseDiffExtraPlusAfterHunkIsError(t *testing.T) {
 	patch := "+++ b/a\n@@ -0,0 +1 @@\n+x\n+++ b/zzz\n@@ -0,0 +4 @@\n+q\n"
-	s := mustParse(t, patch)
-	if !s.Has("a", 1) || !s.Has("zzz", 4) {
-		t.Errorf("got %v", s)
+	if s, err := ParseDiff(strings.NewReader(patch)); err == nil {
+		t.Errorf("expected error, got %v", s)
 	}
 }
 
@@ -214,7 +258,7 @@ func TestParseDiffMalformed(t *testing.T) {
 			t.Errorf("%s: expected error", name)
 		}
 	}
-	_, err := ParseDiff(strings.NewReader("diff --git a/x b/x\n+++ b/x\n\n@@ bad\n"))
+	_, err := ParseDiff(strings.NewReader("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ bad\n"))
 	if err == nil || !strings.Contains(err.Error(), "line 4") {
 		t.Errorf("want line 4 in error, got %v", err)
 	}

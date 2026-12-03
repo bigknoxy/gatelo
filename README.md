@@ -135,7 +135,15 @@ What `--base` still gets wrong:
 - **Fails closed (noisy):** every file converted on checkout (`core.autocrlf`, Git LFS pointers,
   `ident`, other filters) differs from its HEAD blob and counts as new in full. A conversion such
   as `working-tree-encoding` can also change what Gitleaks detects in the first place.
-- **Fails closed:** Git older than 2.28 lacks `--no-relative`, so the scan exits `2`.
+- **Fails closed:** Gatelo needs Git 2.41 or later (it passes `--attr-source`). An older Git
+  rejects the option and the scan exits `2`. The version comes from the Git release notes; older
+  Git versions were not run.
+- **Fails closed:** Gatelo counts the added and removed lines of every file in the patch and
+  compares them with a separate `git diff --numstat`. If they differ, or a hunk has no added or
+  removed line, the scan exits `2`. This check compares counts only, not line numbers.
+- **Fails closed:** attributes from `.gitattributes`, the global attributes file and the system
+  attributes file are ignored. `.git/info/attributes` cannot be overridden: if it marks a changed
+  file as binary, the scan exits `2`.
 
 Two engines often report the same problem under different rule IDs. Map them to one canonical
 rule in `gatelo.yml` and the scan keeps one finding per location:

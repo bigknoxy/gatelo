@@ -2,6 +2,7 @@ package newcode
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -281,6 +282,8 @@ func TestComputeHostileRefs(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Error("hostile --output created a file")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stat marker: %v", err)
 	}
 }
 
@@ -339,6 +342,8 @@ func TestComputeConfigTraps(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Error("external program was executed")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stat marker: %v", err)
 	}
 }
 
@@ -414,13 +419,50 @@ func TestParseNameStatus(t *testing.T) {
 	if !reflect.DeepEqual(ns.deleted, []string{"b", "z"}) || !reflect.DeepEqual(ns.renames, map[string]string{"o": "n"}) {
 		t.Errorf("%v %v", ns.deleted, ns.renames)
 	}
-	if !reflect.DeepEqual(ns.touched, []string{"n", "new", "t", "ty"}) {
+	if !reflect.DeepEqual(ns.touched, []string{"a", "n", "new", "t", "ty"}) {
 		t.Errorf("touched: %v", ns.touched)
 	}
 	for _, bad := range []string{"\x00", "M", "R100\x00o\x00", "M\x00/abs\x00", "R1\x00../x\x00y\x00", "R1\x00x\x00/y\x00"} {
 		if _, err := parseNameStatus([]byte(bad)); err == nil {
 			t.Errorf("expected error for %q", bad)
 		}
+	}
+}
+
+// TestParseNameStatusTable pins which status letters count as new-side
+// changes. M must be listed: a deletion-only edit is M with no added line.
+func TestParseNameStatusTable(t *testing.T) {
+	cases := []struct {
+		name    string
+		in      string
+		touched []string
+		deleted []string
+		renames map[string]string
+	}{
+		{"added", "A\x00a\x00", []string{"a"}, nil, map[string]string{}},
+		{"modified", "M\x00a\x00", []string{"a"}, nil, map[string]string{}},
+		{"type changed", "T\x00a\x00", []string{"a"}, nil, map[string]string{}},
+		{"deleted", "D\x00a\x00", nil, []string{"a"}, map[string]string{}},
+		{"renamed", "R086\x00old\x00new\x00", []string{"new"}, nil, map[string]string{"old": "new"}},
+		{"copied", "C075\x00src\x00dst\x00", []string{"dst"}, nil, map[string]string{}},
+		{"all", "A\x00a\x00M\x00b\x00T\x00c\x00D\x00d\x00", []string{"a", "b", "c"}, []string{"d"}, map[string]string{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ns, err := parseNameStatus([]byte(tc.in))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(ns.touched, tc.touched) {
+				t.Errorf("touched = %v, want %v", ns.touched, tc.touched)
+			}
+			if !reflect.DeepEqual(ns.deleted, tc.deleted) {
+				t.Errorf("deleted = %v, want %v", ns.deleted, tc.deleted)
+			}
+			if !reflect.DeepEqual(ns.renames, tc.renames) {
+				t.Errorf("renames = %v, want %v", ns.renames, tc.renames)
+			}
+		})
 	}
 }
 

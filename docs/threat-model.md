@@ -181,7 +181,9 @@ flowchart LR
   - The checkout is not snapshotted. A process that rewrites files after the engine ran, or a build step that moves the base ref, plants a nested `.git`, or edits objects, refs or configuration before the scan, decides what Git reports. The scan must run before untrusted build steps.
 - **`--base` fails closed, noisily, in these cases:**
   - Every file converted on checkout (`core.autocrlf`, Git LFS pointers, `ident`, other clean or smudge filters) differs from its HEAD blob and counts as new in full.
-  - Git older than 2.28 lacks `--no-relative`, so the scan exits `2`.
+  - Git older than 2.41 lacks `--attr-source`, so the scan exits `2`. The version comes from the Git release notes; older Git versions were not run.
+  - The patch is cross-checked against a separate `git diff --numstat`: per file, the added and removed line counts must match, and a hunk with no added or removed line is rejected. A mismatch exits `2`. The check compares counts only, so a patch with the right counts and wrong line numbers would pass; no way for a repository to cause that with an unmodified Git was found, and none was ruled out.
+  - Attributes from `.gitattributes`, the global attributes file and the system attributes file are ignored. `.git/info/attributes` cannot be overridden: if it marks a changed file as binary, the scan exits `2`.
 - **Not tested:** commit-graph forgery (it is switched off, not exercised), the Git path on Windows (including the null device as graft and order file), and real Gitleaks line numbers.
 - **The PR author still controls the gate** in serverless mode: `gatelo.yml`, the workflow and the scan step (§6.2).
 - **No signature verification** of engines.

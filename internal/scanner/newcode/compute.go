@@ -72,6 +72,10 @@ type Result struct {
 //	                           the top level).
 //	diff.external=             clears a configured external diff driver;
 //	                           --no-ext-diff is the real guard.
+//	core.attributesFile=<null>, diff.default.binary=false
+//	                           no user attributes file, and files without a diff
+//	                           attribute are text whatever their content or size:
+//	                           --numstat ignores --text (see diffArgs).
 //	advice.graftFileDeprecated=false
 //	                           gitEnv points GIT_GRAFT_FILE at the null device,
 //	                           and git would print a deprecation hint ahead of
@@ -88,11 +92,14 @@ var hardening = []string{
 	"-c", "diff.dstPrefix=b/",
 	"-c", "diff.relative=false",
 	"-c", "diff.external=",
+	"-c", "core.attributesFile=" + os.DevNull,
+	"-c", "diff.default.binary=false",
 	"-c", "advice.graftFileDeprecated=false",
 }
 
-// diffFlags are used for the patch diff. Each flag overrides the configuration
-// of the same name:
+// diffFlags are used for the patch diff: --unified=0 and commonDiffFlags,
+// which the numstat diff shares. Each flag overrides the configuration of the
+// same name:
 //
 //	--no-ext-diff            never run an external diff program (diff.external,
 //	                         GIT_EXTERNAL_DIFF, gitattributes diff drivers).
@@ -114,15 +121,19 @@ var hardening = []string{
 //	--diff-algorithm=myers   overrides diff.algorithm and diff driver algorithms.
 //	--ignore-submodules=all  submodule pointers are not lines of code
 //	                         (diff.ignoreSubmodules).
+//	--submodule=short        overrides diff.submodule: "log" would replace the
+//	                         record of a submodule that changed type.
 //
 // diff.suppressBlankEmpty only changes context lines, of which there are none.
 // diff.indentHeuristic and the algorithm can move an added line among
 // identical lines, but no line that exists nowhere in the base can be matched.
-var diffFlags = []string{
-	"--no-ext-diff", "--no-textconv", "--no-color", "--text", "--unified=0",
+var diffFlags = append([]string{"--unified=0"}, commonDiffFlags...)
+
+var commonDiffFlags = []string{
+	"--no-ext-diff", "--no-textconv", "--no-color", "--text",
 	"--inter-hunk-context=0", "-M", "--no-relative",
 	"--src-prefix=a/", "--dst-prefix=b/", "-O" + os.DevNull,
-	"--diff-algorithm=myers", "--ignore-submodules=all",
+	"--diff-algorithm=myers", "--ignore-submodules=all", "--submodule=short",
 }
 
 // nameStatusFlags are used for the name-status diff, with the same meaning as
@@ -188,7 +199,8 @@ func (r runner) run(ctx context.Context, args ...string) ([]byte, error) {
 	full := append([]string{"-C", r.dir}, hardening...)
 	full = append(full, args...)
 	cmd := exec.CommandContext(ctx, r.git, full...)
-	cmd.Env = gitEnv(os.Environ())
+	// No system attributes file, for the same reason as core.attributesFile.
+	cmd.Env = append(gitEnv(os.Environ()), "GIT_ATTR_NOSYSTEM=1")
 	var stdout bytes.Buffer
 	stderr := &capWriter{max: maxStderr + 1}
 	cmd.Stdout = &stdout
@@ -201,12 +213,23 @@ func (r runner) run(ctx context.Context, args ...string) ([]byte, error) {
 		if len(msg) > maxStderr {
 			msg = msg[:maxStderr] + "..."
 		}
+		name := subcommand(args)
 		if msg != "" {
-			return nil, fmt.Errorf("git %s: %w: %s", args[0], err, msg)
+			return nil, fmt.Errorf("git %s: %w: %s", name, err, msg)
 		}
-		return nil, fmt.Errorf("git %s: %w", args[0], err)
+		return nil, fmt.Errorf("git %s: %w", name, err)
 	}
 	return stdout.Bytes(), nil
+}
+
+// subcommand returns the first argument that is not a global option.
+func subcommand(args []string) string {
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			return a
+		}
+	}
+	return ""
 }
 
 type capWriter struct {
@@ -300,23 +323,30 @@ func Compute(ctx context.Context, opt Options) (*Result, error) {
 
 	sides := []string{baseSHA, headSHA, "--"}
 
-	patchArgs := append(append([]string{"diff"}, diffFlags...), sides...)
-	patch, err := r.run(ctx, patchArgs...)
+	patch, err := r.run(ctx, diffArgs(headSHA, diffFlags, sides...)...)
 	if err != nil {
 		return nil, fmt.Errorf("newcode: diff: %w", err)
 	}
-	lines, err := ParseDiff(bytes.NewReader(patch))
+	if len(patch) > 0 && patch[len(patch)-1] != '\n' {
+		return nil, errors.New("newcode: diff: truncated patch: missing final newline")
+	}
+	lines, records, err := parsePatch(bytes.NewReader(patch))
 	if err != nil {
 		return nil, err
 	}
 
-	nsArgs := append(append([]string{"diff"}, nameStatusFlags...), sides...)
-	ns, err := r.run(ctx, nsArgs...)
+	ns, err := r.run(ctx, diffArgs(headSHA, nameStatusFlags, sides...)...)
 	if err != nil {
 		return nil, fmt.Errorf("newcode: diff --name-status: %w", err)
 	}
 	status, err := parseNameStatus(ns)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkRecords(records, status.records); err != nil {
+		return nil, err
+	}
+	if err := r.checkCounts(ctx, records, baseSHA, headSHA); err != nil {
 		return nil, err
 	}
 	for _, p := range status.touched {
@@ -388,63 +418,115 @@ func (r runner) mergeBase(ctx context.Context, a, b string) (string, error) {
 	return "", errors.New("newcode: no merge base found between base and head")
 }
 
+// checkRecords compares the file records of the patch with the name-status
+// entries, in both directions. Every record must be complete, every entry must
+// have exactly the records git writes for it and no record may be left over.
+// Any difference means some output cannot be accounted for, so no line set
+// derived from it can be trusted.
+func checkRecords(records []*patchRecord, entries []fileChange) error {
+	seen := make(map[fileChange]int, len(records))
+	for _, r := range records {
+		c, err := r.change()
+		if err != nil {
+			return fmt.Errorf("newcode: patch record at line %d: %w", r.line, err)
+		}
+		seen[c]++
+	}
+	for _, e := range entries {
+		if seen[e] == 0 {
+			return fmt.Errorf("newcode: name-status lists %c %q, for which the patch has no %c record", e.kind, e.newPath, e.kind)
+		}
+		seen[e]--
+	}
+	for c, n := range seen {
+		if n > 0 {
+			return fmt.Errorf("newcode: patch has a %c record for %q that name-status does not list", c.kind, c.newPath)
+		}
+	}
+	return nil
+}
+
 // nameStatus is the parsed output of `git diff --name-status -M -z`.
 type nameStatus struct {
 	deleted []string          // sorted
 	renames map[string]string // old path -> new path
-	touched []string          // new-side paths added, renamed, copied or changed in type
+	touched []string          // new-side paths added, modified, renamed, copied or changed in type; sorted
+	records []fileChange      // the patch records git writes for these entries
 }
 
-// parseNameStatus parses `git diff --name-status -M -z` output.
+// parseNameStatus parses `git diff --name-status -M -z` output. Only the
+// statuses A, M, T, D, R<score> and C<score> are supported, and every field
+// must be NUL-terminated; anything else is an error.
 func parseNameStatus(b []byte) (nameStatus, error) {
 	ns := nameStatus{renames: map[string]string{}}
-	toks := strings.Split(string(b), "\x00")
-	if n := len(toks); n > 0 && toks[n-1] == "" {
-		toks = toks[:n-1]
+	if len(b) == 0 {
+		return ns, nil
 	}
+	if b[len(b)-1] != 0 {
+		return nameStatus{}, errors.New("newcode: truncated name-status output: missing final terminator")
+	}
+	toks := strings.Split(string(b[:len(b)-1]), "\x00")
 	for i := 0; i < len(toks); {
 		st := toks[i]
 		i++
-		if st == "" {
-			return nameStatus{}, errors.New("newcode: malformed name-status output")
-		}
-		switch st[0] {
-		case 'R', 'C':
-			if i+1 >= len(toks) {
-				return nameStatus{}, errors.New("newcode: truncated name-status output")
-			}
-			oldP, newP := toks[i], toks[i+1]
-			i += 2
-			if err := checkPath(oldP); err != nil {
-				return nameStatus{}, fmt.Errorf("newcode: name-status: %w", err)
-			}
-			if err := checkPath(newP); err != nil {
-				return nameStatus{}, fmt.Errorf("newcode: name-status: %w", err)
-			}
-			if st[0] == 'R' {
-				ns.renames[oldP] = newP
-			}
-			ns.touched = append(ns.touched, newP)
+		paths := 1
+		switch {
+		case st == "A" || st == "M" || st == "T" || st == "D":
+		case validScoredStatus(st):
+			paths = 2
 		default:
-			if i >= len(toks) {
-				return nameStatus{}, errors.New("newcode: truncated name-status output")
-			}
-			p := toks[i]
-			i++
+			return nameStatus{}, fmt.Errorf("newcode: unsupported name-status status %q", trunc(st))
+		}
+		if len(toks)-i < paths {
+			return nameStatus{}, errors.New("newcode: truncated name-status output")
+		}
+		for _, p := range toks[i : i+paths] {
 			if err := checkPath(p); err != nil {
 				return nameStatus{}, fmt.Errorf("newcode: name-status: %w", err)
 			}
-			switch st[0] {
-			case 'D':
-				ns.deleted = append(ns.deleted, p)
-			case 'A', 'T':
-				ns.touched = append(ns.touched, p)
-			}
 		}
+		oldP, newP := toks[i], toks[i+paths-1]
+		i += paths
+		add := func(k recordKind) {
+			ns.records = append(ns.records, fileChange{k, oldP, newP})
+		}
+		switch st[0] {
+		case 'D':
+			ns.deleted = append(ns.deleted, newP)
+			add(kindDelete)
+			continue
+		case 'A':
+			add(kindAdd)
+		case 'M':
+			add(kindModify)
+		case 'T': // git writes a type change as a deletion and an addition
+			add(kindDelete)
+			add(kindAdd)
+		case 'R':
+			ns.renames[oldP] = newP
+			add(kindRename)
+		case 'C':
+			add(kindCopy)
+		}
+		ns.touched = append(ns.touched, newP)
 	}
 	sort.Strings(ns.deleted)
 	sort.Strings(ns.touched)
 	return ns, nil
+}
+
+// validScoredStatus reports whether st is a rename or copy status as git
+// writes it: R or C followed by a three-digit score of at most 100.
+func validScoredStatus(st string) bool {
+	if len(st) != 4 || (st[0] != 'R' && st[0] != 'C') {
+		return false
+	}
+	for i := 1; i < 4; i++ {
+		if st[i] < '0' || st[i] > '9' {
+			return false
+		}
+	}
+	return st[1:] <= "100"
 }
 
 // compareWorktree checks every regular HEAD blob, since a checkout conversion
