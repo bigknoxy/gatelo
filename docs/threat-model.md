@@ -195,6 +195,8 @@ flowchart LR
   - The stderr checker receives at most the first part of an overlong line; the rest is dropped without notice to the checker.
   - Notification text in error messages is sanitised (control, format and separator characters removed) and capped at 200 bytes, but can name paths outside the checkout.
   - Warning, note and none SARIF notifications never fail a scan (a product decision); a result whose kind is not `fail` and whose level is `none` is never a failure.
+  - Engine stdout (when an adapter uses it as the result channel) is capped at the SARIF size limit; overflow, a write error or a stream still held open after exit fails the run. On Windows this path is compiled but not run in tests, and child processes of the engine are not killed there.
+  - An adapter whose stdout is SARIF can still have its engine write the output file itself; that path is bounded only by the SARIF read cap.
 
 ---
 

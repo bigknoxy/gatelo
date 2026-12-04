@@ -28,7 +28,8 @@ type Adapter interface {
 	// Name is the engine's name in engines.lock.
 	Name() string
 	// Argv returns the full command line (argv[0] is exe). The process runs
-	// with its working directory set to root and must write SARIF to out.
+	// with its working directory set to root and must write SARIF to out, unless
+	// the adapter's StdoutReporter returns StdoutIsSARIF.
 	Argv(exe, root, out string) []string
 	// Succeeded reports whether the exit code means "ran successfully".
 	Succeeded(exitCode int) bool
@@ -178,6 +179,10 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 	cmd.Env = allowedEnv(os.Environ(), runtime.GOOS)
 	cmd.Stdin = nil // the null device: the engine reads EOF
 	cmd.Stdout = nil
+	mode := StdoutDiscard
+	if s, ok := a.(StdoutReporter); ok {
+		mode = s.Stdout()
+	}
 	cmd.WaitDelay = waitDelay
 	isolate(cmd)
 
@@ -185,7 +190,19 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 	// that starts the process, so that thread must outlive the engine.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	cut, waitErr := execute(cmd, stderr, lines != nil)
+	sink, err := newStdoutSink(mode, dir, out, cancel)
+	if err != nil {
+		return fail("%w", err)
+	}
+	var stdout io.Writer // stays a nil interface when stdout is discarded
+	if sink != nil {
+		stdout = sink.writer
+	}
+	cut, stdoutCut, waitErr := execute(cmd, stderr, lines != nil, stdout)
+	// Overflow and storage failures come first: they cancel the run themselves.
+	if err := sink.finish(); err != nil {
+		return fail("%w", err)
+	}
 	// A stderr check failure wins over everything that follows, exit 0 included.
 	if err := lines.finish(); err != nil {
 		return fail("engine stderr: %s", reasonText(err.Error()))
@@ -202,6 +219,16 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 		if waitErr == nil || errors.As(waitErr, &exit) {
 			return fail("engine stderr was not read to the end")
 		}
+	}
+	// Partly read stdout is never a successful run either.
+	if stdoutCut {
+		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			return StatusTimeout, nil, fmt.Errorf("exceeded the %s time limit", timeout)
+		}
+		if runCtx.Err() != nil {
+			return fail("cancelled: %w", runCtx.Err())
+		}
+		return fail("engine exited but left a process holding its output open")
 	}
 	code := 0
 	if waitErr != nil {
@@ -236,8 +263,14 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 	}
 	*warnings = append(*warnings, doc.warnings...)
 	findings := doc.findings
+	var captured []byte
+	if mode == StdoutCapture {
+		if captured, err = readCapture(dir); err != nil {
+			return fail("%w", err)
+		}
+	}
 	if v, ok := a.(Validator); ok {
-		vw, err := v.Validate(Validation{Root: root, Dir: dir, Findings: cloneFindings(findings), Notifications: doc.notifications})
+		vw, err := v.Validate(Validation{Root: root, Dir: dir, Findings: cloneFindings(findings), Notifications: doc.notifications, Stdout: captured})
 		for _, w := range vw {
 			*warnings = append(*warnings, sanitize(w))
 		}

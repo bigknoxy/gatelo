@@ -103,6 +103,11 @@ the reason, exits `2` and does not evaluate the gate. Engines get only `PATH`, `
 `TEMP`, `TMP`, `LANG`, `LC_ALL` (and `SystemRoot` on Windows), so proxy settings are not passed to
 them. They are not sandboxed and network access is not blocked.
 
+An engine adapter can have the runner keep stdout, either as the SARIF result or as extra input to
+its validation step; no built-in adapter does yet, and stdout is otherwise discarded. Kept stdout
+fails the run if it exceeds 64 MiB (the engine is then killed), cannot be stored, or is still held
+open 5 seconds after the engine exits, whatever the exit code. Stderr is never merged into it.
+
 Suppressions in engine output are ignored: the finding counts toward the gate, its message ends
 with `[suppression ignored: <kind>: <reason>]`, and one warning per engine gives the count.
 Suppressions in `--sarif` files are kept.

@@ -2,6 +2,7 @@ package runner
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -29,6 +30,9 @@ type Validator interface {
 type Validation struct {
 	Root, Dir string
 	Findings  []model.Finding
+	// Stdout is the engine's standard output for a StdoutCapture adapter, and
+	// nil otherwise.
+	Stdout []byte
 	// Notifications holds the warning, note and none notifications (see
 	// sarif.Result.OtherNotifications). Error-level ones fail the run before
 	// Validate is called.
@@ -120,38 +124,115 @@ func (l *lineChecker) finish() error {
 	return l.err
 }
 
-// execute runs cmd with its stderr going to stderr, then kills whatever is left
-// of the engine's process group, before its output is read.
+// execute runs cmd with its stderr going to stderr and, if stdout is not nil,
+// its stdout going to stdout, then kills whatever is left of the engine's
+// process group, before its output is read.
 //
-// With owned false os/exec copies stderr. With owned true the runner owns the
-// pipe, because os/exec reports a copy cut by WaitDelay only when there is no
-// other error, which hides it behind a non-zero exit. cut then reports that the
-// copy did not reach EOF.
-func execute(cmd *exec.Cmd, stderr io.Writer, owned bool) (cut bool, waitErr error) {
+// With ownStderr false os/exec copies stderr. A stream the runner owns has its
+// own pipe, because os/exec reports a copy cut by WaitDelay only when there is
+// no other error, which hides it behind a non-zero exit. errCut and outCut then
+// report that the copy of that stream did not reach EOF. Stdout is always owned
+// when it is kept.
+func execute(cmd *exec.Cmd, stderr io.Writer, ownStderr bool, stdout io.Writer) (errCut, outCut bool, waitErr error) {
 	// The usual error of killTree is "no such process".
 	kill := func() { _ = killTree(cmd) }
-	if !owned {
+	if !ownStderr {
 		cmd.Stderr = stderr
+	}
+	if !ownStderr && stdout == nil {
 		waitErr = cmd.Run()
 		kill()
-		return false, waitErr
+		return false, false, waitErr
 	}
+	var streams ownedStreams
+	defer streams.close()
+	var errStream, outStream *ownedStream
+	var err error
+	if ownStderr {
+		if errStream, err = streams.add(stderr); err != nil {
+			return false, false, err
+		}
+		cmd.Stderr = errStream.w
+	}
+	if stdout != nil {
+		if outStream, err = streams.add(stdout); err != nil {
+			return false, false, err
+		}
+		cmd.Stdout = outStream.w
+	}
+	err = cmd.Start()
+	streams.closeWriters() // only the engine's side may hold the write ends
+	if err != nil {
+		return false, false, err
+	}
+	done := streams.copyAll()
+	waitErr = cmd.Wait()
+	// Wait for EOF on every stream before killing: killing a process that holds
+	// a pipe would produce an EOF that hides what it had yet to write.
+	drain(done, &streams, waitDelay, kill)
+	return errStream.cut(), outStream.cut(), waitErr
+}
+
+// ownedStream is one engine output stream copied by the runner.
+type ownedStream struct {
+	r, w *os.File
+	dst  io.Writer
+	err  error // from the copy; set before the channel of copyAll receives
+}
+
+// cut reports that the stream was not copied to EOF. A nil stream was not owned.
+func (s *ownedStream) cut() bool { return s != nil && s.err != nil }
+
+type ownedStreams []*ownedStream
+
+func (o *ownedStreams) add(dst io.Writer) (*ownedStream, error) {
 	r, w, err := os.Pipe()
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	defer r.Close()
-	cmd.Stderr = w
-	err = cmd.Start()
-	_ = w.Close() // only the engine's side may hold the write end
-	if err != nil {
-		return false, err
+	s := &ownedStream{r: r, w: w, dst: dst}
+	*o = append(*o, s)
+	return s, nil
+}
+
+func (o ownedStreams) closeWriters() {
+	for _, s := range o {
+		_ = s.w.Close()
 	}
-	done := copyStream(stderr, r)
-	waitErr = cmd.Wait()
-	// Wait for EOF before killing: killing a process that holds the pipe would
-	// produce an EOF that hides what it had yet to write.
-	return drain(done, r, waitDelay, kill), waitErr
+}
+
+// copyAll copies every stream. The channel receives once all copies have ended,
+// and nil only if all of them reached EOF.
+func (o ownedStreams) copyAll() <-chan error {
+	pending := make([]<-chan error, len(o))
+	for i, s := range o {
+		pending[i] = copyStream(s.dst, s.r)
+	}
+	done := make(chan error, 1)
+	go func() {
+		var all []error
+		for i, s := range o {
+			s.err = <-pending[i]
+			all = append(all, s.err)
+		}
+		done <- errors.Join(all...)
+	}()
+	return done
+}
+
+// Close closes the read ends, which ends copies still waiting for EOF.
+func (o *ownedStreams) Close() error {
+	var all []error
+	for _, s := range *o {
+		all = append(all, s.r.Close())
+	}
+	return errors.Join(all...)
+}
+
+// close releases both ends of every pipe; closing one twice is harmless.
+func (o *ownedStreams) close() {
+	o.closeWriters()
+	_ = o.Close()
 }
 
 // copyStream copies r to w on a new goroutine. The channel receives nil only if
