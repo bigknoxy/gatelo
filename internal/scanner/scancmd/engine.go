@@ -102,6 +102,9 @@ func runEngines(selected []runner.Adapter, root string, stderr io.Writer) ([]mod
 			fmt.Fprintf(stderr, "gatelo scan: engine %s warning: %s\n", r.Engine, w)
 		}
 		fmt.Fprintf(stderr, "gatelo scan: engine %s version=%s status=%s findings=%d duration=%s\n", r.Engine, v, r.Status, len(r.Findings), r.Duration.Round(time.Millisecond))
+		if r.Partial {
+			fmt.Fprintf(stderr, "gatelo scan: engine %s analysis partial\n", r.Engine)
+		}
 		if r.Status != runner.StatusOK {
 			fmt.Fprintf(stderr, "gatelo scan: engine %s %s: %s\n", r.Engine, r.Status, r.Reason)
 			if tail := strings.TrimSpace(r.StderrTail); tail != "" {

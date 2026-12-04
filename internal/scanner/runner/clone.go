@@ -4,6 +4,7 @@ import (
 	"reflect"
 
 	"gatelo/internal/scanner/model"
+	"gatelo/internal/scanner/sarif"
 )
 
 // cloneFindings recursively copies reference-typed fields so a validator
@@ -13,6 +14,13 @@ func cloneFindings(findings []model.Finding) []model.Finding {
 		return nil
 	}
 	return cloneValue(reflect.ValueOf(findings)).Interface().([]model.Finding)
+}
+
+func cloneNotifications(notes []sarif.Notification) []sarif.Notification {
+	if notes == nil {
+		return nil
+	}
+	return cloneValue(reflect.ValueOf(notes)).Interface().([]sarif.Notification)
 }
 
 func cloneValue(value reflect.Value) reflect.Value {

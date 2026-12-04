@@ -88,7 +88,8 @@ type Options struct {
 	StderrBytes int           // size of the retained stderr tail; 0 means 8 KiB
 }
 
-// Result is the outcome of Run. Findings is only set when Status is StatusOK.
+// Result is the outcome of Run. Findings, Coverage and Partial are only set
+// when Status is StatusOK.
 type Result struct {
 	Engine     string
 	Version    string
@@ -98,6 +99,8 @@ type Result struct {
 	Reason     string // why Status is not ok
 	StderrTail string // control characters other than newline and tab are replaced
 	Warnings   []string
+	Coverage   Coverage // zero, so not Known, unless the adapter is a CoverageReporter
+	Partial    bool     // some files were skipped: len(Coverage.Skipped) > 0
 }
 
 // Run executes the engine at exe against the directory root.
@@ -115,7 +118,8 @@ func Run(ctx context.Context, a Adapter, exe, root string, opts Options) Result 
 		lines = newLineChecker(c)
 		stderr = io.MultiWriter(tail, lines)
 	}
-	status, findings, err := run(ctx, a, exe, root, opts.Timeout, stderr, lines, &res.Warnings)
+	var coverage Coverage
+	status, findings, err := run(ctx, a, exe, root, opts.Timeout, stderr, lines, &res.Warnings, &coverage)
 	res.Duration = time.Since(start)
 	res.StderrTail = tail.String()
 	res.Status = status
@@ -124,10 +128,12 @@ func Run(ctx context.Context, a Adapter, exe, root string, opts Options) Result 
 		return res
 	}
 	res.Findings = findings
+	res.Coverage = coverage
+	res.Partial = len(coverage.Skipped) > 0
 	return res
 }
 
-func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration, stderr io.Writer, lines *lineChecker, warnings *[]string) (Status, []model.Finding, error) {
+func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration, stderr io.Writer, lines *lineChecker, warnings *[]string, coverage *Coverage) (Status, []model.Finding, error) {
 	fail := func(format string, args ...any) (Status, []model.Finding, error) {
 		return StatusFailed, nil, fmt.Errorf(format, args...)
 	}
@@ -277,12 +283,26 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 		}
 	}
 	if v, ok := a.(Validator); ok {
-		vw, err := v.Validate(Validation{Root: root, Dir: dir, Findings: cloneFindings(findings), Notifications: doc.notifications, Stdout: captured})
+		vw, err := v.Validate(validation(root, dir, findings, doc.notifications, captured))
 		for _, w := range vw {
 			*warnings = append(*warnings, sanitize(w))
 		}
 		if err != nil {
 			return fail("validation: %s", reasonText(err.Error()))
+		}
+	}
+	if c, ok := a.(CoverageReporter); ok {
+		reported, err := c.Coverage(validation(root, dir, findings, doc.notifications, captured))
+		if err != nil {
+			return fail("coverage: %s", reasonText(err.Error()))
+		}
+		checked, err := checkCoverage(root, reported, findings)
+		if err != nil {
+			return fail("coverage: %s", reasonText(err.Error()))
+		}
+		*coverage = checked
+		if len(checked.Skipped) > 0 {
+			*warnings = append(*warnings, skippedWarning(a.Name(), checked.Skipped))
 		}
 	}
 	// Suppressions are cleared here, after Validate (which must see them) and

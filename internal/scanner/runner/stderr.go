@@ -51,6 +51,12 @@ type StderrChecker interface {
 	CheckStderrLine(line string) error
 }
 
+// validation builds the input of one hook. Every reference is copied, so that
+// no hook can change what the runner or a later hook sees.
+func validation(root, dir string, findings []model.Finding, notes []sarif.Notification, stdout []byte) Validation {
+	return Validation{Root: root, Dir: dir, Findings: cloneFindings(findings), Notifications: cloneNotifications(notes), Stdout: bytes.Clone(stdout)}
+}
+
 // lineChecker splits a stream into lines and passes each one to a
 // StderrChecker. It keeps the first error and then ignores further lines. It
 // never returns an error from Write, so the engine's stderr is never blocked.

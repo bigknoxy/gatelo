@@ -111,6 +111,15 @@ provisioned runtime (none is provisioned yet). Each element must exist and still
 those directories after links are resolved.
 Engines are not sandboxed and network access is not blocked.
 
+An engine adapter can report which files its engine analysed and which it skipped; no built-in
+adapter does yet, so for Gitleaks that set is unknown. The run fails if the adapter reports an
+error, lists a path that is not a regular file of the tree under its exact name (reached without
+symlinks), lists a file as both analysed and skipped or as skipped for two reasons, or if it claims
+to know the analysed set and a finding lies outside it. Skipped files alone do not fail the run or
+the gate: the command prints a warning with the count for up to 8 reasons, the number of other reasons, and the first 20 paths, and
+`analysis partial` for that engine. The lists are not yet written to any output file. The path
+check is limited to 4095 directories below the root; a larger report fails the run.
+
 An engine adapter can have the runner keep stdout, either as the SARIF result or as extra input to
 its validation step; no built-in adapter does yet, and stdout is otherwise discarded. Kept stdout
 fails the run if it exceeds 64 MiB (the engine is then killed), cannot be stored, or is still held
