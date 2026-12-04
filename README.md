@@ -18,7 +18,7 @@ store analysis results yet. The table lists only what has been built and verifie
 | PostgreSQL schema (migration `0001_init`: 29 tables, 48 partitions; applied on start) | Built |
 | Job queue library (leases, heartbeat, fencing token, backoff) | Built; no worker loop yet |
 | `gatelo` CLI: `gatelo version`, `gatelo scan --local` | Built. `gatelo scan --local` imports SARIF and coverage files that other tools produced, and can run Gitleaks with `--engine gitleaks`; it does not upload to a server |
-| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built; used by `gatelo scan --engine`; Gitleaks 8.30.1 is the only engine listed; no signature verification |
+| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built; used by `gatelo scan --engine`; Gitleaks 8.30.1 is the only engine listed; no signature verification. It can also provision pinned runtimes and file-set engines (wheel and npm unpack); `scan` does not use that yet and no runtime is pinned |
 | Tree-sitter spike (`spikes/treesitter/`) | Done: pure-Go runtime chosen, behind an interface |
 | Issue-tracking matcher (`internal/server/tracking`) | Prototype: a pure library with unit tests and a replay on real git history (`spikes/tracking/`); not connected to the server |
 | MSBuild analyzer injection spike (`spikes/msbuild/`) | Done on macOS with the .NET SDK; not tested on Windows or with `msbuild.exe` |
@@ -107,7 +107,7 @@ an invalid name, sets `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `NODE_PATH`, `PYTHONPATH
 `PYTHONHOME`, `BASH_ENV`, `ENV`, `NODE_TLS_REJECT_UNAUTHORIZED`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`,
 `SSL_CERT_DIR` or a name ending in `_proxy` (any case), or sets a `PATH` with an
 element that is not an absolute path, without `..`, inside the engine executable's directory or a
-provisioned runtime (none is provisioned yet). Each element must exist and still lie inside one of
+provisioned runtime (`scan` provisions none yet). Each element must exist and still lie inside one of
 those directories after links are resolved.
 Engines are not sandboxed and network access is not blocked.
 

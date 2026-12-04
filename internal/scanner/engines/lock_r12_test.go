@@ -42,6 +42,13 @@ func newR12Doc() *r12Doc {
 
 func (d *r12Doc) setFiles(files ...any) { d.files = files; d.set["files"] = files }
 
+// addRuntimePlatform gives the runtime an artifact for one more platform.
+func (d *r12Doc) addRuntimePlatform(os, arch string) {
+	a := r12Archive()
+	a["os"], a["arch"] = os, arch
+	d.runtime["artifacts"] = []any{d.runtimeArt, a}
+}
+
 func (d *r12Doc) file(i int) obj { return d.files[i].(obj) }
 
 func (d *r12Doc) parse(t *testing.T) (*Lock, error) {
@@ -115,6 +122,7 @@ func TestR12ValidSchema2(t *testing.T) {
 	d.setFiles(d.files[0], d.files[1], r12File("@scope/pkg", "npm"))
 	d.engine["artifacts"] = []any{d.set, obj{"os": "darwin", "arch": "arm64", "kind": "archive",
 		"url": "https://x/e", "sha256": r12SHA, "size": 1, "archive": "zip", "executable": "e"}}
+	d.addRuntimePlatform("darwin", "arm64")
 	l, err := d.parse(t)
 	if err != nil {
 		t.Fatal(err)
@@ -227,6 +235,9 @@ func TestR12SizeCaps(t *testing.T) {
 		for i, n := range sizes {
 			f := r12File(string(rune('a'+i)), unpack)
 			f["size"] = n
+			if i == 0 {
+				f["unpack"] = "none" // the entry must be a verbatim file
+			}
 			fs = append(fs, f)
 		}
 		d.setFiles(fs...)
@@ -353,6 +364,7 @@ func TestR12ForbiddenKeyPresence(t *testing.T) {
 		a := r12Archive()
 		a["os"] = "darwin"
 		d.engine["artifacts"] = []any{d.set, a}
+		d.addRuntimePlatform("darwin", "amd64")
 		return a
 	}
 	runtime := func(d *r12Doc) obj { return d.runtime }

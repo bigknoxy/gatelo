@@ -26,6 +26,9 @@ var (
 	// ErrUnsafeCache means the cache location or a cached archive cannot be
 	// trusted (symlink, wrong owner, group/world-writable, not a regular file).
 	ErrUnsafeCache = errors.New("unsafe cache")
+	// ErrFileSet means Ensure was asked for a file-set artifact, which has no
+	// single executable; use Provision.
+	ErrFileSet = errors.New("engine artifact is a file set")
 )
 
 // ChecksumError reports a SHA-256 mismatch.
@@ -58,7 +61,7 @@ type Options struct {
 	MaxEntries            int
 }
 
-// Manager provisions verified engine executables. It never runs them.
+// Manager provisions verified engine installs. It never runs them.
 type Manager struct {
 	lock     *Lock
 	opts     Options
@@ -86,12 +89,11 @@ func New(lock *Lock, opts Options) (*Manager, error) {
 	if opts.MaxEntries <= 0 {
 		opts.MaxEntries = DefaultMaxEntries
 	}
-	for _, e := range lock.Engines {
-		for _, a := range e.Artifacts {
-			if a.Archive == ArchiveNone && a.Size > opts.MaxExtractBytes {
-				return nil, fmt.Errorf("engines: engine %q: size %d exceeds MaxExtractBytes %d", e.Name, a.Size, opts.MaxExtractBytes)
-			}
-		}
+	if err := checkExtractCap("engine", lock.Engines, opts.MaxExtractBytes); err != nil {
+		return nil, err
+	}
+	if err := checkExtractCap("runtime", lock.Runtimes, opts.MaxExtractBytes); err != nil {
+		return nil, err
 	}
 	plat := opts.Platform
 	if plat == "" {
@@ -113,16 +115,37 @@ func New(lock *Lock, opts Options) (*Manager, error) {
 	return &Manager{lock: lock, opts: opts, platform: plat, client: &c}, nil
 }
 
+// checkExtractCap refuses a lock that pins more verbatim bytes than may be
+// extracted, so it fails before any download. The unpacked size of an archive
+// is not in the lock and is only capped during extraction.
+func checkExtractCap(what string, list []Engine, limit int64) error {
+	for _, e := range list {
+		for _, a := range e.Artifacts {
+			if a.Archive == ArchiveNone && a.Size > limit {
+				return fmt.Errorf("engines: %s %q: size %d exceeds MaxExtractBytes %d", what, e.Name, a.Size, limit)
+			}
+			var plain int64
+			for _, f := range a.Files {
+				if f.Unpack == UnpackNone {
+					plain += f.Size
+				}
+			}
+			if plain > limit {
+				return fmt.Errorf("engines: %s %q: unpack %q files of the file set total %d bytes, exceeding MaxExtractBytes %d",
+					what, e.Name, UnpackNone, plain, limit)
+			}
+		}
+	}
+	return nil
+}
+
 func (m *Manager) artifact(name string) (*Engine, *Artifact, error) {
 	e := m.lock.Engine(name)
 	if e == nil {
 		return nil, nil, fmt.Errorf("%w: %q", ErrEngineNotFound, name)
 	}
-	for i := range e.Artifacts {
-		a := &e.Artifacts[i]
-		if a.OS+"/"+a.Arch == m.platform {
-			return e, a, nil
-		}
+	if a := e.platformArtifact(m.platform); a != nil {
+		return e, a, nil
 	}
 	return nil, nil, fmt.Errorf("%w: engine %q, platform %s", ErrUnsupportedPlatform, name, m.platform)
 }
@@ -159,11 +182,23 @@ func (m *Manager) ensureCacheDirs() error {
 // the same descriptor, so what was hashed is what is extracted. A mismatching
 // cache entry is discarded and re-downloaded. An existing extracted tree is
 // used only if it matches its completion manifest.
+//
+// Ensure handles archive artifacts only and ignores Engine.Requires; a file set
+// is ErrFileSet. Provision handles both.
 func (m *Manager) Ensure(ctx context.Context, name string) (string, error) {
 	e, a, err := m.artifact(name)
 	if err != nil {
 		return "", err
 	}
+	if a.kind() == KindFileSet {
+		return "", fmt.Errorf("%w: engine %q, platform %s: Ensure cannot install it, use Provision", ErrFileSet, name, m.platform)
+	}
+	return m.installArchive(ctx, e, a)
+}
+
+// installArchive installs an archive artifact of an engine or runtime and
+// returns the path of its verified executable.
+func (m *Manager) installArchive(ctx context.Context, e *Engine, a *Artifact) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}

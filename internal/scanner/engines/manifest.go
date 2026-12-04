@@ -168,6 +168,16 @@ func writeManifest(stage, archiveSHA, exeRel string) error {
 // and executable, the tree matches it (no extra entries; type, size, mode and
 // symlink target of every entry) and the executable's digest matches.
 func verifyTree(dir, archiveSHA, exeRel string) error {
+	return checkTree(dir, archiveSHA, exeRel, false)
+}
+
+// verifySetTree is verifyTree for a file-set install: the digest of every file
+// must match too. anchor is setAnchor of the artifact.
+func verifySetTree(dir, key, anchor string) error {
+	return checkTree(dir, key, anchor, true)
+}
+
+func checkTree(dir, archiveSHA, exeRel string, hashAll bool) error {
 	m, err := readManifest(dir)
 	if err != nil {
 		return err
@@ -226,6 +236,15 @@ func verifyTree(dir, archiveSHA, exeRel string) error {
 		case "file":
 			if !fi.Mode().IsRegular() || fi.Size() != e.Size {
 				return fmt.Errorf("%q: file changed", rel)
+			}
+			if hashAll {
+				sum, _, err := hashPath(p)
+				if err != nil {
+					return err
+				}
+				if sum != e.SHA256 {
+					return fmt.Errorf("%q: digest does not match manifest", rel)
+				}
 			}
 		default:
 			return fmt.Errorf("manifest: bad type %q", e.Type)

@@ -2,8 +2,8 @@
 // downloads pinned engine artifacts, verifies them against their SHA-256 pins
 // and extracts them safely into a content-addressed cache.
 //
-// This package never executes an engine. Ensure only returns the path of a
-// verified executable.
+// This package never executes an engine. Ensure and Provision only return the
+// paths of verified installs.
 package engines
 
 import (
@@ -101,6 +101,7 @@ type Artifact struct {
 	// Files are the downloads of a file set.
 	Files []SetFile `json:"files,omitempty"`
 	// Entry is the Dest of the file the required runtime runs (file set only).
+	// That file must have unpack "none".
 	Entry string `json:"entry,omitempty"`
 	// Signature is reserved. It is parsed and shape-checked but NOT verified.
 	Signature *Signature `json:"signature,omitempty"`
@@ -323,6 +324,10 @@ func (l *Lock) checkPresence(data []byte) error {
 		}
 	}
 	for i, e := range doc.Engines {
+		// An empty or null list is not "no requires": the key means one runtime.
+		if _, ok := e["requires"]; ok && len(l.Engines[i].Requires) == 0 {
+			return lockErr("engine %s: requires must name exactly one runtime", clip(l.Engines[i].Name))
+		}
 		if err := checkArtifactKeys("engine", &l.Engines[i], e); err != nil {
 			return err
 		}
@@ -390,6 +395,19 @@ func (l *Lock) validate(opts ParseOptions) error {
 				return lockErr("engine %s: requires %s twice", clip(e.Name), clip(name))
 			}
 			required[name] = true
+		}
+		// The required runtime is the engine's interpreter, so there is one.
+		if len(e.Requires) > 1 {
+			return lockErr("engine %s: requires must name exactly one runtime", clip(e.Name))
+		}
+		for _, name := range e.Requires {
+			r := l.Runtime(name)
+			for _, a := range e.Artifacts {
+				if r.platformArtifact(a.OS+"/"+a.Arch) == nil {
+					return lockErr("engine %s: required runtime %s has no artifact for platform %s",
+						clip(e.Name), clip(name), clip(a.OS+"/"+a.Arch))
+				}
+			}
 		}
 	}
 	return nil
@@ -531,6 +549,11 @@ func (a *Artifact) validateFileSet(opts ParseOptions) error {
 	if !dests[a.Entry] {
 		return fmt.Errorf("entry %s is not the dest of any file", clip(a.Entry))
 	}
+	for _, f := range a.Files {
+		if f.Dest == a.Entry && f.Unpack != UnpackNone {
+			return fmt.Errorf("entry %s must be a file with unpack %q", clip(a.Entry), UnpackNone)
+		}
+	}
 	return nil
 }
 
@@ -637,6 +660,16 @@ func (l *Lock) Engine(name string) *Engine {
 	for i := range l.Engines {
 		if l.Engines[i].Name == name {
 			return &l.Engines[i]
+		}
+	}
+	return nil
+}
+
+// platformArtifact returns the artifact for an "os/arch" platform or nil.
+func (e *Engine) platformArtifact(platform string) *Artifact {
+	for i := range e.Artifacts {
+		if a := &e.Artifacts[i]; a.OS+"/"+a.Arch == platform {
+			return a
 		}
 	}
 	return nil

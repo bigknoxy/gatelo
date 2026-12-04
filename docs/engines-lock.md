@@ -39,14 +39,14 @@ Rules enforced at parse time:
 - Artifacts are a list of `os`/`arch` entries (Go `GOOS`/`GOARCH` names); duplicates per platform are an error.
 - `url` must be `https`, with a host and no userinfo. `http` is accepted only for `127.0.0.1`, `localhost`, `::1` and only when the caller sets `AllowInsecureLoopback` (tests). The same check is applied to every redirect hop; at most 5 redirects are followed.
 - `sha256` must be exactly 64 lowercase hex characters.
-- `size` is required and is the hard download cap. Limits: `archive: none` is 1 byte to 1 GiB (the extraction cap, so the lock can never pin something extraction would refuse); `tar.gz`/`zip` are 1 byte to 2 GiB. This is rejected at parse time. `New` also rejects an `archive: none` artifact larger than `Options.MaxExtractBytes`.
+- `size` is required and is the hard download cap. Limits: `archive: none` is 1 byte to 1 GiB (the extraction cap, so the lock can never pin something extraction would refuse); `tar.gz`/`zip` are 1 byte to 2 GiB. This is rejected at parse time. `New` also rejects, for engines and runtimes alike, an `archive: none` artifact larger than `Options.MaxExtractBytes` and a file set whose `unpack: none` files together exceed it.
 - `archive` is `none` (the download is the executable), `tar.gz` or `zip`.
 - `executable` is the path of the executable inside the archive (a plain file name when `archive` is `none`); it must be relative, with no `..`, and must pass the same entry-name rules as archive entries (below).
 - `signature` is **reserved**: shape-checked, never verified (see below).
 
 ## Schema 2
 
-Schema 2 adds runtimes, `requires` and file-set artifacts. Everything above still applies. **Only parsing and validation exist:** `Manager.Ensure` cannot provision a runtime or a file set yet, and the committed lock is schema 1.
+Schema 2 adds runtimes, `requires` and file-set artifacts. Everything above still applies. `Manager.Provision` installs them (see [Provisioning](#provisioning-managerprovision)); `gatelo scan` does not call it yet, and the committed lock is schema 1.
 
 ```json
 {
@@ -69,11 +69,11 @@ Schema 2 adds runtimes, `requires` and file-set artifacts. Everything above stil
 
 - A schema 2 lock needs at least one engine.
 - `runtimes` entries have the shape of engines but are never selectable as engines. They cannot have a `requires` key, whatever its value (an empty list or `null` is an error too), and their artifacts must be of kind `archive`. Runtime and engine names share one namespace: a name used by both is an error.
-- `requires` lists runtime names. Each must exist in `runtimes` and appear once.
+- `requires` lists runtime names. Each must exist in `runtimes` and appear once. An engine that has the key names **exactly one** runtime, which is its interpreter (an empty list or `null` is an error), and that runtime must have an artifact for **every platform** the engine has.
 - `kind` is `archive` (the schema 1 shape, and the default when the key is absent) or `file-set`. An empty or `null` value is an error. An artifact may not carry a key of the other kind, whatever its value (`null`, `""` and `0` included): `files` and `entry` belong to `file-set`; `url`, `sha256`, `size`, `archive` and `executable` belong to `archive`.
 - `file-set` has `files` and `entry`; `signature` stays reserved. It needs 2 to 10000 files. Each file has its own `url` and `sha256` (same rules as above), `size`, `unpack` (`none`, `wheel` or `npm`; required) and `dest`.
 - `dest` is a relative slash-separated path, at most 512 bytes, already clean: no `.` or `..` element, no empty element (so no leading, trailing or doubled `/`), no backslash, colon or control character, plus the entry-name rules below. It is unique within the set, and no `dest` may be a parent directory of another (`a` and `a/b`), both ignoring case.
-- `entry` is required and equals the `dest` of one of the files.
+- `entry` is required and equals the `dest` of one of the files, and that file must have `unpack: none`.
 - Size limits: each file 1 byte to 1 GiB; all files of a set together at most 2 GiB; the `unpack: none` files of a set together at most 1 GiB.
 - Error messages quote at most 200 bytes of lock content, with control characters escaped or replaced.
 
@@ -121,6 +121,21 @@ On a version bump, recompute every size and digest, compare with the release's c
 8. Extraction refuses (`ErrUnsafeArchive`): absolute paths, `:` anywhere (drive letters, NTFS alternate data streams), backslashes, NUL, any `..` element, Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`, with or without extension, any case), components ending in a dot or space, entries whose parent path is a symlink, symlinks with absolute targets or targets that climb out of the root, hardlinks to anything but an earlier extracted regular file, devices/FIFOs/sockets, and **any repeated entry name after cleaning, whatever the entry types** (file, directory, symlink, hardlink). These name rules apply on every platform so an archive is accepted or refused identically everywhere. Caps on total extracted bytes (default 1 GiB; a header that understates its size cannot exceed it) and entry count (default 10000) give `ErrArchiveLimit`. Modes are normalised to files `0755`/`0644`, directories `0755`.
 9. The returned path is the extracted executable. **The package never executes it.**
 
+## Provisioning (`Manager.Provision`)
+
+`Provision(ctx, name)` installs the runtime the engine requires and then the engine, and returns absolute paths: `Dir` (the engine's install directory), `Exe` (archive artifacts), `Entry` (file sets), `Interpreter` (the required runtime's executable, empty without `requires`; a native engine may require a toolchain, so it is the launcher only when `Entry` is set), `Runtimes` (name to install directory) and `Version`. Nothing is executed.
+
+1. The engine and every required runtime are resolved for the platform before anything is downloaded. A file set without `requires` is refused.
+2. The runtime is installed first, exactly as `Ensure` installs an archive. If that fails, no engine file is downloaded.
+3. An archive engine is installed as by `Ensure`. `Ensure` itself ignores `requires` and returns `ErrFileSet` for a file set.
+4. **File set key.** SHA-256 over the JSON encoding of the kind and the (`dest`, `sha256`, `unpack`) triples ordered by `dest`. The order in the lock, the URLs and `entry` do not change it. The install is `<cache>/engines/<key>/`, under a lock for the key.
+5. **Files.** In `dest` order, each file is downloaded to `<cache>/archives/<file sha256>` under that digest's lock and checked as in steps 4 and 5 above: size and SHA-256 on the open descriptor, which is then the one installed from.
+6. **Layout** in one staging directory: `none` writes the file at `dest` (mode `0644`); `wheel` unzips into `site/` (all wheels share it); `npm` untars into `node_modules/<dest>/`, and every member, hardlink targets included, must be under `package/`, which is stripped. Wheels and tarballs go through the extractor and entry rules of step 8; symlinks cannot leave `site/` or the package directory. Directories may be shared between files of a set; any other path that two files would write is `ErrUnsafeArchive`. The byte and entry caps cover the whole set.
+7. **Completion.** The manifest is written and the stage renamed into place only after every file succeeded. Any failure removes the stage and leaves no install; downloads that verified stay in `archives/`.
+8. **Reuse.** An existing install of a set is trusted only if it passes the checks of step 6 above **and every file's SHA-256 matches the manifest**. Otherwise it is deleted and rebuilt. In a set's manifest the `executable` field names the first `unpack: none` file in `dest` order, so engines that differ only in `entry` share one install.
+
+Wheels are only unzipped: no `.data` directory handling, entry-point scripts, `RECORD` check or compilation. npm packages get no `bin` links, lifecycle scripts or dependency resolution; every dependency must be its own file in the set.
+
 ## Threat notes
 
 - Protects against: tampered or substituted download (digest pin), compromised CDN serving different bytes under the same URL, oversize/endless responses, zip-slip and symlink escapes, decompression bombs, replacement of the archive path between hashing and extraction, a symlinked or other-user/world-writable cache directory (unix), a tampered or half-written extracted tree, interrupted extraction after a crash, plain-HTTP and redirect downgrade, JSON key smuggling in the lock file.
@@ -133,8 +148,9 @@ On a version bump, recompute every size and digest, compare with the release's c
 - **A same-uid attacker.** Another process running as you can rewrite the archive, the extracted files and the manifest consistently, or modify the archive in place through the open file between hash and extract. The permission checks keep other users out; they cannot stop your own uid.
 - **Parents of the cache root** are not checked for symlinks or permissions.
 - **Case-insensitive duplicates** (`A` vs `a`) are not detected; on a case-insensitive filesystem the second would conflict with the first and fail at extraction rather than at name-check time.
-- Non-executable files in an extracted tree are checked by existence, type, size and mode, not by hash, on each call.
+- Non-executable files in an extracted **archive** (engine or runtime, so a whole interpreter distribution) are checked by existence, type, size and mode, not by hash, on each call. File-set installs are re-hashed in full.
+- The manifest is the reference for a reused file set; it is not signed or derived again from the pinned files (see the same-uid attacker above).
 - fsync durability depends on the filesystem and device honouring it; directory fsync is a no-op on Windows.
 - **Mirrors / fallback URLs** and an offline or air-gapped cache seeding flow (the `gatelo/scanner` image is the intended air-gap path).
-- **Runtime provisioning** (Python, Node, JRE, .NET) for engines that need one.
+- **Running file-set engines** and any pinned runtime: the package provisions them, but the runner and `gatelo scan` cannot launch them yet, and no runtime is pinned.
 - Sandboxing and network isolation of running engines (later phases). Execution itself is in `internal/scanner/runner`: environment allow-list, time limit, private output directory.

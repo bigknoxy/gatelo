@@ -112,7 +112,10 @@ func checkLinkTarget(link, target string) error {
 }
 
 type extractor struct {
-	root       string
+	root string
+	// strip, if set, is a directory every tar member must be under; it is
+	// removed from member names.
+	strip      string
 	maxBytes   int64
 	maxEntries int
 	bytes      int64
@@ -123,6 +126,49 @@ type extractor struct {
 
 func newExtractor(root string, maxBytes int64, maxEntries int) *extractor {
 	return &extractor{root: root, maxBytes: maxBytes, maxEntries: maxEntries, created: map[string]bool{}, seen: map[string]bool{}}
+}
+
+// within runs fn with an extractor rooted at the directory rel, creating it if
+// needed. Archives installed into one tree may share directories; any other
+// existing path conflicts. The new root confines names and link targets, the
+// duplicate-name rule applies per archive, and the caps stay shared with x.
+func (x *extractor) within(rel string, fn func(*extractor) error) error {
+	dst, err := x.target(rel)
+	if err != nil {
+		return err
+	}
+	fi, err := os.Lstat(dst)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if err := os.Mkdir(dst, 0o755); err != nil {
+			return err
+		}
+		if err := os.Chmod(dst, 0o755); err != nil {
+			return err
+		}
+	case err != nil:
+		return err
+	case !fi.IsDir():
+		return unsafe("%q conflicts with an existing entry", rel)
+	}
+	sub := newExtractor(dst, x.maxBytes, x.maxEntries)
+	sub.bytes, sub.entries = x.bytes, x.entries
+	err = fn(sub)
+	x.bytes, x.entries = sub.bytes, sub.entries
+	return err
+}
+
+// member cleans a tar member name or hardlink target and removes x.strip.
+func (x *extractor) member(name string) (string, error) {
+	rel, err := cleanArchivePath(name)
+	if err != nil || x.strip == "" {
+		return rel, err
+	}
+	rest, ok := strings.CutPrefix(rel, x.strip+"/")
+	if !ok {
+		return "", unsafe("entry %q is not under %q", name, x.strip+"/")
+	}
+	return rest, nil
 }
 
 func (x *extractor) count() error {
@@ -307,7 +353,11 @@ func extractTarGz(r io.Reader, x *extractor) error {
 		if err := x.count(); err != nil {
 			return err
 		}
-		rel, err := cleanArchivePath(strings.TrimSuffix(h.Name, "/"))
+		name := strings.TrimSuffix(h.Name, "/")
+		if x.strip != "" && h.Typeflag == tar.TypeDir && name == x.strip {
+			continue // the stripped directory is the extraction root
+		}
+		rel, err := x.member(name)
 		if err != nil {
 			return err
 		}
@@ -319,7 +369,13 @@ func extractTarGz(r io.Reader, x *extractor) error {
 		case tar.TypeSymlink:
 			err = x.symlink(rel, h.Linkname)
 		case tar.TypeLink:
-			err = x.hardlink(rel, h.Linkname)
+			target := h.Linkname
+			if x.strip != "" {
+				if target, err = x.member(target); err != nil {
+					return err
+				}
+			}
+			err = x.hardlink(rel, target)
 		default:
 			err = unsafe("entry %q has disallowed type %q", h.Name, string(h.Typeflag))
 		}

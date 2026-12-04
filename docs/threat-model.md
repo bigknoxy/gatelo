@@ -140,6 +140,7 @@ flowchart LR
 
 **What it does**
 - Verifies the engine's size and SHA-256 against the embedded `engines.lock` before it is used.
+- The engine manager can also provision a pinned runtime and a file-set engine ([spec](engines-lock.md#provisioning-managerprovision)): every file is checked by size and SHA-256, a failure leaves no completed install, npm members must stay under `package/`, and a file-set install is re-hashed in full before reuse. **`scan` does not use this yet**, no runtime is pinned, and it has been tested with a loopback server only.
 - Gives the engine an allow-listed environment: `PATH`, `HOME`, `TMPDIR`, `TEMP`, `TMP`, `LANG`, `LC_ALL`, and `SystemRoot` on Windows. CI tokens and engine configuration variables are not passed.
 - Writes the engine's output to a private temporary directory that must lie outside the analysed root.
 - Stops the engine after 10 minutes. On Unix it runs the engine in its own process group and kills that group on timeout, on interrupt, `SIGTERM` or `SIGHUP`, and after every exit, successful or not. On Linux the engine process also gets `SIGKILL` if `gatelo` itself is killed. This is cleanup hygiene, not containment: a process can leave the group.
@@ -187,6 +188,7 @@ flowchart LR
 - **Not tested:** commit-graph forgery (it is switched off, not exercised), the Git path on Windows (including the null device as graft and order file), and real Gitleaks line numbers.
 - **The PR author still controls the gate** in serverless mode: `gatelo.yml`, the workflow and the scan step (§6.2).
 - **No signature verification** of engines.
+- **Reused archive installs, runtimes included,** have only their executable re-hashed; other files are checked by type, size and mode.
 - **Scanner residuals (accepted for now):**
   - Git metadata is taken from the checkout. An external gitdir or common directory (linked worktrees) and object alternates can point Git at files outside the root. The `.git` directory comes from the CI checkout, not from pull request content, so this is trusted; a hostile CI workspace is out of scope.
   - Engine output paths are checked against directory handles cached during one scan. The guarantee depends on the checkout not changing during the scan and does not extend to later opens. Mounts and hard links inside the root are trusted.
