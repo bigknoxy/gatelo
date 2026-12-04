@@ -648,7 +648,8 @@ func readLimited(r io.Reader, limit int64) ([]byte, error) {
 // path is an error: the run fails. A bad secondary location is dropped from
 // its finding; the finding itself is kept. The warning counts those together
 // with the parserDropped locations that the parser had already left out.
-// Running out of directory handles is an error wherever it happens.
+// Running out of file descriptors or of the name budget is an error wherever
+// it happens.
 func validateFindingPaths(dir string, findings []model.Finding, notes []sarif.Notification, parserDropped int) ([]string, error) {
 	c, err := newPathChecker(dir)
 	if err != nil {
@@ -701,11 +702,14 @@ var (
 	// maxDirEntries bounds the entries read from one directory for the
 	// exact-name check.
 	maxDirEntries = 100_000
-	// maxCachedDirs bounds the directories, the root included, that one run
-	// keeps open.
-	maxCachedDirs = 4096
+	// maxOpenDirs bounds the directory handles, the root included, that one
+	// path checker keeps open, not the size of the tree: a full cache evicts
+	// the directories that are not on the path being checked. Only a path with
+	// at least maxOpenDirs directories can exceed it, by less than its depth.
+	maxOpenDirs = 4096
 	// maxCachedNames and maxCachedNameBytes bound the entry names read, and
-	// their total length, over all the directories of one run.
+	// their total length, over all the directory reads of one path checker. A
+	// directory read again after eviction counts again.
 	maxCachedNames     = 1_000_000
 	maxCachedNameBytes = 64 << 20
 	// maxSARIFBytes bounds the output read from one engine run.
@@ -715,15 +719,12 @@ var (
 	afterSARIFStat func()
 )
 
-var (
-	errTooManyDirs  = errors.New("finding paths span too many directories")
-	errTooManyNames = errors.New("the directories on finding paths hold too much to check exact names")
-)
+var errTooManyNames = errors.New("the directories on finding paths hold too much to check exact names")
 
 // exhausted reports whether err means the checker cannot go on, as opposed to
 // one path being bad.
 func exhausted(err error) bool {
-	return errors.Is(err, errTooManyDirs) || errors.Is(err, errTooManyNames) ||
+	return errors.Is(err, errTooManyNames) ||
 		errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE)
 }
 
@@ -734,8 +735,9 @@ func (e cleanError) Error() string { return sanitize(e.err.Error()) }
 func (e cleanError) Unwrap() error { return e.err }
 
 // pathChecker validates finding paths against one tree. It walks by handle:
-// each directory is verified once, then held open, and everything below it is
-// reached through that handle, never by resolving a longer path string again.
+// each directory is verified when opened, then held open, and everything below
+// it is reached through that handle, never by resolving a longer path string
+// again. An evicted directory is verified again when it is next needed.
 type pathChecker struct {
 	dirs map[string]*checkedDir // by local path; "." is the root
 	// beforeOpen, if set, runs between the Lstat and the open of a directory.
@@ -744,7 +746,8 @@ type pathChecker struct {
 	budget     nameBudget
 }
 
-// nameBudget counts the entry names read over all directories of one checker.
+// nameBudget counts the entry names read over all directory reads of one
+// checker.
 type nameBudget struct{ names, bytes int }
 
 func (b *nameBudget) add(name string) error {
@@ -782,7 +785,8 @@ func (c *pathChecker) close() {
 }
 
 // entries returns the exact entry names of d. The result, good or bad, is
-// kept, so that an over-large directory is read only once.
+// kept while d stays cached, so that an over-large directory is not read again
+// for every path in it.
 func (d *checkedDir) entries(budget *nameBudget) (map[string]bool, error) {
 	if !d.listed {
 		d.names, d.listErr = readNames(d.handle, budget)
@@ -836,8 +840,8 @@ func (c *pathChecker) openDir(parent *os.Root, name, key string) (*os.Root, erro
 	if !info.IsDir() {
 		return nil, fmt.Errorf("parent %q is not a directory", sanitize(key))
 	}
-	if len(c.dirs) >= maxCachedDirs {
-		return nil, fmt.Errorf("%w (limit %d)", errTooManyDirs, maxCachedDirs)
+	if len(c.dirs) >= maxOpenDirs {
+		c.evict(key)
 	}
 	if c.beforeOpen != nil {
 		c.beforeOpen(key)
@@ -855,6 +859,21 @@ func (c *pathChecker) openDir(parent *os.Root, name, key string) (*os.Root, erro
 		return nil, err
 	}
 	return sub, nil
+}
+
+// evict closes and forgets every cached directory except the root and the
+// ancestors of key, the directory about to be opened. Those are in use by the
+// current walk. Nothing else about an evicted directory is kept, so it is
+// verified and listed anew if it is needed again. Every cached directory still
+// has all its ancestors cached.
+func (c *pathChecker) evict(key string) {
+	for k, d := range c.dirs {
+		if k == "." || strings.HasPrefix(key, k+string(filepath.Separator)) {
+			continue
+		}
+		_ = d.handle.Close()
+		delete(c.dirs, k)
+	}
 }
 
 // sameDirectory requires name in parent to be a real directory that is both

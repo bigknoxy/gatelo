@@ -83,22 +83,19 @@ func TestR2FixDirEntryLimit(t *testing.T) {
 	wantDropped(t, r, 2, 0)
 }
 
-func TestR2FixCachedDirLimit(t *testing.T) {
-	lower(t, &maxCachedDirs, 2) // the root and one more
+func TestR2FixOpenDirLimitDoesNotFail(t *testing.T) {
+	lower(t, &maxOpenDirs, 2) // the root and one more
 	root := t.TempDir()
 	for _, p := range []string{"f", "a/f", "a/g", "b/f"} {
 		r2Write(t, filepath.Join(root, filepath.FromSlash(p)))
 	}
-	r := r2Run(t, fake{}, root, r2Doc("", r2Result("a/f", "a/g", "f")), Options{})
-	if r.Status != StatusOK || len(r.Warnings) != 0 {
-		t.Fatalf("at the limit: %+v", r)
-	}
 	for name, doc := range map[string]string{
-		"primary":   r2Doc("", r2Result("a/f"), r2Result("b/f")),
-		"secondary": r2Doc("", r2Result("a/f", "b/f")),
+		"at the limit": r2Doc("", r2Result("a/f", "a/g", "f")),
+		"primary":      r2Doc("", r2Result("a/f"), r2Result("b/f")),
+		"secondary":    r2Doc("", r2Result("a/f", "b/f")),
 	} {
-		r = r2Run(t, fake{}, root, doc, Options{})
-		if r.Status != StatusFailed || r.Findings != nil || !strings.Contains(r.Reason, "too many directories (limit 2)") {
+		r := r2Run(t, fake{}, root, doc, Options{})
+		if r.Status != StatusOK || len(r.Warnings) != 0 {
 			t.Fatalf("%s: %+v", name, r)
 		}
 	}

@@ -118,7 +118,12 @@ symlinks), lists a file as both analysed and skipped or as skipped for two reaso
 to know the analysed set and a finding lies outside it. Skipped files alone do not fail the run or
 the gate: the command prints a warning with the count for up to 8 reasons, the number of other reasons, and the first 20 paths, and
 `analysis partial` for that engine. The lists are not yet written to any output file. The path
-check is limited to 4095 directories below the root; a larger report fails the run.
+check has no limit on the number of directories: it keeps at most 4096 directory handles open
+(slightly more only if a single path is itself that deep) and verifies a directory again if it has to
+reopen it. It does limit the names it reads: a report fails the run if checking it reads more than
+1,000,000 directory entries or 64 MiB of entry names in total (a directory read again counts again),
+if a directory it has to list has more than 100,000 entries, or if a path has more than 256
+components. The analysed and skipped lists share one such total; the finding paths have their own.
 
 An engine adapter can have the runner keep stdout, either as the SARIF result or as extra input to
 its validation step; no built-in adapter does yet, and stdout is otherwise discarded. Kept stdout
