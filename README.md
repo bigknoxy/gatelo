@@ -125,6 +125,14 @@ its validation step; no built-in adapter does yet, and stdout is otherwise disca
 fails the run if it exceeds 64 MiB (the engine is then killed), cannot be stored, or is still held
 open 5 seconds after the engine exits, whatever the exit code. Stderr is never merged into it.
 
+An engine may also be not applicable to a tree: an engine that has nothing to
+analyse (for example a Go engine in a tree with no Go files) is checked before it
+is provisioned, so it neither downloads nor runs. A not-applicable engine is
+listed separately in the summary and is never counted as a clean run, and the
+scan continues with the next engine. Gitleaks has no such check and always runs.
+An error from the applicability check fails the scan the same way a provisioning
+failure does (exit `2`, gate not evaluated).
+
 Suppressions in engine output are ignored: the finding counts toward the gate, its message ends
 with `[suppression ignored: <kind>: <reason>]`, and one warning per engine gives the count.
 Suppressions in `--sarif` files are kept.

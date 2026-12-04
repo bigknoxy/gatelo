@@ -19,6 +19,7 @@ import (
 	"gatelo/internal/scanner/gate"
 	"gatelo/internal/scanner/model"
 	"gatelo/internal/scanner/newcode"
+	"gatelo/internal/scanner/runner"
 	"gatelo/internal/scanner/sarif"
 )
 
@@ -125,7 +126,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "gatelo scan: SARIF %q: skipped %d item(s)\n", sarifPaths[i], n)
 		}
 	}
-	engineFindings, ok := runEngines(selected, absRoot, stderr)
+	engineFindings, notApplicable, ok := runEngines(selected, absRoot, stderr)
 	if !ok {
 		return 2 // an engine that did not complete must never reach the gate
 	}
@@ -183,7 +184,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	result := gate.Evaluate(cfg.Gate, gate.Input{Findings: findings, Coverage: cov, NewLines: newLines})
-	printSummary(stdout, findings, cov, newLines, result)
+	printSummary(stdout, findings, cov, newLines, result, notApplicable)
 	if result.Status == gate.Failed {
 		return 1
 	}
@@ -334,7 +335,7 @@ func importCoverage(root string, paths []string) (model.Coverage, []int, error) 
 	return merged, skipped, nil
 }
 
-func printSummary(w io.Writer, findings []model.Finding, cov model.Coverage, newLines model.LineSet, result gate.Result) {
+func printSummary(w io.Writer, findings []model.Finding, cov model.Coverage, newLines model.LineSet, result gate.Result, notApplicable []runner.Result) {
 	counts := map[model.Severity]int{}
 	newCount := 0
 	suppressed := 0
@@ -360,5 +361,14 @@ func printSummary(w io.Writer, findings []model.Finding, cov model.Coverage, new
 		}
 	}
 	fmt.Fprintln(w, "Local quality gate is advisory.")
+	// A not-applicable engine was never run, so it is listed on its own and is
+	// never folded into the findings count as a clean run.
+	if len(notApplicable) > 0 {
+		names := make([]string, 0, len(notApplicable))
+		for _, r := range notApplicable {
+			names = append(names, r.Engine)
+		}
+		fmt.Fprintf(w, "Not-applicable engines: %s\n", strings.Join(names, ", "))
+	}
 	fmt.Fprint(w, gate.Summary(result))
 }

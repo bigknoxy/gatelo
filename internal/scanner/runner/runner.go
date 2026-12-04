@@ -1,6 +1,11 @@
 // Package runner executes a provisioned analysis engine as a subprocess and
 // turns its SARIF output into findings. It fails closed: anything other than a
 // successful exit with complete, parseable SARIF is not "zero findings".
+//
+// An engine may also be not applicable to a tree: the optional Applicability
+// hook is checked before provisioning, and a not-applicable engine neither
+// downloads nor runs. Such an engine is reported separately and is never counted
+// as a clean run; an error from the hook fails the run.
 package runner
 
 import (
@@ -61,14 +66,29 @@ type Preparer interface {
 	Prepare(root, dir string) (warnings []string, err error)
 }
 
+// Applicability is an optional hook an adapter implements to report that the
+// engine has nothing to analyse on the tree. It is checked before provisioning,
+// so a not-applicable engine downloads and runs nothing. An adapter without the
+// hook, such as Gitleaks, always runs.
+//
+// Applies must not follow symlinks and must count every file the engine could
+// analyse, plus look-alikes (for example "A.PY" or a shebang script), so a
+// tree cannot dodge the engine by renaming files. A missing root file such as
+// go.mod is not a reason to skip: for Go engines any .go file anywhere makes
+// the engine applicable, and a missing go.mod is then a Prepare failure.
+type Applicability interface {
+	Applies(root string) (ok bool, reason string, err error)
+}
+
 // Status is the outcome of one engine run.
 type Status string
 
 // Statuses.
 const (
-	StatusOK      Status = "ok"
-	StatusFailed  Status = "failed"
-	StatusTimeout Status = "timeout"
+	StatusOK            Status = "ok"
+	StatusFailed        Status = "failed"
+	StatusTimeout       Status = "timeout"
+	StatusNotApplicable Status = "not-applicable"
 )
 
 const (
@@ -101,6 +121,33 @@ type Result struct {
 	Warnings   []string
 	Coverage   Coverage // zero, so not Known, unless the adapter is a CoverageReporter
 	Partial    bool     // some files were skipped: len(Coverage.Skipped) > 0
+}
+
+// CheckApplies runs the Applicability hook of a. When a has no hook it returns a
+// zero Result and true, so the caller provisions and runs the engine as before.
+// When the hook reports the engine does not apply it returns a
+// StatusNotApplicable result and false; the caller must not provision or run it.
+// When the hook returns an error it returns a StatusFailed result whose Reason
+// starts with "applicability: " and false; the caller must fail the scan. The
+// reason is sanitised the same way other reasons are.
+func CheckApplies(a Adapter, root string) (Result, bool) {
+	res := Result{Engine: a.Name()}
+	ha, ok := a.(Applicability)
+	if !ok {
+		return res, true
+	}
+	apply, reason, err := ha.Applies(root)
+	if err != nil {
+		res.Status = StatusFailed
+		res.Reason = "applicability: " + reasonText(err.Error())
+		return res, false
+	}
+	if !apply {
+		res.Status = StatusNotApplicable
+		res.Reason = reasonText(reason)
+		return res, false
+	}
+	return res, true
 }
 
 // Run executes the engine at exe against the directory root.

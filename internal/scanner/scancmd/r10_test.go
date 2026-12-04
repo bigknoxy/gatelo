@@ -24,7 +24,7 @@ func TestEngineSummarySaysPartial(t *testing.T) {
 	fakeEngine(t, emit(leakSARIF))
 	for _, skipped := range [][]runner.SkippedFile{nil, {{Path: "src.go", Reason: "extension"}}} {
 		var errs bytes.Buffer
-		findings, ok := runEngines([]runner.Adapter{skippingAdapter{skipped: skipped}}, root, &errs)
+		findings, _, ok := runEngines([]runner.Adapter{skippingAdapter{skipped: skipped}}, root, &errs)
 		if !ok || len(findings) != 1 {
 			t.Fatal(ok, findings, errs.String())
 		}
