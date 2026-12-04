@@ -8,7 +8,8 @@ type EnvInput struct {
 }
 
 // EnvProvider returns KEY=VALUE entries added after allowedEnv. Adapter
-// values replace same-named keys.
+// values replace same-named keys. Run calls Env after Prepare; an error, or an
+// entry that mergeEnv rejects, fails the run without starting the engine.
 type EnvProvider interface {
 	Env(in EnvInput) ([]string, error)
 }

@@ -101,7 +101,15 @@ the binary) and verifies its size and SHA-256; signatures are not verified. If a
 provisioned, fails, times out (10 minutes) or writes missing or unreadable SARIF, the command prints
 the reason, exits `2` and does not evaluate the gate. Engines get only `PATH`, `HOME`, `TMPDIR`,
 `TEMP`, `TMP`, `LANG`, `LC_ALL` (and `SystemRoot` on Windows), so proxy settings are not passed to
-them. They are not sandboxed and network access is not blocked.
+them. An engine adapter can add variables or replace these; no built-in adapter does yet. The run
+fails, without starting the engine, if the adapter reports an error, sets a variable twice or with
+an invalid name, sets `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `NODE_PATH`, `PYTHONPATH`, `PYTHONSTARTUP`,
+`PYTHONHOME`, `BASH_ENV`, `ENV`, `NODE_TLS_REJECT_UNAUTHORIZED`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`,
+`SSL_CERT_DIR` or a name ending in `_proxy` (any case), or sets a `PATH` with an
+element that is not an absolute path, without `..`, inside the engine executable's directory or a
+provisioned runtime (none is provisioned yet). Each element must exist and still lie inside one of
+those directories after links are resolved.
+Engines are not sandboxed and network access is not blocked.
 
 An engine adapter can have the runner keep stdout, either as the SARIF result or as extra input to
 its validation step; no built-in adapter does yet, and stdout is otherwise discarded. Kept stdout

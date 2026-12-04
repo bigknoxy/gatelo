@@ -13,9 +13,8 @@ import (
 // R15: negative interface checks.
 //
 // These confirm the Gitleaks adapter does NOT implement interfaces it should not
-// implement. The four interfaces below do not yet exist in the runner package;
-// each is named in a TODO so that when the interface is added, a real assertion
-// can be uncommented.
+// implement. Interfaces named in a TODO have a commented-out assertion that can
+// be uncommented.
 
 // TODO(runner.Validator): when runner.Validator exists, assert:
 //   var v interface{} = Adapter{}
@@ -29,9 +28,13 @@ import (
 //   var v interface{} = Adapter{}
 //   if _, ok := v.(runner.EngineSeverityMapper); ok { t.Fatal("gitleaks Adapter must not implement runner.EngineSeverityMapper") }
 
-// TODO(runner.EnvProvider): when runner.EnvProvider exists, assert:
-//   var v interface{} = Adapter{}
-//   if _, ok := v.(runner.EnvProvider); ok { t.Fatal("gitleaks Adapter must not implement runner.EnvProvider") }
+// Gitleaks runs with the runner's allow-listed environment and adds nothing.
+func TestR15_GitleaksNoEnvProvider(t *testing.T) {
+	var v any = Adapter{}
+	if _, ok := v.(runner.EnvProvider); ok {
+		t.Fatal("gitleaks Adapter must not implement runner.EnvProvider")
+	}
+}
 
 // R15: pin the exact argv the adapter builds.
 func TestR15_GitleaksArgvPinned(t *testing.T) {

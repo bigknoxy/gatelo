@@ -167,6 +167,13 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 			return fail("%w", err)
 		}
 	}
+	env := allowedEnv(os.Environ(), runtime.GOOS)
+	if p, ok := a.(EnvProvider); ok {
+		env, err = providedEnv(p, env, exe, EnvInput{Dir: dir}) // no runtimes are provisioned yet
+		if err != nil {
+			return fail("environment: %s", reasonText(err.Error()))
+		}
+	}
 
 	argv := a.Argv(exe, root, out)
 	if len(argv) == 0 {
@@ -176,7 +183,7 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
 	cmd.Dir = root
-	cmd.Env = allowedEnv(os.Environ(), runtime.GOOS)
+	cmd.Env = env
 	cmd.Stdin = nil // the null device: the engine reads EOF
 	cmd.Stdout = nil
 	mode := StdoutDiscard
@@ -305,6 +312,23 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 		}
 	}
 	return StatusOK, findings, nil
+}
+
+// providedEnv returns base with the variables of p merged into it. A PATH from
+// p may name only directories inside a runtime of in or inside the engine
+// directory: the directory of exe, the absolute path of the provisioned engine
+// that the adapter is given as argv[0]. The adapter's own command line does not
+// widen it. The directories are fixed before p runs.
+func providedEnv(p EnvProvider, base []string, exe string, in EnvInput) ([]string, error) {
+	dirs := []string{filepath.Dir(exe)}
+	for _, d := range in.Runtimes {
+		dirs = append(dirs, d)
+	}
+	extra, err := p.Env(in)
+	if err != nil {
+		return nil, err
+	}
+	return mergeEnv(base, extra, runtime.GOOS, dirs...)
 }
 
 // maxSuppressionNote bounds the bytes an ignored suppression adds to a message.
