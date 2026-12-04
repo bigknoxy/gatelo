@@ -76,8 +76,9 @@ func provisionPinned(ctx context.Context, name string) (string, string, error) {
 
 // runEngines runs each engine in turn. An engine that is not applicable to the
 // tree is skipped (never provisioned or run) and reported separately; it does
-// not stop the scan. It stops at the first engine that cannot be provisioned or
-// does not finish with status ok, and returns false.
+// not stop the scan. The results, of engines that ran and of not-applicable
+// ones, are returned in the order of selected. It stops at the first engine that
+// cannot be provisioned or does not finish with status ok, and returns false.
 func runEngines(selected []runner.Adapter, root string, stderr io.Writer) ([]model.Finding, []runner.Result, bool) {
 	if len(selected) == 0 {
 		return nil, nil, true
@@ -87,7 +88,7 @@ func runEngines(selected []runner.Adapter, root string, stderr io.Writer) ([]mod
 	ctx, stop := signal.NotifyContext(context.Background(), cancelSignals...)
 	defer stop()
 	var findings []model.Finding
-	var notApplicable []runner.Result
+	var results []runner.Result
 	for _, a := range selected {
 		// Applicability is checked before provisioning, so a not-applicable
 		// engine downloads and runs nothing.
@@ -97,7 +98,7 @@ func runEngines(selected []runner.Adapter, root string, stderr io.Writer) ([]mod
 			case runner.StatusNotApplicable:
 				// Non-fatal: skip this engine and continue with the next.
 				fmt.Fprintf(stderr, "gatelo scan: engine %s not applicable: %s\n", res.Engine, res.Reason)
-				notApplicable = append(notApplicable, res)
+				results = append(results, res)
 				continue
 			default:
 				// An applicability error is a failed engine, so the gate cannot
@@ -107,7 +108,7 @@ func runEngines(selected []runner.Adapter, root string, stderr io.Writer) ([]mod
 					fmt.Fprintf(stderr, "gatelo scan: engine %s stderr (tail):\n%s\n", res.Engine, tail)
 				}
 				fmt.Fprintln(stderr, "gatelo scan: analysis incomplete; the quality gate was not evaluated")
-				return nil, notApplicable, false
+				return nil, results, false
 			}
 		}
 		start := time.Now()
@@ -135,13 +136,14 @@ func runEngines(selected []runner.Adapter, root string, stderr io.Writer) ([]mod
 				fmt.Fprintf(stderr, "gatelo scan: engine %s stderr (tail):\n%s\n", r.Engine, tail)
 			}
 			fmt.Fprintln(stderr, "gatelo scan: analysis incomplete; the quality gate was not evaluated")
-			return nil, notApplicable, false
+			return nil, results, false
 		}
 		findings = append(findings, r.Findings...)
+		results = append(results, r)
 	}
 	if err := ctx.Err(); err != nil {
 		fmt.Fprintf(stderr, "gatelo scan: analysis cancelled (%v); the quality gate was not evaluated\n", err)
-		return nil, notApplicable, false
+		return nil, results, false
 	}
-	return findings, notApplicable, true
+	return findings, results, true
 }

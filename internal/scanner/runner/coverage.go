@@ -92,11 +92,11 @@ func checkCoverage(root string, cov Coverage, findings []model.Finding) (Coverag
 	return out, nil
 }
 
-// skippedWarning summarises the skipped files: the count per reason and the
-// first maxSkippedShown paths. Paths and reasons come from the tree and from
-// tool output, so both are cleaned and bounded.
-func skippedWarning(engine string, skipped []SkippedFile) string {
-	counts := map[string]int{}
+// countReasons counts the skipped files per cleaned reason. It returns the
+// first maxReasonsShown reasons in sorted order, their counts, and the reasons
+// beyond that bound with theirs.
+func countReasons(skipped []SkippedFile) (shown, rest []string, counts map[string]int) {
+	counts = map[string]int{}
 	for _, s := range skipped {
 		counts[reasonText(s.Reason)]++
 	}
@@ -105,8 +105,32 @@ func skippedWarning(engine string, skipped []SkippedFile) string {
 		reasons = append(reasons, r)
 	}
 	slices.Sort(reasons)
-	otherReasons := len(reasons) - min(len(reasons), maxReasonsShown)
-	reasons = reasons[:len(reasons)-otherReasons]
+	n := min(len(reasons), maxReasonsShown)
+	return reasons[:n], reasons[n:], counts
+}
+
+// SkippedByReason counts the skipped files per reason, cleaned and bounded as
+// in the skip warning. Files with a reason beyond the bound are counted under
+// "other".
+func SkippedByReason(skipped []SkippedFile) map[string]int {
+	shown, rest, counts := countReasons(skipped)
+	out := make(map[string]int, len(shown)+1)
+	for _, r := range shown {
+		out[r] += counts[r]
+	}
+	for _, r := range rest {
+		out["other"] += counts[r]
+	}
+	return out
+}
+
+// skippedWarning summarises the skipped files: the count per reason and the
+// first maxSkippedShown paths. Paths and reasons come from the tree and from
+// tool output, so both are cleaned and bounded.
+func skippedWarning(engine string, skipped []SkippedFile) string {
+	reasons, rest, counts := countReasons(skipped)
+	otherReasons := len(rest)
+	reasons = slices.Clone(reasons)
 	for i, r := range reasons {
 		reasons[i] = fmt.Sprintf("%s: %d", r, counts[r])
 	}

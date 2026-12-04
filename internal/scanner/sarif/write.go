@@ -27,8 +27,21 @@ type outLog struct {
 }
 
 type outRun struct {
-	Tool    outTool     `json:"tool"`
-	Results []outResult `json:"results"`
+	Tool       outTool           `json:"tool"`
+	Results    []outResult       `json:"results"`
+	Properties *outRunProperties `json:"properties,omitempty"`
+}
+
+type outRunProperties struct {
+	Coverage map[string]Coverage `json:"gatelo/coverage"`
+}
+
+// Coverage is what one engine reports about the files it analysed.
+type Coverage struct {
+	Known           bool           `json:"known"` // false: the analysed set is unknown
+	Analysed        int            `json:"analysed"`
+	Skipped         int            `json:"skipped"`
+	SkippedByReason map[string]int `json:"skippedByReason"` // reasons must already be cleaned
 }
 
 type outTool struct {
@@ -89,6 +102,13 @@ type outSuppression struct {
 // property (9.5 and 8.0) so that Parse restores them; the SARIF level alone
 // cannot tell them from major.
 func Write(w io.Writer, tool Tool, findings []model.Finding) error {
+	return WriteWithCoverage(w, tool, findings, nil)
+}
+
+// WriteWithCoverage is Write that also records coverage, keyed by engine name,
+// in the run property "gatelo/coverage". With no coverage the run has no
+// properties and the output is that of Write.
+func WriteWithCoverage(w io.Writer, tool Tool, findings []model.Finding, coverage map[string]Coverage) error {
 	if strings.TrimSpace(tool.Name) == "" {
 		return errors.New("sarif: tool name is required")
 	}
@@ -152,6 +172,9 @@ func Write(w io.Writer, tool Tool, findings []model.Finding) error {
 			}},
 			Results: results,
 		}},
+	}
+	if len(coverage) > 0 {
+		log.Runs[0].Properties = &outRunProperties{Coverage: coverage}
 	}
 	b, err := json.MarshalIndent(log, "", "  ")
 	if err != nil {

@@ -62,7 +62,7 @@ bin/gatelo scan --local --sarif results.sarif --coverage lcov.info --base origin
 | `--coverage FILE` | LCOV, Cobertura, OpenCover or Go cover input; repeatable. |
 | `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. Only `gitleaks`. |
 | `--base REF` | Git ref to diff against (merge base). Without it, every finding counts as new code, and coverage on new code has no data, so a new-line coverage condition is reported as `NO DATA` and does not fail the gate. |
-| `--out FILE` | Write the merged, deduplicated findings as SARIF 2.1.0. |
+| `--out FILE` | Write the merged, deduplicated findings as SARIF 2.1.0, with engine file coverage in the run properties (see Engines). |
 | `--root DIR` | Directory to analyse; default is the current directory. It can be a subdirectory of the git repository. Paths in SARIF and coverage files, and relative `--config`, `--sarif`, `--coverage` and `--out` paths, are relative to it. |
 
 Exit codes: `0` gate passed, `1` gate failed, `2` usage or input error. The local gate is
@@ -117,7 +117,14 @@ error, lists a path that is not a regular file of the tree under its exact name 
 symlinks), lists a file as both analysed and skipped or as skipped for two reasons, or if it claims
 to know the analysed set and a finding lies outside it. Skipped files alone do not fail the run or
 the gate: the command prints a warning with the count for up to 8 reasons, the number of other reasons, and the first 20 paths, and
-`analysis partial` for that engine. The lists are not yet written to any output file. The path
+`analysis partial` for that engine. For each engine that ran and reported coverage (a known analysed
+set, or at least one skipped file) the summary prints
+`Coverage <engine>: <A> analysed, <S> skipped`; when the analysed set is unknown, `<A>` is `?` and the
+line ends with ` (analysed set unknown)`. The `--out` file has one run, whose property
+`gatelo/coverage` maps each such engine name to `known`, `analysed` and `skipped` counts (`analysed`
+is not meaningful when `known` is false) and `skippedByReason`, with the same cleaning of reasons and
+the same bound of 8 distinct reasons as the warning; files with further reasons are counted under
+`other`. Without any coverage the run has no properties. Neither output lists the paths. The path
 check has no limit on the number of directories: it keeps at most 4096 directory handles open
 (slightly more only if a single path is itself that deep) and verifies a directory again if it has to
 reopen it. It does limit the names it reads: a report fails the run if checking it reads more than

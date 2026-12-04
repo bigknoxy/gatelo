@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -126,7 +127,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "gatelo scan: SARIF %q: skipped %d item(s)\n", sarifPaths[i], n)
 		}
 	}
-	engineFindings, notApplicable, ok := runEngines(selected, absRoot, stderr)
+	engineFindings, engineResults, ok := runEngines(selected, absRoot, stderr)
 	if !ok {
 		return 2 // an engine that did not complete must never reach the gate
 	}
@@ -173,7 +174,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "gatelo scan: output: %v\n", err)
 			return 2
 		}
-		err = sarif.Write(f, sarif.Tool{Name: "gatelo"}, findings)
+		err = sarif.WriteWithCoverage(f, sarif.Tool{Name: "gatelo"}, findings, sarifCoverage(engineResults))
 		closeErr := f.Close()
 		if err == nil {
 			err = closeErr
@@ -184,7 +185,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	result := gate.Evaluate(cfg.Gate, gate.Input{Findings: findings, Coverage: cov, NewLines: newLines})
-	printSummary(stdout, findings, cov, newLines, result, notApplicable)
+	printSummary(stdout, findings, cov, newLines, result, engineResults)
 	if result.Status == gate.Failed {
 		return 1
 	}
@@ -335,7 +336,34 @@ func importCoverage(root string, paths []string) (model.Coverage, []int, error) 
 	return merged, skipped, nil
 }
 
-func printSummary(w io.Writer, findings []model.Finding, cov model.Coverage, newLines model.LineSet, result gate.Result, notApplicable []runner.Result) {
+// hasCoverage reports whether an engine that ran said anything about the files
+// it analysed or skipped.
+func hasCoverage(r runner.Result) bool {
+	return r.Status != runner.StatusNotApplicable && (r.Coverage.Known || len(r.Coverage.Skipped) > 0)
+}
+
+// sarifCoverage is the coverage of the engines that have any, for the SARIF
+// output; nil when none has.
+func sarifCoverage(engines []runner.Result) map[string]sarif.Coverage {
+	var out map[string]sarif.Coverage
+	for _, r := range engines {
+		if !hasCoverage(r) {
+			continue
+		}
+		if out == nil {
+			out = map[string]sarif.Coverage{}
+		}
+		out[r.Engine] = sarif.Coverage{
+			Known:           r.Coverage.Known,
+			Analysed:        len(r.Coverage.Analysed),
+			Skipped:         len(r.Coverage.Skipped),
+			SkippedByReason: runner.SkippedByReason(r.Coverage.Skipped),
+		}
+	}
+	return out
+}
+
+func printSummary(w io.Writer, findings []model.Finding, cov model.Coverage, newLines model.LineSet, result gate.Result, engines []runner.Result) {
 	counts := map[model.Severity]int{}
 	newCount := 0
 	suppressed := 0
@@ -360,15 +388,26 @@ func printSummary(w io.Writer, findings []model.Finding, cov model.Coverage, new
 			fmt.Fprintf(w, "New-code coverage: %.1f%% (%d of %d lines)\n", float64(t.CoveredLines)*100/float64(t.Lines), t.CoveredLines, t.Lines)
 		}
 	}
+	var notApplicable []string
+	for _, r := range engines {
+		if r.Status == runner.StatusNotApplicable {
+			notApplicable = append(notApplicable, r.Engine)
+			continue
+		}
+		if !hasCoverage(r) {
+			continue
+		}
+		analysed, note := strconv.Itoa(len(r.Coverage.Analysed)), ""
+		if !r.Coverage.Known {
+			analysed, note = "?", " (analysed set unknown)"
+		}
+		fmt.Fprintf(w, "Coverage %s: %s analysed, %d skipped%s\n", r.Engine, analysed, len(r.Coverage.Skipped), note)
+	}
 	fmt.Fprintln(w, "Local quality gate is advisory.")
 	// A not-applicable engine was never run, so it is listed on its own and is
 	// never folded into the findings count as a clean run.
 	if len(notApplicable) > 0 {
-		names := make([]string, 0, len(notApplicable))
-		for _, r := range notApplicable {
-			names = append(names, r.Engine)
-		}
-		fmt.Fprintf(w, "Not-applicable engines: %s\n", strings.Join(names, ", "))
+		fmt.Fprintf(w, "Not-applicable engines: %s\n", strings.Join(notApplicable, ", "))
 	}
 	fmt.Fprint(w, gate.Summary(result))
 }
