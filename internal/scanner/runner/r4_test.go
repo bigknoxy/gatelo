@@ -74,8 +74,9 @@ func TestR4ValidatorSeesSuppressedFindings(t *testing.T) {
 	if got.Root != root || got.Dir == "" || got.Dir == root {
 		t.Errorf("root %q dir %q", got.Root, got.Dir)
 	}
-	if len(r.Findings) != 1 || r.Findings[0].Suppressed == nil {
-		t.Errorf("result findings changed: %+v", r.Findings)
+	// The runner clears it afterwards.
+	if len(r.Findings) != 1 || r.Findings[0].Suppressed != nil {
+		t.Errorf("result findings: %+v", r.Findings)
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"gatelo/internal/scanner/model"
 	"gatelo/internal/scanner/sarif"
@@ -236,7 +237,6 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 	*warnings = append(*warnings, doc.warnings...)
 	findings := doc.findings
 	if v, ok := a.(Validator); ok {
-		// R5 suppression clearing must stay after this call; when R5 lands it must add a regression test for that order.
 		vw, err := v.Validate(Validation{Root: root, Dir: dir, Findings: cloneFindings(findings), Notifications: doc.notifications})
 		for _, w := range vw {
 			*warnings = append(*warnings, sanitize(w))
@@ -244,6 +244,11 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 		if err != nil {
 			return fail("validation: %s", reasonText(err.Error()))
 		}
+	}
+	// Suppressions are cleared here, after Validate (which must see them) and
+	// before severity mapping.
+	if n := ignoreSuppressions(findings); n > 0 {
+		*warnings = append(*warnings, fmt.Sprintf("%s: %d suppressions in the analysed tree were ignored", a.Name(), n))
 	}
 	legacyMapper, hasLegacyMapper := a.(SeverityMapper)
 	engineMapper, hasEngineMapper := a.(EngineSeverityMapper)
@@ -267,6 +272,43 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 		}
 	}
 	return StatusOK, findings, nil
+}
+
+// maxSuppressionNote bounds the bytes an ignored suppression adds to a message.
+const maxSuppressionNote = 300
+
+// ignoreSuppressions puts every suppressed finding of an engine run back into
+// effect, noting the suppression in its message, and returns how many there
+// were. Every engine config is pinned and has no suppression input of its own,
+// so any suppression in engine output comes from content of the analysed tree.
+func ignoreSuppressions(findings []model.Finding) int {
+	n := 0
+	for i := range findings {
+		s := findings[i].Suppressed
+		if s == nil {
+			continue
+		}
+		findings[i].Message += suppressionNote(*s)
+		findings[i].Suppressed = nil
+		n++
+	}
+	return n
+}
+
+// suppressionNote describes s in at most maxSuppressionNote bytes. Its fields
+// come from the engine's output, so they are cleaned first.
+func suppressionNote(s model.Suppression) string {
+	note := " [suppression ignored: " + reasonText(s.Kind)
+	if reason := reasonText(s.Reason); reason != "" {
+		note += ": " + reason
+	}
+	if limit := maxSuppressionNote - len("]"); len(note) > limit {
+		for limit > 0 && !utf8.RuneStart(note[limit]) {
+			limit--
+		}
+		note = note[:limit]
+	}
+	return note + "]"
 }
 
 // readSARIF reads the engine's output. A missing, empty, invalid or partly

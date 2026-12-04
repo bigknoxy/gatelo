@@ -103,6 +103,10 @@ the reason, exits `2` and does not evaluate the gate. Engines get only `PATH`, `
 `TEMP`, `TMP`, `LANG`, `LC_ALL` (and `SystemRoot` on Windows), so proxy settings are not passed to
 them. They are not sandboxed and network access is not blocked.
 
+Suppressions in engine output are ignored: the finding counts toward the gate, its message ends
+with `[suppression ignored: <kind>: <reason>]`, and one warning per engine gives the count.
+Suppressions in `--sarif` files are kept.
+
 Gitleaks scans the files in the root, not git history. Secret values are redacted, and every leak is
 rated `major`. Gatelo pins Gitleaks to its built-in default rules,
 `gitleaks:allow` comments are ignored, a `.gitleaks.toml` in the root is ignored with a warning, and a
