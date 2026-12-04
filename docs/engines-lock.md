@@ -33,7 +33,7 @@ The file is **JSON** (not YAML/TOML). This is deliberate: the scanner uses the G
 
 Rules enforced at parse time:
 
-- `schema_version` must be `1`.
+- `schema_version` must be `1` or `2` (see [Schema 2](#schema-2)). A schema 1 file may not use any schema 2 key.
 - Keys are checked by a token-level pre-scan before the strict decode: a **duplicate key** in any object is an error, and any key that is not **byte-exactly** a schema name is an error (so `"SHA256"` or `"Sha256"` is refused, not silently matched as Go's decoder would). Unknown fields are an error and trailing data is an error.
 - `name`: `[a-z0-9][a-z0-9._-]*`, unique. `version` and `license` (SPDX id/expression) non-empty.
 - Artifacts are a list of `os`/`arch` entries (Go `GOOS`/`GOARCH` names); duplicates per platform are an error.
@@ -43,6 +43,39 @@ Rules enforced at parse time:
 - `archive` is `none` (the download is the executable), `tar.gz` or `zip`.
 - `executable` is the path of the executable inside the archive (a plain file name when `archive` is `none`); it must be relative, with no `..`, and must pass the same entry-name rules as archive entries (below).
 - `signature` is **reserved**: shape-checked, never verified (see below).
+
+## Schema 2
+
+Schema 2 adds runtimes, `requires` and file-set artifacts. Everything above still applies. **Only parsing and validation exist:** `Manager.Ensure` cannot provision a runtime or a file set yet, and the committed lock is schema 1.
+
+```json
+{
+  "schema_version": 2,
+  "runtimes": [
+    { "name": "python", "version": "3.x.y", "license": "PSF-2.0",
+      "artifacts": [ { "os": "linux", "arch": "amd64", "url": "https://example.com/python.tar.gz",
+        "sha256": "<64 lowercase hex>", "size": 123, "archive": "tar.gz", "executable": "bin/python3" } ] }
+  ],
+  "engines": [
+    { "name": "example", "version": "1.2.3", "license": "Apache-2.0", "requires": ["python"],
+      "artifacts": [ { "os": "linux", "arch": "amd64", "kind": "file-set", "entry": "boot.py",
+        "files": [
+          { "url": "https://example.com/boot.py", "sha256": "<64 lowercase hex>", "size": 123, "unpack": "none", "dest": "boot.py" },
+          { "url": "https://example.com/pkg.whl", "sha256": "<64 lowercase hex>", "size": 456, "unpack": "wheel", "dest": "pkg.whl" }
+        ] } ] }
+  ]
+}
+```
+
+- A schema 2 lock needs at least one engine.
+- `runtimes` entries have the shape of engines but are never selectable as engines. They cannot have a `requires` key, whatever its value (an empty list or `null` is an error too), and their artifacts must be of kind `archive`. Runtime and engine names share one namespace: a name used by both is an error.
+- `requires` lists runtime names. Each must exist in `runtimes` and appear once.
+- `kind` is `archive` (the schema 1 shape, and the default when the key is absent) or `file-set`. An empty or `null` value is an error. An artifact may not carry a key of the other kind, whatever its value (`null`, `""` and `0` included): `files` and `entry` belong to `file-set`; `url`, `sha256`, `size`, `archive` and `executable` belong to `archive`.
+- `file-set` has `files` and `entry`; `signature` stays reserved. It needs 2 to 10000 files. Each file has its own `url` and `sha256` (same rules as above), `size`, `unpack` (`none`, `wheel` or `npm`; required) and `dest`.
+- `dest` is a relative slash-separated path, at most 512 bytes, already clean: no `.` or `..` element, no empty element (so no leading, trailing or doubled `/`), no backslash, colon or control character, plus the entry-name rules below. It is unique within the set, and no `dest` may be a parent directory of another (`a` and `a/b`), both ignoring case.
+- `entry` is required and equals the `dest` of one of the files.
+- Size limits: each file 1 byte to 1 GiB; all files of a set together at most 2 GiB; the `unpack: none` files of a set together at most 1 GiB.
+- Error messages quote at most 200 bytes of lock content, with control characters escaped or replaced.
 
 ## The committed lock
 
