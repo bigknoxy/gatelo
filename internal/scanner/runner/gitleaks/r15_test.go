@@ -10,31 +10,24 @@ import (
 	"gatelo/internal/scanner/runner"
 )
 
-// R15: negative interface checks.
-//
-// These confirm the Gitleaks adapter does NOT implement interfaces it should not
-// implement. Interfaces named in a TODO have a commented-out assertion that can
-// be uncommented.
-
-// TODO(runner.Validator): when runner.Validator exists, assert:
-//   var v interface{} = Adapter{}
-//   if _, ok := v.(runner.Validator); ok { t.Fatal("gitleaks Adapter must not implement runner.Validator") }
-
-// TODO(runner.StderrChecker): when runner.StderrChecker exists, assert:
-//   var v interface{} = Adapter{}
-//   if _, ok := v.(runner.StderrChecker); ok { t.Fatal("gitleaks Adapter must not implement runner.StderrChecker") }
-
-// TODO(runner.EngineSeverityMapper): when runner.EngineSeverityMapper exists, assert:
-//   var v interface{} = Adapter{}
-//   if _, ok := v.(runner.EngineSeverityMapper); ok { t.Fatal("gitleaks Adapter must not implement runner.EngineSeverityMapper") }
-
-// Gitleaks runs with the runner's allow-listed environment and adds nothing.
-func TestR15_GitleaksNoEnvProvider(t *testing.T) {
+// R15: the Gitleaks adapter must not implement optional hooks it does not use.
+// Gitleaks runs with the runner's allow-listed environment and adds nothing,
+// needs no extra validation or stderr check, and maps severity per finding.
+func TestR15_GitleaksOptionalInterfaces(t *testing.T) {
 	var v any = Adapter{}
-	if _, ok := v.(runner.EnvProvider); ok {
-		t.Fatal("gitleaks Adapter must not implement runner.EnvProvider")
+	for name, ok := range map[string]bool{
+		"Validator":            is[runner.Validator](v),
+		"StderrChecker":        is[runner.StderrChecker](v),
+		"EngineSeverityMapper": is[runner.EngineSeverityMapper](v),
+		"EnvProvider":          is[runner.EnvProvider](v),
+	} {
+		if ok {
+			t.Errorf("gitleaks Adapter must not implement runner.%s", name)
+		}
 	}
 }
+
+func is[T any](v any) bool { _, ok := v.(T); return ok }
 
 // R15: pin the exact argv the adapter builds.
 func TestR15_GitleaksArgvPinned(t *testing.T) {
