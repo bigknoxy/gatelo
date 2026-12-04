@@ -114,7 +114,7 @@ func TestReportsSkippedLines(t *testing.T) {
 	write(t, root, "bad.sarif", `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"tool"}},"results":[{"ruleId":"R","message":{"text":"x"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"../outside.go"},"region":{"startLine":1}}}]}]}]}`)
 	write(t, root, "bad.info", "SF:/outside.go\nDA:1,1\nend_of_record\n")
 	var out, errb bytes.Buffer
-	if code := Run([]string{"--local", "--root", root, "--sarif", "bad.sarif", "--coverage", "bad.info"}, &out, &errb); code != 0 {
+	if code := Run([]string{"--local", "--root", root, "--sarif", "bad.sarif", "--allow-skipped-sarif", "--coverage", "bad.info"}, &out, &errb); code != 0 {
 		t.Fatal(code, errb.String())
 	}
 	for _, want := range []string{`SARIF "bad.sarif": skipped 1 item(s)`, `coverage "bad.info": skipped 1 item(s)`} {
@@ -280,4 +280,64 @@ func fixtureSARIFResults(tool string, findings ...findingSpec) string {
 		results = append(results, `{"ruleId":"`+f.rule+`","level":"error","message":{"text":"problem"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src.go"},"region":{"startLine":`+strconv.Itoa(f.line)+`}}}]`+suppression+`}`)
 	}
 	return `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"` + tool + `"}},"results":[` + strings.Join(results, ",") + `]}]}`
+}
+
+func TestCritFixSkippedSARIF(t *testing.T) {
+	root, _ := testRepo(t)
+	const prefix = `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"T","rules":[{"id":"N","defaultConfiguration":{"level":"none"}}]}},"results":[`
+	const nonFailures = `{"kind":"pass"},{"level":"none","ruleId":"R"},{"ruleId":"N"}`
+	const suffix = `]}]}`
+	args := []string{"--local", "--root", root, "--sarif", "critfix.sarif"}
+	write(t, root, "critfix.sarif", prefix+nonFailures+suffix)
+	var out, stderr bytes.Buffer
+	if code := Run(args, &out, &stderr); code != 0 || !strings.Contains(stderr.String(), "skipped 3 item(s)") {
+		t.Fatalf("non-failure skips: code=%d stderr=%s", code, &stderr)
+	}
+
+	const failures = `,{"ruleId":"R","level":"error","locations":[{}]},{"kind":"fail","ruleId":"R","locations":[{"physicalLocation":{"artifactLocation":{"uri":"a.go","uriBaseId":"MISSING"}}}]}`
+	write(t, root, "critfix.sarif", prefix+nonFailures+failures+suffix)
+	stderr.Reset()
+	if code := Run(args, &out, &stderr); code != 2 || !strings.Contains(stderr.String(), "skipped 2 failure result(s), first: location: no physicalLocation") {
+		t.Fatalf("failure skips: code=%d stderr=%s", code, &stderr)
+	}
+	stderr.Reset()
+	if code := Run(append(args, "--allow-skipped-sarif"), &out, &stderr); code != 0 || !strings.Contains(stderr.String(), "skipped 5 item(s)") {
+		t.Fatalf("opt-in: code=%d stderr=%s", code, &stderr)
+	}
+}
+
+func TestCrit2ImportProbe(t *testing.T) {
+	root, _ := testRepo(t)
+	for _, tc := range []struct {
+		name, fields string
+		allow        bool
+		want         int
+	}{
+		{"fail", `"level":"error"`, false, 2},
+		{"allow", `"level":"error"`, true, 0},
+		{"explicit_fail_none", `"kind":"fail","level":"none"`, false, 2},
+		{"rule_score_with_none", `"level":"none"`, false, 2},
+		{"rule_score_with_none_allowed", `"level":"none"`, true, 0},
+		{"result_score_implicit_kind", `"level":"none","properties":{"security-severity":10}`, false, 2},
+		{"severity_with_none", `"kind":"fail","level":"none","properties":{"security-severity":10}`, false, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rules := ""
+			if strings.HasPrefix(tc.name, "rule_score") {
+				rules = `,"rules":[{"id":"R","properties":{"security-severity":"10"}}]`
+			}
+			doc := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"T"` + rules + `}},"invocations":[{"executionSuccessful":false}],"results":[{"ruleId":"R",` + tc.fields + `,"locations":[{}]}]}]}`
+			write(t, root, "probe.sarif", doc)
+			args := []string{"--local", "--root", root, "--sarif", "probe.sarif"}
+			if tc.allow {
+				args = append(args, "--allow-skipped-sarif")
+			}
+			var out, stderr bytes.Buffer
+			code := Run(args, &out, &stderr)
+			t.Logf("exit=%d stderr=%q", code, strings.TrimSpace(stderr.String()))
+			if code != tc.want {
+				t.Errorf("want exit=%d", tc.want)
+			}
+		})
+	}
 }

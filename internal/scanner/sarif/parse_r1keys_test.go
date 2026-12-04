@@ -16,7 +16,7 @@ func TestRepeatedKeyPerObject(t *testing.T) {
 	phys := func(body string) string { return loc(`"physicalLocation":{` + body + `}`) }
 	rules := func(body string) string { return logDoc(`,"rules":[{},{`+body+`}]`, "") }
 	note := func(body string) string {
-		return logDoc("", `,"invocations":[{},{"toolExecutionNotifications":[{},{`+body+`}]}]`)
+		return logDoc("", `,"invocations":[{},{"toolExecutionNotifications":[{},{"level":"error",`+body+`}]}]`)
 	}
 	const r1, l1 = "run 0: result 1:", "run 0: result 1: location:"
 	const n1 = "run 0: invocations: invocation 1: toolExecutionNotifications: notification 1:"
@@ -112,9 +112,9 @@ func TestUnknownRepeatedKeysAccepted(t *testing.T) {
 		`"tool":{` + x + `,"driver":{"name":"T",` + x + `,"properties":{"security-severity":1,"security-severity":2},` +
 		`"rules":[{"id":"r",` + x + `,"defaultConfiguration":` + o + `,"shortDescription":` + o + `,"properties":` + o + `}]}},` +
 		`"artifacts":[{` + x + `,"location":` + o + `}],` +
-		`"invocations":[{` + x + `,"toolExecutionNotifications":[{` + x + `,"message":` + o + `,"locations":[` + loc + `]}]}],` +
+		`"invocations":[{` + x + `,"toolExecutionNotifications":[{"level":"error",` + x + `,"message":` + o + `,"locations":[` + loc + `]}]}],` +
 		`"results":[{"ruleId":"r",` + x + `,"rule":` + o + `,"message":{"text":"m",` + x + `},"properties":` + o + `,` +
-		`"suppressions":[` + o + `],"locations":[` + loc + `],"relatedLocations":[` + loc + `]}]}]}`
+		`"suppressions":[{"kind":"external",` + x + `}],"locations":[` + loc + `],"relatedLocations":[` + loc + `]}]}]}`
 	for _, opt := range []Options{{}, {Invocations: true}} {
 		res := parseStr(t, doc, opt)
 		if len(res.Findings) != 1 || res.Findings[0].Location.StartLine != 3 {

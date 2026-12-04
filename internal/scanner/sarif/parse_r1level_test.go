@@ -66,7 +66,7 @@ func TestRepeatedOtherKeys(t *testing.T) {
 		wantErr(t, doc, Options{}, "run 0: rule 1:", key)
 	}
 	on := Options{Invocations: true}
-	wantErr(t, runDoc(`"invocations":[{"toolExecutionNotifications":[{"locations":[],"Locations":[]}]}]`), on, `repeated key "locations"`)
+	wantErr(t, runDoc(`"invocations":[{"toolExecutionNotifications":[{"level":"error","locations":[],"Locations":[]}]}]`), on, `repeated key "locations"`)
 	wantErr(t, `{"version":"2.1.0","runs":[],"Runs":[]}`, on, `repeated key "runs"`)
 }
 
@@ -77,7 +77,7 @@ func TestNestedAndSingleLevelAccepted(t *testing.T) {
 		t.Fatalf("result: %+v", res)
 	}
 	res = parseStr(t, runDoc(`"invocations":[ { "toolExecutionNotifications" : [ { `+nested+` , "level" : "error" } , null ] } , null ]`), Options{Invocations: true})
-	if len(res.Notifications) != 2 || res.Notifications[0].Level != "error" || res.Notifications[1].Level != "warning" {
+	if len(res.Notifications) != 1 || res.Notifications[0].Level != "error" {
 		t.Fatalf("notification: %+v", res.Notifications)
 	}
 }
@@ -120,7 +120,7 @@ func TestInvocationsOffAllocatesNothingExtra(t *testing.T) {
 
 // With the option, exceeding a limit must not first copy the whole array.
 func TestInvocationLimitsAppliedWhileDecoding(t *testing.T) {
-	list := `[{"toolExecutionNotifications":[` + strings.Repeat(`{},`, 2_000_000) + `{}]}]`
+	list := `[{"toolExecutionNotifications":[` + strings.Repeat(`{"level":"error"},`, 2_000_000) + `{"level":"error"}]}]`
 	ignored := parseAlloc(t, runDoc(`"ignored_xx":`+list), Options{})
 	doc := runDoc(`"invocations":` + list)
 	var before, after runtime.MemStats

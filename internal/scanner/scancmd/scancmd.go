@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"gatelo/internal/scanner/config"
 	"gatelo/internal/scanner/coverage"
@@ -26,6 +28,7 @@ Options:
   --local             evaluate locally; server upload is not available yet
   --config FILE       configuration file (default: gatelo.yml when present)
   --sarif FILE        SARIF 2.1.0 input (repeatable)
+  --allow-skipped-sarif  Allow SARIF imports with skipped failures
   --coverage FILE     coverage input, format auto-detected (repeatable)
   --engine NAME       run a pinned engine: gitleaks (repeatable)
   --base REF          calculate new code relative to REF
@@ -49,12 +52,13 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, usage) }
-	var local bool
+	var local, allowSkippedSARIF bool
 	var configPath, base, out, root string
 	var sarifPaths, coveragePaths, engineNames paths
 	fs.BoolVar(&local, "local", false, "")
 	fs.StringVar(&configPath, "config", "", "")
 	fs.Var(&sarifPaths, "sarif", "")
+	fs.BoolVar(&allowSkippedSARIF, "allow-skipped-sarif", false, "")
 	fs.Var(&coveragePaths, "coverage", "")
 	fs.Var(&engineNames, "engine", "")
 	fs.StringVar(&base, "base", "", "")
@@ -111,7 +115,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if len(sarifPaths) == 0 && len(selected) == 0 {
 		fmt.Fprintln(stderr, "gatelo scan: no SARIF input; nothing was analysed")
 	}
-	findings, sarifSkipped, err := importSARIF(absRoot, sarifPaths)
+	findings, sarifSkipped, err := importSARIF(absRoot, sarifPaths, allowSkippedSARIF)
 	if err != nil {
 		fmt.Fprintf(stderr, "gatelo scan: %v\n", err)
 		return 2
@@ -219,7 +223,11 @@ func resolve(root, p string) string {
 	return filepath.Join(root, p)
 }
 
-func importSARIF(root string, paths []string) ([]model.Finding, []int, error) {
+// importSARIF parses each SARIF file with invocations read. An unsuccessful
+// invocation or error-level notification fails the import unless allowSkipped
+// is set. A notification location outside the root is a parse error and always
+// fails the import, even with allowSkipped.
+func importSARIF(root string, paths []string, allowSkipped bool) ([]model.Finding, []int, error) {
 	var findings []model.Finding
 	skipped := make([]int, 0, len(paths))
 	for _, p := range paths {
@@ -227,7 +235,7 @@ func importSARIF(root string, paths []string) ([]model.Finding, []int, error) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("SARIF %q: %w", p, err)
 		}
-		result, parseErr := sarif.Parse(f, sarif.Options{Root: root})
+		result, parseErr := sarif.Parse(f, sarif.Options{Root: root, Invocations: true})
 		closeErr := f.Close()
 		if parseErr != nil {
 			return nil, nil, fmt.Errorf("SARIF %q: %w", p, parseErr)
@@ -235,10 +243,78 @@ func importSARIF(root string, paths []string) ([]model.Finding, []int, error) {
 		if closeErr != nil {
 			return nil, nil, fmt.Errorf("SARIF %q: %w", p, closeErr)
 		}
+		if !allowSkipped {
+			if result.RunCount == 0 {
+				return nil, nil, fmt.Errorf("SARIF %q: contains no runs, so nothing was analysed (--allow-skipped-sarif accepts this)", p)
+			}
+			if result.ExternalResults {
+				return nil, nil, fmt.Errorf("SARIF %q: refers to results in externalPropertyFileReferences, which are not imported (--allow-skipped-sarif accepts this)", p)
+			}
+			count := 0
+			var first string
+			for _, skip := range result.Skipped {
+				if skip.Failure {
+					if count == 0 {
+						first = skip.Reason
+					}
+					count++
+				}
+			}
+			if count > 0 {
+				return nil, nil, fmt.Errorf("SARIF %q: skipped %d failure result(s), first: %s", p, count, first)
+			}
+			if err := invocationFailure(p, result); err != nil {
+				return nil, nil, err
+			}
+		}
 		findings = append(findings, result.Findings...)
 		skipped = append(skipped, len(result.Skipped))
 	}
 	return findings, skipped, nil
+}
+
+// invocationFailure fails the import when the tool reported an unsuccessful
+// execution or an error-level notification. Warning, note and none
+// notifications never fail it.
+func invocationFailure(p string, result *sarif.Result) error {
+	var count int
+	var first string
+	for _, n := range result.Notifications {
+		if n.Level != "error" {
+			continue
+		}
+		if count == 0 {
+			first = sanitizeText(n.Message)
+		}
+		count++
+	}
+	if !result.ExecutionFailed && count == 0 {
+		return nil
+	}
+	detail := ""
+	if count > 0 {
+		detail = fmt.Sprintf(": %d error notification(s), first: %s", count, first)
+	}
+	return fmt.Errorf("SARIF %q: tool reported unsuccessful execution or error notifications, so the scan may be incomplete (--allow-skipped-sarif accepts this)%s", p, detail)
+}
+
+// sanitizeText strips control characters and caps s at 200 bytes, keeping
+// UTF-8 intact, so engine-controlled text cannot drive the terminal.
+func sanitizeText(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return -1
+		}
+		return r
+	}, s)
+	if len(s) > 200 {
+		cut := 200
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		s = s[:cut]
+	}
+	return s
 }
 
 func importCoverage(root string, paths []string) (model.Coverage, []int, error) {

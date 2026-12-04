@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"gatelo/internal/scanner/model"
@@ -48,6 +49,10 @@ const (
 	echoMarker   = "...[truncated]"
 )
 
+const maxBaseLinks = 32
+
+var errBaseChain = fmt.Errorf("uriBaseId chain is longer than %d", maxBaseLinks)
+
 var errPathTooLong = fmt.Errorf("URI or path exceeds the %d byte limit", maxPathBytes)
 
 // clip cuts input text that is about to be echoed in an error or skip reason.
@@ -80,7 +85,7 @@ type Options struct {
 	EngineID string // if set, overrides the engine id taken from tool.driver.name
 	MaxBytes int64  // input size limit; 0 means 64 MiB
 	// RawPaths is for producers that write plain file paths instead of URI
-	// references. Schemes, percent escapes, and whitespace are kept literally.
+	// references. Schemes and percent escapes are kept literally.
 	// All other path checks still apply.
 	RawPaths bool
 	// LocalPaths is for output produced on this machine. A backslash is a path
@@ -90,8 +95,8 @@ type Options struct {
 	LocalPaths bool
 	// Invocations turns on reading runs[].invocations, which fills
 	// Result.Notifications and Result.ExecutionFailed and can fail the parse.
-	// It is meant to be set by the engine runner. When false (the default) the
-	// invocations key is ignored entirely.
+	// It is meant to be set by the engine runner. When false (the default) only
+	// ruleConfigurationOverrides is read from invocations.
 	Invocations bool
 	// RootBaseIDs lists the uriBaseId values that mean "relative to Root"
 	// when originalUriBaseIds has no entry for them. Any other id without an
@@ -104,19 +109,19 @@ type Options struct {
 type Skip struct {
 	Run, Index int
 	Reason     string
+	Failure    bool // result describes a failure
 }
 
 // Notification is a tool notification from an invocation's
 // toolExecutionNotifications or toolConfigurationNotifications. The parser only
 // reports it; whether it fails a run is the caller's decision.
 type Notification struct {
-	// Level is "none", "note", "warning" or "error"; "warning" when absent or
-	// null. Any other value fails the parse.
-	// INFERRED: "warning" is the SARIF 2.1.0 default for notification level,
-	// taken from memory of the spec; the section was not checked offline.
 	Level   string
 	Message string   // message.text, truncated to maxMessageBytes
-	Paths   []string // repo-relative, validated like finding paths
+	Paths   []string // repo-relative, validated like finding paths; error level only
+	// DescriptorID is descriptor.id, truncated to maxRuleIDBytes. It is read
+	// for non-error notifications only.
+	DescriptorID string
 }
 
 // Origin is the engine-reported detail behind one finding. Origins[i]
@@ -131,14 +136,25 @@ type Origin struct {
 
 // Result is the outcome of Parse.
 type Result struct {
+	RunCount int // number of validated runs
 	// Findings are sorted. Origins is index-aligned with Findings, so
 	// len(Origins) == len(Findings) always.
 	Findings []model.Finding
 	Origins  []Origin
 	Skipped  []Skip
-	// Notifications are in input order, across all runs and invocations.
+	// Error notifications are in input order across all runs and invocations.
 	// Empty unless Options.Invocations is set.
 	Notifications []Notification
+	// OtherNotifications are the warning, note and none notifications, in the
+	// same order. Their locations are not read, their Message and DescriptorID
+	// have control and format characters removed, and a field that cannot be
+	// read is left empty; they never fail the parse. At most
+	// maxNotificationItems are kept. Empty unless Options.Invocations is set.
+	OtherNotifications []Notification
+	// OtherNotificationsOverflow is true when notifications past that limit
+	// were not kept, so OtherNotifications is incomplete. A caller that relies
+	// on them must treat the run as failed.
+	OtherNotificationsOverflow bool
 	// ExecutionFailed is true when any invocation has executionSuccessful false.
 	// It only reports; the parser does not decide that a run failed. Always
 	// false unless Options.Invocations is set.
@@ -149,20 +165,25 @@ type Result struct {
 	// escapes the root) and those past the per-finding limit. Entries past the
 	// limit are counted without being examined.
 	DroppedSecondaryLocations int
+	// ExternalResults is true when a run refers to results held in an external
+	// property file. Those results are not read, so the findings are incomplete.
+	ExternalResults bool
 }
 
 // --- SARIF wire types (only what we read) ---
 
 type sarifLog struct {
 	Version string `json:"version"`
-	Runs    []run  `json:"runs"`
+	Runs    []*run `json:"runs"`
+}
+
+type tool struct {
+	Driver     *driver     `json:"driver"`
+	Extensions []extension `json:"extensions"`
 }
 
 type run struct {
-	Tool struct {
-		Driver     driver      `json:"driver"`
-		Extensions []extension `json:"extensions"`
-	} `json:"tool"`
+	Tool               *tool                  `json:"tool"`
 	Results            []result               `json:"results"`
 	Artifacts          []artifact             `json:"artifacts"`
 	OriginalURIBaseIDs map[string]artifactLoc `json:"originalUriBaseIds"`
@@ -170,6 +191,9 @@ type run struct {
 	// is listed so that the key may not repeat.
 	Invocations skipJSON `json:"invocations"`
 
+	ExternalPropertyFileReferences externalRefs `json:"externalPropertyFileReferences"`
+
+	overrides   overrides             // levels raised by rule configuration overrides
 	rawPaths    bool                  // copied from Options.RawPaths
 	localPaths  bool                  // copied from Options.LocalPaths
 	bases       map[string]baseResult // resolveBase cache
@@ -178,6 +202,11 @@ type run struct {
 	extRuleByID []ruleIDIndex         // per extension, as ruleByID; built on first use
 	comps       *componentIndex       // guid and name index over driver and extensions; built on first use
 	ruleSteps   int                   // rules examined by id lookups
+}
+
+// externalRefs lists what is read of a run's externalPropertyFileReferences.
+type externalRefs struct {
+	Results []skipJSON `json:"results"`
 }
 
 // failFlag decodes executionSuccessful. Null is ignored; any other
@@ -201,14 +230,28 @@ type wireInvocation struct {
 	ExecutionSuccessful            skipJSON `json:"executionSuccessful"`
 	ToolExecutionNotifications     skipJSON `json:"toolExecutionNotifications"`
 	ToolConfigurationNotifications skipJSON `json:"toolConfigurationNotifications"`
+	RuleConfigurationOverrides     skipJSON `json:"ruleConfigurationOverrides"`
 }
 
 // wireNotification holds the decoded parts of a notification. Its locations
 // are walked one at a time instead, under the item budget.
+type wireNotificationLevel struct {
+	Level *string `json:"level"`
+}
+
 type wireNotification struct {
-	Level     *string  `json:"level"`
+	Level     skipJSON `json:"level"`
 	Message   mString  `json:"message"`
 	Locations skipJSON `json:"locations"`
+}
+
+// wireOtherNotification holds the decoded parts of a non-error notification.
+type wireOtherNotification struct {
+	Level      skipJSON `json:"level"`
+	Message    mString  `json:"message"`
+	Descriptor struct {
+		ID string `json:"id"`
+	} `json:"descriptor"`
 }
 
 // skipJSON accepts any value and keeps nothing.
@@ -223,10 +266,12 @@ type readProperties struct {
 
 // The objects the parser reads, none of which may repeat a key it reads.
 var (
-	logShape          = shapeOf(reflect.TypeOf(sarifLog{}))
-	invocationShape   = shapeOf(reflect.TypeOf(wireInvocation{}))
-	notificationShape = shapeOf(reflect.TypeOf(wireNotification{}))
-	locationShape     = shapeOf(reflect.TypeOf(location{}))
+	logShape               = shapeOf(reflect.TypeOf(sarifLog{}))
+	invocationShape        = shapeOf(reflect.TypeOf(wireInvocation{}))
+	notificationLevelShape = shapeOf(reflect.TypeOf(wireNotificationLevel{}))
+	notificationShape      = shapeOf(reflect.TypeOf(wireNotification{}))
+	locationShape          = shapeOf(reflect.TypeOf(location{}))
+	otherNotificationShape = shapeOf(reflect.TypeOf(wireOtherNotification{}))
 )
 
 type driver struct {
@@ -246,6 +291,7 @@ type extension struct {
 
 type rule struct {
 	ID                   string                     `json:"id"`
+	GUID                 string                     `json:"guid"`
 	DefaultConfiguration ruleConfig                 `json:"defaultConfiguration"`
 	ShortDescription     mString                    `json:"shortDescription"`
 	MessageStrings       map[string]mString         `json:"messageStrings"`
@@ -285,9 +331,55 @@ func isLevel(s string) bool {
 	return false
 }
 
+// kindValue is the kind of a result. Decoding never fails: a result with a bad
+// kind is skipped as a failure. Absent and null leave both fields empty.
+type kindValue struct {
+	text    string // one of the SARIF kinds, or ""
+	invalid string // the raw value when it is anything else
+}
+
+func (k *kindValue) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil || !isKind(s) {
+		*k = kindValue{invalid: clip(string(b))}
+		return nil
+	}
+	*k = kindValue{text: s}
+	return nil
+}
+
+func isKind(s string) bool {
+	switch s {
+	case "pass", "open", "informational", "notApplicable", "review", "fail":
+		return true
+	}
+	return false
+}
+
+// isFailingKind reports whether the kind is "fail", which is also the default.
+func (k kindValue) isFailingKind() bool { return k.text == "" || k.text == "fail" }
+
 // checkValues rejects a level or security-severity that cannot be read, in any
 // rule or result of the run, whether or not it ends up in a finding.
-func checkValues(rn *run) error {
+func checkValues(rn *run, root string) error {
+	for i, a := range rn.Artifacts {
+		if _, err := checkedArtifact(rn, a.Location, root); err != nil {
+			return fmt.Errorf("artifact %d: %w", i, err)
+		}
+	}
+	var firstBase string
+	var baseErr error
+	for id, loc := range rn.OriginalURIBaseIDs {
+		if _, err := checkedArtifact(rn, &loc, root); err != nil && (baseErr == nil || id < firstBase) {
+			firstBase, baseErr = id, err
+		}
+	}
+	if baseErr != nil {
+		return fmt.Errorf("originalUriBaseIds entry %q: %w", clip(firstBase), baseErr)
+	}
 	for i := range rn.Tool.Driver.Rules {
 		if err := checkRule(&rn.Tool.Driver.Rules[i]); err != nil {
 			return fmt.Errorf("rule %d: %w", i, err)
@@ -302,6 +394,27 @@ func checkValues(rn *run) error {
 	}
 	for i := range rn.Results {
 		r := &rn.Results[i]
+		for j := range r.Suppressions {
+			s := &r.Suppressions[j]
+			if s.Kind != "inSource" && s.Kind != "external" {
+				return fmt.Errorf("result %d: suppression %d: invalid kind", i, j)
+			}
+			if s.Status != nil {
+				if err := json.Unmarshal(s.Status, &s.status); err != nil ||
+					(s.status != "accepted" && s.status != "underReview" && s.status != "rejected") {
+					return fmt.Errorf("result %d: suppression %d: invalid status", i, j)
+				}
+			}
+		}
+		for _, locations := range [][]location{r.Locations, r.RelatedLocations} {
+			for _, loc := range locations {
+				if loc.PhysicalLocation != nil {
+					if _, err := checkedArtifact(rn, loc.PhysicalLocation.ArtifactLocation, root); err != nil {
+						return fmt.Errorf("result %d: %w", i, err)
+					}
+				}
+			}
+		}
 		if len(r.RuleID) > maxRuleIDBytes || (r.Rule != nil && len(r.Rule.ID) > maxRuleIDBytes) {
 			return fmt.Errorf("result %d: rule id is longer than %d bytes", i, maxRuleIDBytes)
 		}
@@ -341,6 +454,7 @@ type message struct {
 
 type ruleRef struct {
 	ID            string            `json:"id"`
+	GUID          *string           `json:"guid"`
 	Index         *int              `json:"index"`
 	ToolComponent *toolComponentRef `json:"toolComponent"`
 }
@@ -368,7 +482,7 @@ type result struct {
 	RuleID              string                     `json:"ruleId"`
 	RuleIndex           *int                       `json:"ruleIndex"`
 	Rule                *ruleRef                   `json:"rule"`
-	Kind                string                     `json:"kind"`
+	Kind                kindValue                  `json:"kind"`
 	Level               levelValue                 `json:"level"`
 	Message             message                    `json:"message"`
 	Locations           []location                 `json:"locations"`
@@ -380,8 +494,9 @@ type result struct {
 }
 
 type suppression struct {
-	Kind          string `json:"kind"`
-	Status        string `json:"status"`
+	Kind          string          `json:"kind"`
+	Status        json.RawMessage `json:"status"`
+	status        string
 	Justification string `json:"justification"`
 }
 
@@ -396,9 +511,9 @@ type physicalLocation struct {
 }
 
 type artifactLoc struct {
-	URI       string `json:"uri"`
-	URIBaseID string `json:"uriBaseId"`
-	Index     *int   `json:"index"`
+	URI       *string `json:"uri"`
+	URIBaseID string  `json:"uriBaseId"`
+	Index     *int    `json:"index"`
 }
 
 type artifact struct {
@@ -465,15 +580,14 @@ func Parse(r io.Reader, opt Options) (*Result, error) {
 	if log.Version != "2.1.0" {
 		return nil, fmt.Errorf("sarif: unsupported version %q (want \"2.1.0\")", clip(log.Version))
 	}
-	var invocations [][]byte
-	if opt.Invocations {
-		if invocations, err = invocationValues(data); err != nil {
-			return nil, fmt.Errorf("sarif: %w", err)
-		}
+	invocations, err := invocationValues(data)
+	if err != nil {
+		return nil, fmt.Errorf("sarif: %w", err)
 	}
 	res := &Result{Findings: []model.Finding{}, Origins: []Origin{}}
 	win := windowsForm(opt.RawPaths, opt.LocalPaths, runtime.GOOS)
-	root := normRoot(opt.Root, opt.RawPaths, win)
+	root := normRoot(opt.Root, win)
+	var messageBytes int64
 	budget := maxNotificationItems
 	ids := opt.RootBaseIDs
 	if ids == nil {
@@ -484,7 +598,10 @@ func Parse(r io.Reader, opt Options) (*Result, error) {
 		rootBases[id] = true
 	}
 	for ri := range log.Runs {
-		rn := &log.Runs[ri]
+		rn := log.Runs[ri]
+		if rn == nil || rn.Tool == nil || rn.Tool.Driver == nil {
+			return nil, fmt.Errorf("sarif: run %d: expected run with a tool.driver object", ri)
+		}
 		rn.rawPaths = opt.RawPaths
 		rn.localPaths = opt.LocalPaths
 		rn.rootBases = rootBases
@@ -495,27 +612,43 @@ func Parse(r io.Reader, opt Options) (*Result, error) {
 				return nil, fmt.Errorf("sarif: run %d: tool.driver.name is empty and no engine id was given", ri)
 			}
 		}
-		if err := checkValues(rn); err != nil {
+		if err := checkValues(rn, root); err != nil {
 			return nil, fmt.Errorf("sarif: run %d: %w", ri, err)
 		}
 		if ri < len(invocations) {
-			if err := readInvocations(rn, invocations[ri], root, &budget, res); err != nil {
-				return nil, fmt.Errorf("sarif: run %d: %w", ri, err)
+			if opt.Invocations {
+				if err := readInvocations(rn, invocations[ri], root, &budget, res); err != nil {
+					return nil, fmt.Errorf("sarif: run %d: %w", ri, err)
+				}
+			}
+			if err := readOverrides(rn, invocations[ri]); err != nil {
+				return nil, fmt.Errorf("sarif: run %d: invocations: %w", ri, err)
 			}
 		}
+		if len(rn.ExternalPropertyFileReferences.Results) > 0 {
+			res.ExternalResults = true
+		}
 		for i := range rn.Results {
-			f, rl, reason, err := convert(rn, &rn.Results[i], engine, root, &res.DroppedSecondaryLocations)
+			f, rl, failure, reason, err := convert(rn, &rn.Results[i], engine, root, &res.DroppedSecondaryLocations)
 			if err != nil {
 				return nil, fmt.Errorf("sarif: run %d: result %d: %w", ri, i, err)
 			}
 			if reason != "" {
-				res.Skipped = append(res.Skipped, Skip{Run: ri, Index: i, Reason: reason})
+				res.Skipped = append(res.Skipped, Skip{Run: ri, Index: i, Reason: reason, Failure: failure})
 				continue
+			}
+			messageBytes += int64(len(f.Message))
+			for _, secondary := range f.SecondaryLocations {
+				messageBytes += int64(len(secondary.Message))
+			}
+			if messageBytes > limit {
+				return nil, fmt.Errorf("sarif: rendered messages exceed %d bytes", limit)
 			}
 			res.Findings = append(res.Findings, f)
 			res.Origins = append(res.Origins, originOf(&rn.Results[i], rl))
 		}
 	}
+	res.RunCount = len(log.Runs)
 	sortAligned(res.Findings, res.Origins)
 	return res, nil
 }
@@ -585,7 +718,7 @@ func readInvocation(rn *run, inv []byte, root string, budget *int, res *Result) 
 			if !keyIs(key, array) {
 				return nil
 			}
-			ns, err := readNotifications(rn, val, root, budget)
+			ns, err := readNotifications(rn, val, root, budget, res)
 			if err != nil {
 				return fmt.Errorf("%s: %w", array, err)
 			}
@@ -664,22 +797,23 @@ func spend(budget *int) error {
 }
 
 // readNotifications decodes one toolExecutionNotifications or
-// toolConfigurationNotifications array. Each notification and each of its
-// locations costs one unit of budget. A location without a physical artifact
-// carries no path and is skipped; a location whose path is invalid fails.
-func readNotifications(rn *run, raw []byte, root string, budget *int) ([]Notification, error) {
+// toolConfigurationNotifications array. Each error notification and each of
+// its locations costs one unit of budget. A location without a physical
+// artifact carries no path. A location whose path is invalid fails.
+func readNotifications(rn *run, raw []byte, root string, budget *int, res *Result) ([]Notification, error) {
 	var out []Notification
 	index := -1
 	err := walk(raw, '[', func(_, elem []byte) error {
 		index++
-		if err := spend(budget); err != nil {
-			return err
-		}
 		n, err := readNotification(rn, elem, root, budget)
 		if err != nil {
 			return fmt.Errorf("notification %d: %w", index, err)
 		}
-		out = append(out, n)
+		if n.Level == "error" {
+			out = append(out, n)
+		} else {
+			keepOtherNotification(res, n.Level, elem)
+		}
 		return nil
 	})
 	return out, err
@@ -688,6 +822,26 @@ func readNotifications(rn *run, raw []byte, root string, budget *int) ([]Notific
 // readNotification decodes one notification and its locations.
 func readNotification(rn *run, elem []byte, root string, budget *int) (Notification, error) {
 	var none Notification
+	if err := uniqueKeys(elem, notificationLevelShape); err != nil {
+		return none, err
+	}
+	var level wireNotificationLevel
+	if err := json.Unmarshal(elem, &level); err != nil {
+		return none, clipJSON(err)
+	}
+	n := Notification{Level: "warning"}
+	if level.Level != nil {
+		n.Level = *level.Level
+	}
+	if !isLevel(n.Level) {
+		return none, fmt.Errorf("invalid level %q", clip(n.Level))
+	}
+	if n.Level != "error" {
+		return n, nil
+	}
+	if err := spend(budget); err != nil {
+		return none, err
+	}
 	if err := uniqueKeys(elem, notificationShape); err != nil {
 		return none, err
 	}
@@ -695,13 +849,7 @@ func readNotification(rn *run, elem []byte, root string, budget *int) (Notificat
 	if err := json.Unmarshal(elem, &w); err != nil {
 		return none, clipJSON(err)
 	}
-	n := Notification{Level: "warning", Message: truncate(strings.TrimSpace(w.Message.Text))}
-	if w.Level != nil {
-		if !isLevel(*w.Level) {
-			return none, fmt.Errorf("invalid level %q", clip(*w.Level))
-		}
-		n.Level = *w.Level
-	}
+	n.Message = truncate(strings.TrimSpace(w.Message.Text))
 	var locations []byte
 	if err := walk(elem, '{', func(key, val []byte) error {
 		if keyIs(key, "locations") {
@@ -741,6 +889,43 @@ func readNotification(rn *run, elem []byte, root string, budget *int) (Notificat
 	return n, nil
 }
 
+// keepOtherNotification adds one non-error notification to res, up to the
+// limit. It reads no locations and cannot fail: a field of the wrong type is
+// left empty, and so are both fields when a key that is read repeats.
+func keepOtherNotification(res *Result, level string, elem []byte) {
+	if len(res.OtherNotifications) >= maxNotificationItems {
+		res.OtherNotificationsOverflow = true
+		return
+	}
+	var w wireOtherNotification
+	if uniqueKeys(elem, otherNotificationShape) == nil {
+		// Unmarshal goes on past a value of the wrong type, so the error
+		// only says that some field stayed empty.
+		_ = json.Unmarshal(elem, &w)
+	}
+	res.OtherNotifications = append(res.OtherNotifications, Notification{
+		Level:        level,
+		Message:      cleanText(truncate(w.Message.Text), true),
+		DescriptorID: cleanText(clipBytes(w.Descriptor.ID, maxRuleIDBytes), false),
+	})
+}
+
+// cleanText removes control and format characters and line separators,
+// keeping newline and tab if multiline, and trims space. The result is a copy,
+// so it does not keep a longer input alive.
+func cleanText(s string, multiline bool) string {
+	s = strings.Map(func(r rune) rune {
+		if multiline && (r == '\n' || r == '\t') {
+			return r
+		}
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return -1
+		}
+		return r
+	}, s)
+	return strings.Clone(strings.TrimSpace(s))
+}
+
 var badEngineChars = regexp.MustCompile(`[^a-z0-9._-]+`)
 
 func engineFromName(name string) string {
@@ -752,20 +937,40 @@ func engineFromName(name string) string {
 }
 
 // convert turns one result into a finding and returns the rule it matched, if
-// any. A non-empty reason means the result is skipped; an error fails the parse.
+// any, and its failure classification. A reason means it was skipped. An
+// error fails the parse.
 // Related locations left out of a returned finding are added to dropped.
-func convert(rn *run, r *result, engine, root string, dropped *int) (model.Finding, *rule, string, error) {
+func convert(rn *run, r *result, engine, root string, dropped *int) (model.Finding, *rule, bool, string, error) {
 	var f model.Finding
-	skip := func(reason string) (model.Finding, *rule, string, error) {
-		return model.Finding{}, nil, reason, nil
-	}
 	if err := checkReference(rn, r); err != nil {
-		return f, nil, "", err
-	}
-	if r.Kind != "" && r.Kind != "fail" {
-		return skip(fmt.Sprintf("result kind %q is not a failure", clip(r.Kind)))
+		return f, nil, false, "", err
 	}
 	rl := findRule(rn, r)
+	severity, hasSecuritySeverity := severityOf(r, rl)
+	raised := rn.raisedLevel(r, rl)
+	if s := levelSeverity(raised); raised != "" && s.Rank() > severity.Rank() {
+		severity = s
+	}
+	failure := isFailure(r, rl, raised, hasSecuritySeverity)
+	skip := func(reason string) (model.Finding, *rule, bool, string, error) {
+		return model.Finding{}, rl, failure, reason, nil
+	}
+	if bad := r.Kind.invalid; bad != "" {
+		failure = true
+		return skip("invalid result kind " + bad)
+	}
+	// A kind other than "fail" with level "none" is settled without the rule.
+	if rn.ruleBeyondRetryLimit(r) && (r.Kind.isFailingKind() || r.Level.text != "none") {
+		failure = true
+		return skip(fmt.Sprintf("rule id %q is nested too deeply to resolve its rule", clip(refID(r))))
+	}
+	// Keep informational findings with an omitted kind when importable.
+	if !r.Kind.isFailingKind() {
+		if failure {
+			return skip(fmt.Sprintf("result kind %q with a level other than \"none\" is invalid", r.Kind.text))
+		}
+		return skip(fmt.Sprintf("result kind %q is not a failure", r.Kind.text))
+	}
 	ruleID := r.RuleID
 	if ruleID == "" && r.Rule != nil {
 		ruleID = r.Rule.ID
@@ -781,8 +986,8 @@ func convert(rn *run, r *result, engine, root string, dropped *int) (model.Findi
 		return skip("no location")
 	}
 	loc, err := convertLocation(rn, &r.Locations[0], root)
-	if errors.Is(err, errPathTooLong) {
-		return f, nil, "", fmt.Errorf("location: %w", err)
+	if errors.Is(err, errPathTooLong) || errors.Is(err, errBaseChain) {
+		return f, nil, false, "", fmt.Errorf("location: %w", err)
 	}
 	if err != nil {
 		return skip("location: " + err.Error())
@@ -793,7 +998,7 @@ func convert(rn *run, r *result, engine, root string, dropped *int) (model.Findi
 		EngineRuleID: ruleID,
 		Location:     loc,
 		Message:      buildMessage(rn, r, rl, ruleID),
-		Severity:     severityOf(r, rl),
+		Severity:     severity,
 	}
 
 	if len(r.PartialFingerprints) > 0 || len(r.Fingerprints) > 0 {
@@ -810,7 +1015,7 @@ func convert(rn *run, r *result, engine, root string, dropped *int) (model.Findi
 	// status (SARIF 2.1.0 section 3.35.3 makes "accepted" the default). A
 	// "rejected" or "underReview" suppression leaves the finding active.
 	for _, s := range r.Suppressions {
-		if s.Status != "" && s.Status != "accepted" {
+		if s.status != "" && s.status != "accepted" {
 			continue
 		}
 		kind := "engine"
@@ -827,8 +1032,8 @@ func convert(rn *run, r *result, engine, root string, dropped *int) (model.Findi
 			break
 		}
 		l, err := convertLocation(rn, &r.RelatedLocations[i], root)
-		if errors.Is(err, errPathTooLong) {
-			return f, nil, "", fmt.Errorf("related location: %w", err)
+		if errors.Is(err, errPathTooLong) || errors.Is(err, errBaseChain) {
+			return f, nil, false, "", fmt.Errorf("related location: %w", err)
 		}
 		if err != nil {
 			*dropped++
@@ -839,7 +1044,7 @@ func convert(rn *run, r *result, engine, root string, dropped *int) (model.Findi
 			Message:  truncate(strings.TrimSpace(r.RelatedLocations[i].Message.Text)),
 		})
 	}
-	return f, rl, "", nil
+	return f, rl, failure, "", nil
 }
 
 // componentOf returns the tool component that a result's rule reference names:
@@ -979,7 +1184,10 @@ func refIndex(r *result) int {
 //   - the rule at the index has another id, and the result's id is not that id
 //     followed by "/" (a SARIF hierarchical id) with no empty segment; or the
 //     result's id is such a child while a rule with exactly that id also exists
-//     in the component (the exact rule wins, so the reference is ambiguous).
+//     in the component (the exact rule wins, so the reference is ambiguous);
+//   - rule.guid is empty, matches no rule or several, or names a rule other than
+//     an explicit index. The rule the guid names is then held to the same id
+//     check as an indexed rule.
 //
 // An id with no rule of its own is not an error here: the finding then has no
 // rule metadata.
@@ -1003,7 +1211,17 @@ func checkReference(rn *run, r *result) error {
 			return fmt.Errorf("rule index %d is out of range (%d rules)", *p, len(rules))
 		}
 	}
+	guidAt, err := rn.guidRuleIndex(byID, rules, r)
+	if err != nil {
+		return err
+	}
 	idx, id := refIndex(r), refID(r)
+	if guidAt >= 0 {
+		if idx >= 0 && idx != guidAt {
+			return fmt.Errorf("rule guid names rule %d, but rule index is %d", guidAt, idx)
+		}
+		idx = guidAt
+	}
 	if idx < 0 && id != "" {
 		exactCount := rn.countRuleID(byID, rules, id)
 		if exactCount > 1 {
@@ -1070,6 +1288,53 @@ func hasEmptySegment(id string) bool {
 type ruleIDIndex struct {
 	first  map[string]int
 	counts map[string]int
+	guids  map[string][]int // built on first use by guidRuleIndex
+}
+
+// guidRuleIndex returns the position of the rule that the result's rule.guid
+// names among rules, or -1 when it names no guid. A guid is authoritative: one
+// that matches no rule, or more than one, is an error.
+func (rn *run) guidRuleIndex(cache *ruleIDIndex, rules []rule, r *result) (int, error) {
+	if r.Rule == nil || r.Rule.GUID == nil {
+		return -1, nil
+	}
+	guid := *r.Rule.GUID
+	if guid == "" {
+		return -1, errors.New("rule guid is empty")
+	}
+	if cache.guids == nil {
+		cache.guids = make(map[string][]int, len(rules))
+		for i := range rules {
+			if g := rules[i].GUID; g != "" {
+				cache.guids[g] = append(cache.guids[g], i)
+			}
+		}
+	}
+	switch hits := cache.guids[guid]; len(hits) {
+	case 0:
+		return -1, fmt.Errorf("rule guid %q matches no rule", clip(guid))
+	case 1:
+		return hits[0], nil
+	default:
+		return -1, fmt.Errorf("rule guid %q matches %d rules", clip(guid), len(hits))
+	}
+}
+
+// ruleBeyondRetryLimit reports whether the id lookup for r gave up at
+// maxRuleIDRetries with shorter ids still untried, so that the rule, and with it
+// its level and security-severity, is unknown. A component without rules has
+// nothing to lose.
+func (rn *run) ruleBeyondRetryLimit(r *result) bool {
+	if findRule(rn, r) != nil {
+		return false
+	}
+	comp, err := componentOf(rn, r)
+	if err != nil {
+		return false
+	}
+	rules, _ := rn.ruleSet(comp)
+	id := refID(r)
+	return len(rules) > 0 && !hasEmptySegment(id) && strings.Count(id, "/") > maxRuleIDRetries
 }
 
 func (rn *run) ruleSet(comp int) ([]rule, *ruleIDIndex) {
@@ -1083,7 +1348,8 @@ func (rn *run) ruleSet(comp int) ([]rule, *ruleIDIndex) {
 }
 
 // findRule returns the rule a result names: in the driver, or in the extension
-// its rule reference names (see componentOf). A rule index in range names that
+// its rule reference names (see componentOf). A rule.guid names its rule.
+// Otherwise a rule index in range names that
 // rule (checkReference has already rejected an invalid index). Otherwise the
 // exact id names the first rule with it. A missing id with no empty segment is
 // retried with the id cut at its last "/", up to maxRuleIDRetries times, so
@@ -1095,6 +1361,9 @@ func findRule(rn *run, r *result) *rule {
 	}
 	comp, _ := componentOf(rn, r)
 	rules, byID := rn.ruleSet(comp)
+	if i, _ := rn.guidRuleIndex(byID, rules, r); i >= 0 {
+		return &rules[i]
+	}
 	if idx := refIndex(r); idx >= 0 && idx < len(rules) {
 		return &rules[idx]
 	}
@@ -1150,31 +1419,58 @@ func (rn *run) countRuleID(cache *ruleIDIndex, rules []rule, id string) int {
 	return cache.counts[id]
 }
 
-// severityOf returns the highest of three candidates: the severity of the
-// effective level (the result's, else the rule's default, else "warning"), the
-// severity of the result's security-severity, and the severity of the rule's
-// security-severity. No candidate lowers the outcome.
-func severityOf(r *result, rl *rule) model.Severity {
+// isFailure classifies a result before checking whether it can be imported.
+// raised is the result of raisedLevel. A kind other than "fail" requires level
+// "none"; such a result is a failure only when it breaks that rule, whatever
+// its security-severity.
+func isFailure(r *result, rl *rule, raised string, hasSecuritySeverity bool) bool {
+	level := effectiveLevel(r, rl)
+	switch r.Kind.text {
+	case "fail":
+		return true
+	case "":
+		return level != "none" || raised != "" || hasSecuritySeverity
+	}
+	return (level != "" && level != "none") || raised != ""
+}
+
+// levelSeverity is the severity of a level; "" means "warning".
+func levelSeverity(level string) model.Severity {
+	switch level {
+	case "error":
+		return model.SeverityMajor
+	case "note", "none":
+		return model.SeverityInfo
+	}
+	return model.SeverityMinor
+}
+
+func effectiveLevel(r *result, rl *rule) string {
 	level := r.Level.text
 	if level == "" && rl != nil {
 		level = rl.DefaultConfiguration.Level.text
 	}
-	s := model.SeverityMinor
-	switch level {
-	case "error":
-		s = model.SeverityMajor
-	case "note", "none":
-		s = model.SeverityInfo
-	}
-	if sec, ok := securitySeverity(r.Properties); ok && sec.Rank() > s.Rank() {
+	return level
+}
+
+// severityOf returns the highest of three candidates: the severity of the
+// effective level (the result's, else the rule's default, else "warning"), the
+// severity of the result's security-severity, and the severity of the rule's
+// security-severity. The boolean reports whether either score mapped to a severity.
+func severityOf(r *result, rl *rule) (model.Severity, bool) {
+	s := levelSeverity(effectiveLevel(r, rl))
+	sec, resultScore := securitySeverity(r.Properties)
+	if resultScore && sec.Rank() > s.Rank() {
 		s = sec
 	}
+	ruleScore := false
 	if rl != nil {
-		if sec, ok := securitySeverity(rl.Properties); ok && sec.Rank() > s.Rank() {
+		sec, ruleScore = securitySeverity(rl.Properties)
+		if ruleScore && sec.Rank() > s.Rank() {
 			s = sec
 		}
 	}
-	return s
+	return s, resultScore || ruleScore
 }
 
 // securityScore reads the GitHub "security-severity" property: a number, or a
@@ -1284,11 +1580,14 @@ func expand(tpl string, args []string) string {
 }
 
 // truncate cuts s to maxMessageBytes without splitting a UTF-8 sequence.
-func truncate(s string) string {
-	if len(s) <= maxMessageBytes {
+func truncate(s string) string { return clipBytes(s, maxMessageBytes) }
+
+// clipBytes cuts s to max bytes without splitting a UTF-8 sequence.
+func clipBytes(s string, max int) string {
+	if len(s) <= max {
 		return s
 	}
-	cut := maxMessageBytes
+	cut := max
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
@@ -1353,9 +1652,12 @@ func uriToPath(raw string, literal, win bool) (string, error) {
 	if len(raw) > maxPathBytes {
 		return "", errPathTooLong
 	}
+	if strings.TrimSpace(raw) != raw {
+		return "", errors.New("leading or trailing whitespace in URI")
+	}
 	dec := raw
 	if !literal {
-		s := strings.TrimSpace(raw)
+		s := raw
 		if m := schemeRe.FindStringSubmatch(s); m != nil {
 			if !strings.EqualFold(m[1], "file") {
 				return "", fmt.Errorf("unsupported URI scheme %q", clip(m[1]))
@@ -1405,23 +1707,27 @@ func joinPath(base, p string) (string, error) {
 }
 
 type baseResult struct {
-	path string
-	err  error
+	path  string
+	links int
 }
 
 // resolveBase resolves one uriBaseId. Each known id is resolved once per run;
-// the result, or the error, is cached.
-func resolveBase(rn *run, id string, seen map[string]bool) (string, error) {
+// successful resolutions record their link count for subsequent lookups.
+func resolveBase(rn *run, id string, seen map[string]bool, links *int) (string, error) {
 	if len(id) > maxPathBytes {
 		return "", fmt.Errorf("uriBaseId: %w", errPathTooLong)
 	}
 	if c, ok := rn.bases[id]; ok {
-		return c.path, c.err
+		*links += c.links
+		if *links > maxBaseLinks {
+			return "", errBaseChain
+		}
+		return c.path, nil
 	}
 	e, ok := rn.OriginalURIBaseIDs[id]
 	// An entry with neither a uri nor a further uriBaseId names nothing, so
 	// the id is unresolved: root-relative only if it is allow-listed.
-	if !ok || (e.URI == "" && e.URIBaseID == "") {
+	if !ok || (strOf(e.URI) == "" && e.URIBaseID == "") {
 		if rn.rootBases[id] {
 			return "", nil // the path stays relative to the root
 		}
@@ -1434,24 +1740,32 @@ func resolveBase(rn *run, id string, seen map[string]bool) (string, error) {
 		return "", fmt.Errorf("uriBaseId cycle at %q", clip(id))
 	}
 	seen[id] = true
-	s, err := resolveEntry(rn, e, seen)
+	start := *links
+	s, err := resolveEntry(rn, e, seen, links)
+	if err != nil {
+		return "", err
+	}
 	if rn.bases == nil {
 		rn.bases = map[string]baseResult{}
 	}
-	rn.bases[id] = baseResult{s, err}
-	return s, err
+	rn.bases[id] = baseResult{s, *links - start}
+	return s, nil
 }
 
-func resolveEntry(rn *run, e artifactLoc, seen map[string]bool) (string, error) {
+func resolveEntry(rn *run, e artifactLoc, seen map[string]bool, links *int) (string, error) {
 	s := ""
-	if e.URI != "" {
+	if uri := strOf(e.URI); uri != "" {
 		var err error
-		if s, err = uriToPath(e.URI, rn.rawPaths, rn.win()); err != nil {
+		if s, err = uriToPath(uri, rn.rawPaths, rn.win()); err != nil {
 			return "", err
 		}
 	}
 	if !isAbs(s, rn.win()) && e.URIBaseID != "" {
-		b, err := resolveBase(rn, e.URIBaseID, seen)
+		if *links >= maxBaseLinks {
+			return "", errBaseChain
+		}
+		*links++
+		b, err := resolveBase(rn, e.URIBaseID, seen, links)
 		if err != nil {
 			return "", err
 		}
@@ -1460,43 +1774,91 @@ func resolveEntry(rn *run, e artifactLoc, seen map[string]bool) (string, error) 
 	return s, nil
 }
 
+func indexedArtifact(rn *run, al *artifactLoc) (*artifactLoc, error) {
+	if al == nil || al.Index == nil || *al.Index == -1 {
+		return nil, nil
+	}
+	if *al.Index < 0 || *al.Index >= len(rn.Artifacts) {
+		return nil, errors.New("artifact index out of range")
+	}
+	return rn.Artifacts[*al.Index].Location, nil
+}
+
+// checkedArtifact validates both representations before any location can
+// be dropped. Compare normalized identities using the same path rules as
+// findings, including base resolution and repo-relative normalization.
+func checkedArtifact(rn *run, al *artifactLoc, root string) (*artifactLoc, error) {
+	a, err := indexedArtifact(rn, al)
+	if err != nil || a == nil || a.URI == nil {
+		if err == nil && a != nil && al.URI == nil && al.URIBaseID != "" && al.URIBaseID != a.URIBaseID {
+			return nil, errors.New("artifact index and URI disagree: inline uriBaseId differs from an artifact without a uri")
+		}
+		return a, err
+	}
+	if al.URI == nil {
+		// An inline base without a uri must lead where the artifact's does.
+		if al.URIBaseID == "" || al.URIBaseID == a.URIBaseID {
+			return a, nil
+		}
+		al = &artifactLoc{URI: a.URI, URIBaseID: al.URIBaseID}
+	} else if *al.URI == *a.URI && al.URIBaseID == a.URIBaseID {
+		// The same reference twice cannot disagree, even if it cannot be
+		// resolved; the location that uses it is judged on its own.
+		return a, nil
+	}
+	inline, err := artifactPath(rn, al)
+	if err != nil {
+		return nil, fmt.Errorf("artifact index and URI disagree: inline location: %w", err)
+	}
+	indexed, err := artifactPath(rn, a)
+	if err != nil {
+		return nil, fmt.Errorf("artifact index and URI disagree: indexed location: %w", err)
+	}
+	if artifactIdentity(inline, root, rn.win()) != artifactIdentity(indexed, root, rn.win()) {
+		return nil, errors.New("artifact index and URI disagree")
+	}
+	return a, nil
+}
+
+func artifactIdentity(p, root string, win bool) string {
+	if rel, err := makeRelative(p, root, win); err == nil {
+		return rel
+	}
+	// A base may identify the root itself. Leave containment checks to
+	// the location that ultimately uses it.
+	if strings.HasPrefix(p, "//") {
+		return "/" + path.Clean(p)
+	}
+	return path.Clean(p)
+}
+
+func artifactPath(rn *run, al *artifactLoc) (string, error) {
+	if strOf(al.URI) == "" {
+		return "", errors.New("no uri")
+	}
+	links := -1 // the location itself is not a base entry
+	return resolveEntry(rn, *al, map[string]bool{}, &links)
+}
+
 func resolveURI(rn *run, al *artifactLoc, root string) (string, error) {
 	if al == nil {
 		return "", errors.New("no artifactLocation")
 	}
-	uri, ubi := al.URI, al.URIBaseID
-	if uri == "" && al.Index != nil && *al.Index >= 0 && *al.Index < len(rn.Artifacts) {
-		if a := rn.Artifacts[*al.Index].Location; a != nil {
-			uri, ubi = a.URI, a.URIBaseID
-		}
-	}
-	// Checked before anything scans the whole string.
-	if len(uri) > maxPathBytes {
-		return "", errPathTooLong
-	}
-	if uri == "" || (!rn.rawPaths && strings.TrimSpace(uri) == "") {
-		return "", errors.New("no uri")
-	}
-	p, err := uriToPath(uri, rn.rawPaths, rn.win())
+	a, err := checkedArtifact(rn, al, root)
 	if err != nil {
 		return "", err
 	}
-	if !isAbs(p, rn.win()) && ubi != "" {
-		b, err := resolveBase(rn, ubi, map[string]bool{})
-		if err != nil {
-			return "", err
-		}
-		if p, err = joinPath(b, p); err != nil {
-			return "", err
-		}
+	if strOf(al.URI) == "" && a != nil {
+		al = a
+	}
+	p, err := artifactPath(rn, al)
+	if err != nil {
+		return "", err
 	}
 	return makeRelative(p, root, rn.win())
 }
 
-func normRoot(root string, rawPaths, win bool) string {
-	if !rawPaths {
-		root = strings.TrimSpace(root)
-	}
+func normRoot(root string, win bool) string {
 	if win {
 		root = strings.ReplaceAll(root, `\`, "/")
 	}

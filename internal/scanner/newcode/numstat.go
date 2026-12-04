@@ -37,7 +37,7 @@ func emptyTree(oid string) string {
 
 // diffArgs builds a diff command. --numstat ignores --text, so every diff
 // reads attributes from the empty tree: no .gitattributes file of the analysed
-// tree can then mark a file as binary (see also hardening and runner.run).
+// tree can then mark a file as binary (see also hardening and gitEnv).
 // All diffs use it, so that they classify files alike.
 func diffArgs(oid string, flags []string, sides ...string) []string {
 	args := []string{"--attr-source=" + emptyTree(oid), "--literal-pathspecs", "diff"}
@@ -141,7 +141,7 @@ func matchCounts(patch map[string]*patchCount, stat map[string]lineCount) ([]str
 	var typed []string
 	for _, p := range sortedKeys(stat) {
 		if stat[p].binary {
-			return nil, fmt.Errorf("newcode: numstat reports %q as binary although text is forced (check .git/info/attributes)", trunc(p))
+			return nil, fmt.Errorf("newcode: numstat reports %q as binary although text is forced", trunc(p))
 		}
 		if patch[p] == nil {
 			return nil, fmt.Errorf("newcode: numstat lists %q, for which the patch has no record", trunc(p))

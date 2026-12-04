@@ -99,7 +99,7 @@ func TestPathLengthLimit(t *testing.T) {
 
 func TestHugeBaseURIFailsFast(t *testing.T) {
 	loc := `{"physicalLocation":{"artifactLocation":{"uri":"f","uriBaseId":"B"}}}`
-	n := `{"locations":[` + strings.Repeat(loc+",", 49) + loc + `]}`
+	n := `{"level":"error","locations":[` + strings.Repeat(loc+",", 49) + loc + `]}`
 	doc := runDoc(`"originalUriBaseIds":{"B":{"uri":"` + strings.Repeat("a", 1<<20) + `"}},` +
 		`"invocations":[{"toolExecutionNotifications":[` + strings.Repeat(n+",", 149) + n + `]}]`)
 	start := time.Now()
@@ -114,7 +114,7 @@ func TestHugeBaseURIFailsFast(t *testing.T) {
 
 // A long base chain used by many results is walked once.
 func TestBaseResolvedOnce(t *testing.T) {
-	const depth, uses = 20_000, 5000
+	const depth, uses = maxBaseLinks, 5000
 	var b strings.Builder
 	b.WriteString(`"originalUriBaseIds":{`)
 	for i := 0; i < depth; i++ {
@@ -133,15 +133,13 @@ func TestBaseResolvedOnce(t *testing.T) {
 	}
 }
 
-func TestBaseCacheKeepsErrors(t *testing.T) {
+func TestBaseCyclesStillFailResolution(t *testing.T) {
 	rn := &run{OriginalURIBaseIDs: map[string]artifactLoc{"A": {URIBaseID: "B"}, "B": {URIBaseID: "A"}}}
 	for _, id := range []string{"A", "A", "B"} {
-		if _, err := resolveBase(rn, id, map[string]bool{}); err == nil || !strings.Contains(err.Error(), "cycle") {
+		links := 0
+		if _, err := resolveBase(rn, id, map[string]bool{}, &links); err == nil || !strings.Contains(err.Error(), "cycle") {
 			t.Fatalf("%s: got %v", id, err)
 		}
-	}
-	if len(rn.bases) != 2 {
-		t.Fatalf("cached %d", len(rn.bases))
 	}
 }
 
@@ -193,7 +191,7 @@ func TestNotificationLevelValidation(t *testing.T) {
 		return notifDoc(`{"toolExecutionNotifications":[{"level":` + level + `}]}`)
 	}
 	res := parseStr(t, doc("null"), Options{Invocations: true})
-	if len(res.Notifications) != 1 || res.Notifications[0].Level != "warning" {
+	if len(res.Notifications) != 0 {
 		t.Fatalf("null: %+v", res.Notifications)
 	}
 	for _, bad := range []string{`""`, `"Error"`, `"ERROR"`, `" error"`, `"fatal"`, `5`, `true`} {
@@ -212,10 +210,10 @@ func TestInvocationsOptIn(t *testing.T) {
 		fails     bool
 		failed    bool // ExecutionFailed with the option on
 	}{
-		{name: "https note", inv: note("note", "https://example.invalid/x"), fails: true},
-		{name: "outside root", inv: note("none", "file:///usr/lib/x"), fails: true},
-		{name: "root directory", inv: note("warning", "file:///repo/"), fails: true},
-		{name: "10001 none", inv: `[{"toolExecutionNotifications":[` + strings.Repeat(`{"level":"none"},`, 10000) + `{"level":"none"}]}]`, fails: true},
+		{name: "https note", inv: note("note", "https://example.invalid/x")},
+		{name: "outside root", inv: note("none", "file:///usr/lib/x")},
+		{name: "root directory", inv: note("warning", "file:///repo/")},
+		{name: "10001 none", inv: `[{"toolExecutionNotifications":[` + strings.Repeat(`{"level":"none"},`, 10000) + `{"level":"none"}]}]`},
 		{name: "object", inv: `{}`, fails: true},
 		{name: "string flag", inv: `[{"executionSuccessful":"false"}]`, fails: true},
 		{name: "number element", inv: `[5]`, fails: true},
@@ -293,7 +291,7 @@ func TestEchoedInputTruncated(t *testing.T) {
 		"level":        runDoc(`"invocations":[{"toolExecutionNotifications":[{"level":"` + huge + `"}]}]`),
 		"number":       runDoc(`"results":[{"ruleIndex":` + digits + `}]`),
 		"note number":  runDoc(`"invocations":[` + noteAt(`{"index":`+digits+`}`) + `]`),
-		"entry number": runDoc(`"invocations":[{"toolExecutionNotifications":[{"message":` + digits + `}]}]`),
+		"entry number": runDoc(`"invocations":[{"toolExecutionNotifications":[{"level":"error","message":` + digits + `}]}]`),
 	}
 	for name, doc := range docs {
 		_, err := Parse(strings.NewReader(doc), Options{Invocations: true})

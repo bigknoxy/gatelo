@@ -15,12 +15,17 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"gatelo/internal/scanner/model"
 )
 
 const (
-	maxStderr = 2048
+	maxStderr             = 2048
+	maxRevisionOutput     = 4 << 10
+	maxListingOutput      = 64 << 20
+	defaultComputeTimeout = 2 * time.Minute
+	gitWaitDelay          = time.Second
 )
 
 // Options configures Compute.
@@ -47,8 +52,9 @@ type Result struct {
 }
 
 // hardening holds the git options passed to every invocation, ahead of the
-// subcommand. Command-line -c has the highest precedence of any configuration
-// source, so each entry below overrides user, system and repository
+// subcommand. git reads no configuration but that of the private repository
+// (see isolate.go), so these are a second layer: command-line -c has the highest
+// precedence of any configuration source, and each entry below overrides any
 // configuration that could change the output or execute a program:
 //
 //	--no-replace-objects       ignore refs/replace/*: a replace ref can give the
@@ -68,8 +74,8 @@ type Result struct {
 //	                           below already override all four.
 //	diff.relative=false        a relative diff drops every path outside the
 //	                           current directory and strips the prefix from the
-//	                           rest (also --no-relative, and Compute runs from
-//	                           the top level).
+//	                           rest (also --no-relative, and the index commands
+//	                           run from the top level).
 //	diff.external=             clears a configured external diff driver;
 //	                           --no-ext-diff is the real guard.
 //	core.attributesFile=<null>, diff.default.binary=false
@@ -143,69 +149,40 @@ var nameStatusFlags = []string{
 	"--no-relative", "-O" + os.DevNull, "--ignore-submodules=all",
 }
 
-// keptGitEnv lists the only inherited GIT_* variables passed to git. They
-// choose which configuration files of the runner are read; they cannot be
-// set by the analysed repository, and every setting that changes the output
-// is overridden on the command line anyway.
-var keptGitEnv = map[string]bool{
-	"GIT_CONFIG_GLOBAL":   true,
-	"GIT_CONFIG_SYSTEM":   true,
-	"GIT_CONFIG_NOSYSTEM": true,
-}
-
-// gitEnv returns the environment for git. Every inherited GIT_* variable
-// except keptGitEnv is dropped, including GIT_DIR, GIT_WORK_TREE,
-// GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES,
-// GIT_COMMON_DIR, GIT_REPLACE_REF_BASE, GIT_SHALLOW_FILE, GIT_ATTR_SOURCE,
-// GIT_EXTERNAL_DIFF, GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT,
-// GIT_CONFIG_KEY_* and GIT_CONFIG_VALUE_*. Names are compared case-insensitively
-// because Windows environment names are. Then:
-//
-//	GIT_NO_REPLACE_OBJECTS=1   ignore refs/replace/*.
-//	GIT_GRAFT_FILE=<null>      ignore .git/info/grafts, which can give any commit
-//	                           other parents. Replace-object switches do not
-//	                           cover grafts.
-//	GIT_OPTIONAL_LOCKS=0       no index lock to refresh stat data; we never
-//	                           write to the repository.
-//	GIT_TERMINAL_PROMPT=0      no credential prompts.
-//	LC_ALL=C                   fixed message language and sorting.
-func gitEnv(environ []string) []string {
-	env := make([]string, 0, len(environ)+5)
-	for _, e := range environ {
-		key, _, _ := strings.Cut(e, "=")
-		key = strings.ToUpper(key)
-		if strings.HasPrefix(key, "GIT_") && !keptGitEnv[key] {
-			continue
-		}
-		env = append(env, e)
-	}
-	return append(env,
-		"GIT_NO_REPLACE_OBJECTS=1",
-		"GIT_GRAFT_FILE="+os.DevNull,
-		"GIT_OPTIONAL_LOCKS=0",
-		"GIT_TERMINAL_PROMPT=0",
-		"LC_ALL=C",
-	)
-}
-
 type runner struct {
-	git string
-	dir string
+	git  string
+	dir  string // working directory of git
+	repo string // the private git directory
+	env  []string
 }
 
-// run executes git from r.dir with the hardening options and the gitEnv
-// environment, and returns stdout.
+// run executes git on the private repository with the hardening options and
+// the environment of gitEnv, and returns stdout.
+var errGitOutputLimit = errors.New("output limit exceeded")
+
 func (r runner) run(ctx context.Context, args ...string) ([]byte, error) {
-	full := append([]string{"-C", r.dir}, hardening...)
+	full := append([]string{"--git-dir=" + r.repo}, hardening...)
 	full = append(full, args...)
-	cmd := exec.CommandContext(ctx, r.git, full...)
-	// No system attributes file, for the same reason as core.attributesFile.
-	cmd.Env = append(gitEnv(os.Environ()), "GIT_ATTR_NOSYSTEM=1")
-	var stdout bytes.Buffer
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, r.git, full...)
+	name := subcommand(args)
+	limit := maxListingOutput
+	if name == "rev-parse" || name == "merge-base" {
+		limit = maxRevisionOutput
+	}
+	cmd.Dir = r.dir
+	cmd.WaitDelay = gitWaitDelay
+	cmd.Env = r.env
+	stdout := &capWriter{max: limit, onLimit: cancel}
 	stderr := &capWriter{max: maxStderr + 1}
-	cmd.Stdout = &stdout
+	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	if stdout.exceeded {
+		return nil, fmt.Errorf("git %s: %w (%d bytes)", name, errGitOutputLimit, limit)
+	}
+	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -213,13 +190,22 @@ func (r runner) run(ctx context.Context, args ...string) ([]byte, error) {
 		if len(msg) > maxStderr {
 			msg = msg[:maxStderr] + "..."
 		}
-		name := subcommand(args)
 		if msg != "" {
 			return nil, fmt.Errorf("git %s: %w: %s", name, err, msg)
 		}
 		return nil, fmt.Errorf("git %s: %w", name, err)
 	}
-	return stdout.Bytes(), nil
+	return stdout.buf.Bytes(), nil
+}
+
+// index returns r set up for the commands that read the checkout's index and
+// working tree.
+func (r runner) index(repo repository, path string) runner {
+	r.dir = repo.root
+	r.env = append(append([]string{}, r.env...),
+		"GIT_INDEX_FILE="+path,
+		"GIT_WORK_TREE="+repo.root)
+	return r
 }
 
 // subcommand returns the first argument that is not a global option.
@@ -233,12 +219,20 @@ func subcommand(args []string) string {
 }
 
 type capWriter struct {
-	buf bytes.Buffer
-	max int
+	buf      bytes.Buffer
+	max      int
+	onLimit  func()
+	exceeded bool
 }
 
 func (w *capWriter) Write(p []byte) (int, error) {
-	if room := w.max - w.buf.Len(); room > 0 {
+	room := w.max - w.buf.Len()
+	if len(p) > room && w.onLimit != nil {
+		w.exceeded = true
+		w.onLimit()
+		return 0, errGitOutputLimit
+	}
+	if room > 0 {
 		if len(p) < room {
 			room = len(p)
 		}
@@ -263,10 +257,15 @@ func validRef(name, ref string, required bool) error {
 	return nil
 }
 
-func (r runner) resolve(ctx context.Context, ref string) (string, error) {
-	out, err := r.run(ctx, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
+func resolveError(ref string, err error) error {
+	return fmt.Errorf("newcode: cannot resolve %q: %w", ref, err)
+}
+
+// commit resolves id, the object ID that ref stands for, to a commit.
+func (r runner) commit(ctx context.Context, ref, id string) (string, error) {
+	out, err := r.run(ctx, "rev-parse", "--verify", "--end-of-options", id+"^{commit}")
 	if err != nil {
-		return "", fmt.Errorf("newcode: cannot resolve %q: %w", ref, err)
+		return "", resolveError(ref, err)
 	}
 	return strings.TrimSpace(string(out)), nil
 }
@@ -277,7 +276,20 @@ func (r runner) resolve(ctx context.Context, ref string) (string, error) {
 // added empty file, a type change) is present in Lines with an empty set, so
 // a finding that names only the path counts as new while line findings on a
 // renamed file stay rename-aware.
-func Compute(ctx context.Context, opt Options) (*Result, error) {
+//
+// Base and Head are a full object ID, HEAD or a ref name. No git process reads
+// the checkout's configuration; see isolate.go, also for what remains exposed.
+func Compute(ctx context.Context, opt Options) (res *Result, err error) {
+	ctx, cancel := computeContext(ctx)
+	defer cancel()
+	defer func() {
+		if ctx.Err() != nil {
+			res, err = nil, ctx.Err()
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if opt.Dir == "" {
 		return nil, errors.New("newcode: Dir is required")
 	}
@@ -287,34 +299,70 @@ func Compute(ctx context.Context, opt Options) (*Result, error) {
 	if err := validRef("Head", opt.Head, false); err != nil {
 		return nil, err
 	}
-	git := opt.GitPath
-	if git == "" {
-		git = "git"
-	}
-	r := runner{git: git, dir: opt.Dir}
-	var prefix string
-	if opt.Head == "" {
-		top, p, err := r.topLevel(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("newcode: worktree: %w", err)
+	fail := func(err error) error {
+		if opt.Head == "" {
+			return fmt.Errorf("newcode: worktree: %w", err)
 		}
-		r.dir, prefix = top, p
+		return fmt.Errorf("newcode: %w", err)
 	}
-
+	repo, err := discover(opt.Dir)
+	if err != nil {
+		return nil, fail(err)
+	}
+	git, err := resolveGit(opt.GitPath, repo.root)
+	if err != nil {
+		return nil, fail(err)
+	}
+	if st, err := os.Stat(filepath.Join(repo.commonDir, "reftable")); err == nil && st.IsDir() {
+		return nil, fail(fmt.Errorf("the repository uses the reftable ref backend, which is not supported; %w from a repository with ref files", errNotAName))
+	}
+	// HEAD comes first: the length of its ID is the object format.
+	refs := &refStore{repo: repo}
+	headID, err := refs.resolve("HEAD")
+	if err != nil {
+		return nil, resolveError("HEAD", err)
+	}
+	refs.hexLen = len(headID)
+	if err := refs.loadPacked(); err != nil {
+		return nil, fail(err)
+	}
 	headRef := opt.Head
 	if headRef == "" {
 		headRef = "HEAD"
+	} else if headID, err = refs.resolve(headRef); err != nil {
+		return nil, resolveError(headRef, err)
 	}
-	headSHA, err := r.resolve(ctx, headRef)
+	baseID, err := refs.resolve(opt.Base)
+	if err != nil {
+		return nil, resolveError(opt.Base, err)
+	}
+	shallow, err := readShallow(repo.commonDir, refs.hexLen)
+	if err != nil {
+		return nil, fail(err)
+	}
+
+	private, err := newPrivateRepo(refs.hexLen, shallow, repo.root, repo.gitDir, repo.commonDir)
 	if err != nil {
 		return nil, err
 	}
-	baseSHA, err := r.resolve(ctx, opt.Base)
+	defer func() {
+		if cleanupErr := private.remove(); cleanupErr != nil && err == nil {
+			res = nil
+			err = fmt.Errorf("newcode: remove private git directory: %w", cleanupErr)
+		}
+	}()
+	r := runner{git: git, dir: private.base, repo: private.gitDir(), env: gitEnv(private, repo.objects)}
+
+	headSHA, err := r.commit(ctx, headRef, headID)
+	if err != nil {
+		return nil, err
+	}
+	baseSHA, err := r.commit(ctx, opt.Base, baseID)
 	if err != nil {
 		return nil, err
 	}
 	if !opt.NoMergeBase {
-		mb, err := r.mergeBase(ctx, baseSHA, headSHA)
+		mb, err := r.mergeBase(ctx, baseSHA, headSHA, len(shallow) > 0)
 		if err != nil {
 			return nil, err
 		}
@@ -355,51 +403,18 @@ func Compute(ctx context.Context, opt Options) (*Result, error) {
 		}
 	}
 
-	result := &Result{Lines: lines, Prefix: prefix, BaseSHA: baseSHA, HeadSHA: headSHA,
+	result := &Result{Lines: lines, BaseSHA: baseSHA, HeadSHA: headSHA,
 		Deleted: status.deleted, Renames: status.renames}
 	if opt.Head == "" {
-		if err := r.compareWorktree(ctx, result); err != nil {
+		result.Prefix = repo.prefix
+		if err := r.compareWorktree(ctx, repo, result); err != nil {
 			return nil, fmt.Errorf("newcode: worktree: %w", err)
 		}
 	}
 	return result, nil
 }
 
-// topLevel returns the top level of the working tree and the prefix of r.dir
-// within it, with a trailing slash. Compute runs every later command from the
-// top level, so neither the current directory nor diff.relative can change
-// which paths git reports. The top level joined with the prefix must be r.dir
-// itself; otherwise (core.worktree pointing elsewhere, for example) git
-// would describe another tree than the one that was scanned.
-func (r runner) topLevel(ctx context.Context) (string, string, error) {
-	out, err := r.run(ctx, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return "", "", err
-	}
-	top := strings.TrimSuffix(string(out), "\n")
-	out, err = r.run(ctx, "rev-parse", "--show-prefix")
-	if err != nil {
-		return "", "", err
-	}
-	prefix := strings.TrimSuffix(string(out), "\n")
-	if !filepath.IsAbs(filepath.FromSlash(top)) {
-		return "", "", fmt.Errorf("git reported top level %q", top)
-	}
-	if prefix != "" && (!strings.HasSuffix(prefix, "/") || checkPath(strings.TrimSuffix(prefix, "/")) != nil) {
-		return "", "", fmt.Errorf("git reported prefix %q", prefix)
-	}
-	want, err := os.Stat(r.dir)
-	if err != nil {
-		return "", "", err
-	}
-	got, err := os.Stat(filepath.Join(top, filepath.FromSlash(prefix)))
-	if err != nil || !os.SameFile(want, got) {
-		return "", "", fmt.Errorf("git top level %q and prefix %q do not name the scan directory", top, prefix)
-	}
-	return top, prefix, nil
-}
-
-func (r runner) mergeBase(ctx context.Context, a, b string) (string, error) {
+func (r runner) mergeBase(ctx context.Context, a, b string, shallow bool) (string, error) {
 	out, err := r.run(ctx, "merge-base", a, b)
 	if err == nil {
 		if sha := strings.TrimSpace(string(out)); sha != "" {
@@ -409,7 +424,10 @@ func (r runner) mergeBase(ctx context.Context, a, b string) (string, error) {
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
-	if sh, serr := r.run(ctx, "rev-parse", "--is-shallow-repository"); serr == nil && strings.TrimSpace(string(sh)) == "true" {
+	if errors.Is(err, errGitOutputLimit) {
+		return "", err
+	}
+	if shallow {
 		return "", errors.New("newcode: no merge base found: the history is too shallow; fetch more history (for example `git fetch --unshallow` or a larger --depth) and retry")
 	}
 	if err != nil {
@@ -532,17 +550,31 @@ func validScoredStatus(st string) bool {
 // compareWorktree checks every regular HEAD blob, since a checkout conversion
 // can change the bytes of a path that has no committed changes. No Git
 // worktree diff is needed, so the tree cannot select a clean filter here.
-// r.dir must be the top level. Any path whose bytes cannot be shown to equal
+// Any path whose bytes cannot be shown to equal
 // the HEAD blob, including a path that is missing or unreadable, becomes
 // whole-file new: no committed-diff line is ever dropped here.
-func (r runner) compareWorktree(ctx context.Context, result *Result) error {
-	root, err := os.OpenRoot(r.dir)
+func (r runner) compareWorktree(ctx context.Context, repo repository, result *Result) error {
+	data, err := loadIndex(filepath.Join(repo.gitDir, "index"), len(result.HeadSHA))
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(r.repo, "index")
+	if data != nil {
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			return err
+		}
+	}
+	// The private configuration is the only one, so no diff.orderFile or
+	// exclude setting applies; without --exclude options ls-files reads no
+	// exclude file, per directory or in info/.
+	index := r.index(repo, path)
+	root, err := openMetadataRoot(repo.root)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
 
-	known, err := r.run(ctx, "ls-files", "-z", "--cached", "--others")
+	known, err := index.run(ctx, "ls-files", "-z", "--cached", "--others")
 	if err != nil {
 		return err
 	}
@@ -558,7 +590,7 @@ func (r runner) compareWorktree(ctx context.Context, result *Result) error {
 		}
 	}
 
-	staged, err := r.run(ctx, "diff", "--cached", "--name-only", "-z", "--no-renames",
+	staged, err := index.run(ctx, "diff", "--cached", "--name-only", "-z", "--no-renames",
 		"--no-relative", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", result.HeadSHA, "--")
 	if err != nil {
 		return err
@@ -610,7 +642,7 @@ func (r runner) compareWorktree(ctx context.Context, result *Result) error {
 			result.Lines[p] = nil
 			continue
 		}
-		if !info.Mode().IsRegular() || !matchesBlob(root, name, info, fields[2]) {
+		if !info.Mode().IsRegular() || !matchesBlob(ctx, root, name, info, fields[2]) {
 			result.Lines[p] = nil
 		}
 	}
@@ -629,7 +661,7 @@ func (r runner) compareWorktree(ctx context.Context, result *Result) error {
 // Lstat, still is that file and has exactly the content of blob oid. The open
 // handle is checked against info, so a path swapped for a symlink or another
 // file after the Lstat does not match.
-func matchesBlob(root *os.Root, name string, info os.FileInfo, oid string) bool {
+func matchesBlob(ctx context.Context, root *os.Root, name string, info os.FileInfo, oid string) bool {
 	var digest hash.Hash
 	switch len(oid) {
 	case sha1.Size * 2:
@@ -639,7 +671,7 @@ func matchesBlob(root *os.Root, name string, info os.FileInfo, oid string) bool 
 	default:
 		return false
 	}
-	file, err := root.Open(name)
+	file, err := openMetadata(root, name)
 	if err != nil {
 		return false
 	}
@@ -648,8 +680,67 @@ func matchesBlob(root *os.Root, name string, info os.FileInfo, oid string) bool 
 	if err != nil || !st.Mode().IsRegular() || !os.SameFile(info, st) || st.Size() != info.Size() {
 		return false
 	}
-	size := info.Size()
+	size := st.Size()
 	fmt.Fprintf(digest, "blob %d\x00", size)
-	n, err := io.Copy(digest, io.LimitReader(file, size+1))
+	n, err := io.Copy(digest, io.LimitReader(contextReader{ctx, file}, size+1))
 	return err == nil && n == size && hex.EncodeToString(digest.Sum(nil)) == oid
+}
+
+type contextReader struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(p)
+}
+
+func computeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if _, hasDeadline := ctx.Deadline(); hasDeadline {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, defaultComputeTimeout)
+}
+
+func resolveGit(path, checkout string) (string, error) {
+	if path == "" {
+		path = "git"
+	}
+	// Make explicit relative paths absolute before LookPath so it does
+	// not search PATH when the caller supplies a path with a separator.
+	if filepath.Base(path) != path {
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return "", fmt.Errorf("git path: %w", err)
+		}
+		path = abs
+	}
+	found, err := exec.LookPath(path)
+	if err != nil {
+		return "", fmt.Errorf("git path: %w", err)
+	}
+	abs, err := filepath.Abs(found)
+	if err != nil {
+		return "", fmt.Errorf("git path: %w", err)
+	}
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", fmt.Errorf("git path: %w", err)
+	}
+	for _, candidate := range []string{abs, real} {
+		inside, err := within(checkout, candidate)
+		if err != nil {
+			return "", fmt.Errorf("git path: %w", err)
+		}
+		if inside {
+			return "", fmt.Errorf("git executable %q lies inside the scanned checkout", candidate)
+		}
+	}
+	if err := checkGitExecutable(real); err != nil {
+		return "", err
+	}
+	return real, nil
 }

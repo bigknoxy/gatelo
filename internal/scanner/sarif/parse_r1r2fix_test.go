@@ -10,7 +10,7 @@ import (
 
 func TestRuleLookupIsLinear(t *testing.T) {
 	const n = 20000
-	rn := &run{}
+	rn := &run{Tool: &tool{Driver: &driver{}}}
 	for i := range n {
 		rn.Tool.Driver.Rules = append(rn.Tool.Driver.Rules, rule{ID: "r" + strconv.Itoa(i)})
 	}
@@ -27,7 +27,7 @@ func TestRuleLookupIsLinear(t *testing.T) {
 }
 
 func TestRuleLookupFirstMatch(t *testing.T) {
-	rn := &run{}
+	rn := &run{Tool: &tool{Driver: &driver{}}}
 	rn.Tool.Driver.Rules = []rule{{ID: "a"}, {ID: "d"}, {ID: ""}, {ID: "d"}}
 	idx := func(i int) *int { return &i }
 	for _, tc := range []struct {
@@ -193,7 +193,7 @@ func TestUnresolvedURIBaseID(t *testing.T) {
 		}
 	})
 	t.Run("notification", func(t *testing.T) {
-		doc := notifDoc(`{"toolExecutionNotifications":[{"locations":[` + al("ELSEWHERE") + `]}]}`)
+		doc := notifDoc(`{"toolExecutionNotifications":[{"level":"error","locations":[` + al("ELSEWHERE") + `]}]}`)
 		wantErr(t, doc, Options{Invocations: true}, "notification 0:", "path:", "no originalUriBaseIds entry")
 	})
 }

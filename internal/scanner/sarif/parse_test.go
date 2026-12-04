@@ -143,7 +143,7 @@ func TestRuleID(t *testing.T) {
 
 func TestKind(t *testing.T) {
 	loc := `"ruleId":"R","message":{"text":"m"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"a.go"}}}]`
-	for kind, keep := range map[string]bool{"": true, "fail": true, "pass": false, "open": false, "notApplicable": false, "review": false, "informational": false} {
+	for kind, keep := range map[string]bool{"fail": true, "pass": false, "open": false, "notApplicable": false, "review": false, "informational": false} {
 		r := parseStr(t, one(`{"kind":"`+kind+`",`+loc+`}`, ""), Options{})
 		if (len(r.Findings) == 1) != keep {
 			t.Errorf("kind %q: findings=%d", kind, len(r.Findings))
@@ -404,9 +404,8 @@ func TestArtifactIndex(t *testing.T) {
 	tests := []struct{ name, al, want string }{
 		{"index 0", `{"index":0}`, "one.go"},
 		{"index with base", `{"index":1}`, "base/two"},
-		{"uri wins", `{"uri":"x.go","index":0}`, "x.go"},
+		{"matching uri", `{"uri":"one.go","index":0}`, "one.go"},
 		{"artifact without location", `{"index":2}`, ""},
-		{"index out of range", `{"index":7}`, ""},
 		{"negative index", `{"index":-1}`, ""},
 		{"empty artifactLocation", `{}`, ""},
 	}
@@ -512,7 +511,6 @@ func TestSuppressions(t *testing.T) {
 		{"empty", `"suppressions":[],`, nil},
 		{"inSource", `"suppressions":[{"kind":"inSource","justification":"legacy"}],`, &model.Suppression{Kind: "inline", Reason: "legacy"}},
 		{"external", `"suppressions":[{"kind":"external","justification":"triaged"}],`, &model.Suppression{Kind: "engine", Reason: "triaged"}},
-		{"no kind", `"suppressions":[{}],`, &model.Suppression{Kind: "engine"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -853,7 +851,6 @@ func TestSuppressionStatus(t *testing.T) {
 		{"accepted", `[{"kind":"external","status":"accepted","justification":"ok"}]`, &model.Suppression{Kind: "engine", Reason: "ok"}},
 		{"rejected", `[{"kind":"inSource","status":"rejected"}]`, nil},
 		{"underReview", `[{"kind":"external","status":"underReview"}]`, nil},
-		{"unknown status", `[{"kind":"external","status":"whatever"}]`, nil},
 		{"rejected then accepted", `[{"kind":"external","status":"rejected"},{"kind":"inSource","status":"accepted","justification":"j"}]`, &model.Suppression{Kind: "inline", Reason: "j"}},
 		{"rejected then no status", `[{"kind":"external","status":"rejected"},{"kind":"external"}]`, &model.Suppression{Kind: "engine"}},
 	}
@@ -869,7 +866,7 @@ func TestSuppressionStatus(t *testing.T) {
 }
 
 func TestSuppressionReasonTruncated(t *testing.T) {
-	in := one(`{"suppressions":[{"justification":"`+strings.Repeat("j", maxMessageBytes+100)+`"}],"ruleId":"R","message":{"text":"m"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"a.go"}}}]}`, "")
+	in := one(`{"suppressions":[{"kind":"external","justification":"`+strings.Repeat("j", maxMessageBytes+100)+`"}],"ruleId":"R","message":{"text":"m"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"a.go"}}}]}`, "")
 	if got := len(parseStr(t, in, Options{}).Findings[0].Suppressed.Reason); got != maxMessageBytes {
 		t.Fatalf("reason length %d, want %d", got, maxMessageBytes)
 	}
@@ -923,7 +920,7 @@ func TestRawPaths(t *testing.T) {
 		{name: "lone percent", uri: "100%.json", decoded: "", raw: "100%.json"},
 		{name: "encoded space", uri: "a%20b", decoded: "a b", raw: "a%20b"},
 		{name: "encoded dots", uri: "%2e%2e/x", decoded: "", raw: "%2e%2e/x"},
-		{name: "surrounding space", uri: " a.txt ", decoded: "a.txt", raw: " a.txt "},
+		{name: "surrounding space", uri: " a.txt ", decoded: "", raw: ""},
 		{name: "backslash", uri: `d\\f.go`, decoded: "d/f.go", raw: `d\f.go`},
 		{name: "traversal", uri: "../x", decoded: "", raw: ""},
 		{name: "backslash traversal", uri: `..\\x`, decoded: "", raw: `..\x`},
@@ -933,7 +930,7 @@ func TestRawPaths(t *testing.T) {
 		{name: "file scheme", uri: "file:x", decoded: "x", raw: "file:x"},
 		{name: "other scheme", uri: "data:x", decoded: "", raw: "data:x"},
 		{name: "drive-like name", uri: "c:x", decoded: "", raw: "c:x"},
-		{name: "whitespace name", uri: " ", decoded: "", raw: " "},
+		{name: "whitespace name", uri: " ", decoded: "", raw: ""},
 	}
 	for _, tc := range cases {
 		for _, rawMode := range []bool{false, true} {

@@ -58,6 +58,7 @@ bin/gatelo scan --local --sarif results.sarif --coverage lcov.info --base origin
 | `--local` | Required. Server upload is not built yet. |
 | `--config FILE` | Path to `gatelo.yml`. Without it, `gatelo.yml` in the root is used when present, otherwise defaults. |
 | `--sarif FILE` | SARIF 2.1.0 input; repeatable. |
+| `--allow-skipped-sarif` | Import `--sarif` files that may be incomplete: skipped failure results, results in external property files, or a tool that reported unsuccessful execution or error-level notifications. Without it such a file fails the scan (exit `2`). An error notification whose location is outside the root always fails. |
 | `--coverage FILE` | LCOV, Cobertura, OpenCover or Go cover input; repeatable. |
 | `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. Only `gitleaks`. |
 | `--base REF` | Git ref to diff against (merge base). Without it, every finding counts as new code, and coverage on new code has no data, so a new-line coverage condition is reported as `NO DATA` and does not fail the gate. |

@@ -14,43 +14,51 @@ import (
 )
 
 func TestGitEnv(t *testing.T) {
-	got := gitEnv([]string{
-		"PATH=/bin",
-		"GIT_DIR=/decoy/.git",
-		"GIT_WORK_TREE=/decoy",
-		"GIT_INDEX_FILE=/decoy/index",
-		"GIT_OBJECT_DIRECTORY=/decoy/objects",
-		"GIT_ALTERNATE_OBJECT_DIRECTORIES=/decoy/objects",
-		"GIT_REPLACE_REF_BASE=refs/hidden/",
-		"GIT_CONFIG_PARAMETERS='diff.relative'='true'",
-		"GIT_CONFIG_COUNT=1",
-		"GIT_CONFIG_KEY_0=diff.relative",
-		"GIT_CONFIG_VALUE_0=true",
-		"GIT_NO_REPLACE_OBJECTS=0",
-		"GIT_GRAFT_FILE=/decoy/grafts",
-		"GIT_EXTERNAL_DIFF=/decoy/diff",
-		"git_dir=/decoy/lower",
-		"Git_Index_File=/decoy/mixed",
-		"GIT_CONFIG_GLOBAL=/runner/gitconfig",
-		"GIT_CONFIG_SYSTEM=/runner/system",
-		"GIT_CONFIG_NOSYSTEM=1",
-		"GITHUB_SHA=abc",
-		"LC_ALL=de_DE",
-	})
+	for _, kv := range [][2]string{
+		{"PATH", "/bin"},
+		{"HOME", "/runner/home"},
+		{"GIT_DIR", "/decoy/.git"},
+		{"GIT_OBJECT_DIRECTORY", "/decoy/objects"},
+		{"GIT_ALTERNATE_OBJECT_DIRECTORIES", "/decoy/objects"},
+		{"GIT_CONFIG_PARAMETERS", "'diff.relative'='true'"},
+		{"GIT_CONFIG_GLOBAL", "/runner/gitconfig"},
+		{"GIT_CONFIG_SYSTEM", "/runner/system"},
+		{"GIT_CONFIG_NOSYSTEM", "0"},
+		{"GIT_EXTERNAL_DIFF", "/decoy/diff"},
+		{"GITHUB_SHA", "abc"},
+		{"LC_ALL", "de_DE"},
+	} {
+		t.Setenv(kv[0], kv[1])
+	}
+	p := privateRepo{base: filepath.Join(t.TempDir(), "private")}
 	want := []string{
-		"PATH=/bin",
-		"GIT_CONFIG_GLOBAL=/runner/gitconfig",
-		"GIT_CONFIG_SYSTEM=/runner/system",
+		"LC_ALL=C",
+		"LANG=C",
+		"HOME=" + p.home(),
+		"XDG_CONFIG_HOME=" + p.xdg(),
+		"TMPDIR=" + p.tmp(),
 		"GIT_CONFIG_NOSYSTEM=1",
-		"GITHUB_SHA=abc",
-		"LC_ALL=de_DE",
+		"GIT_CONFIG_GLOBAL=" + p.config(),
+		"GIT_CONFIG_SYSTEM=" + p.config(),
+		"GIT_ATTR_NOSYSTEM=1",
 		"GIT_NO_REPLACE_OBJECTS=1",
 		"GIT_GRAFT_FILE=" + os.DevNull,
 		"GIT_OPTIONAL_LOCKS=0",
 		"GIT_TERMINAL_PROMPT=0",
-		"LC_ALL=C",
+		"GIT_NO_LAZY_FETCH=1",
+		"GIT_ALLOW_PROTOCOL=",
+		"GIT_OBJECT_DIRECTORY=/real/objects",
+		"PATH=/bin",
 	}
-	if !reflect.DeepEqual(got, want) {
+	if runtime.GOOS == "windows" {
+		want = append(want, "TEMP="+p.tmp(), "TMP="+p.tmp(), "USERPROFILE="+p.home())
+		for _, key := range windowsEnv {
+			if v, ok := os.LookupEnv(key); ok {
+				want = append(want, key+"="+v)
+			}
+		}
+	}
+	if got := gitEnv(p, "/real/objects"); !reflect.DeepEqual(got, want) {
 		t.Errorf("gitEnv:\n got %q\nwant %q", got, want)
 	}
 }
@@ -114,6 +122,7 @@ func TestComputeIgnoresReplaceRefs(t *testing.T) {
 // shared parentless parent with head's tree makes that commit the merge base,
 // and the diff from it to head is empty.
 func TestComputeIgnoresGrafts(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	dir, base, head := addedLineRepo(t)
 	fake := git(t, dir, "commit-tree", head+"^{tree}", "-m", "fake")
@@ -151,6 +160,7 @@ func TestComputeIgnoresInheritedGitEnv(t *testing.T) {
 // The committed diff does not depend on the directory Compute starts in or on
 // diff.relative, in either mode.
 func TestComputeSubdirectoryIgnoresDiffRelative(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	dir := newRepo(t)
 	write(t, dir, "sub/a.go", "package sub\n")
@@ -187,11 +197,12 @@ func hasKey(m map[string]struct{}, k string) bool {
 	return ok
 }
 
-// With core.worktree pointing at another directory, Git would describe that
-// directory instead of the scanned one. The decoy links back to the same
-// repository, so Git works from it and would report the uncommitted line in
-// the scanned a.go as unchanged.
-func TestComputeRejectsForeignWorktree(t *testing.T) {
+// With core.worktree pointing at another directory, git reading the checkout's
+// configuration would describe that directory instead of the scanned one. The
+// configuration is not read, so the uncommitted line in the scanned a.go is
+// still seen.
+func TestComputeIgnoresForeignWorktree(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	dir, base, _ := addedLineRepo(t)
 	write(t, dir, "a.go", "package a\nconst k = 1\nconst uncommitted = 2\n")
@@ -199,15 +210,13 @@ func TestComputeRejectsForeignWorktree(t *testing.T) {
 	write(t, decoy, "a.go", "package a\nconst k = 1\n")
 	write(t, decoy, ".git", "gitdir: "+filepath.Join(dir, ".git")+"\n")
 	git(t, dir, "config", "core.worktree", decoy)
-	res, err := Compute(context.Background(), Options{Dir: dir, Base: base})
-	if err == nil {
-		t.Fatalf("expected an error, got lines %v", res.Lines)
-	}
+	wantWholeFileNew(t, compute(t, Options{Dir: dir, Base: base}), "a.go")
 }
 
 // A file whose committed lines are new, then missing or unreadable when
 // Compute compares the checkout, keeps all of its lines.
 func TestComputeMissingAtCompareKeepsLines(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	t.Run("removed", func(t *testing.T) {
 		dir, base, head := addedLineRepo(t)
@@ -281,13 +290,13 @@ func TestMatchesBlobRejectsSwappedPath(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.swap == nil {
-				if !matchesBlob(root, "a", info, blobID(old)) || matchesBlob(root, "a", info, blobID(want)) {
+				if !matchesBlob(context.Background(), root, "a", info, blobID(old)) || matchesBlob(context.Background(), root, "a", info, blobID(want)) {
 					t.Error("unswapped file judged wrongly")
 				}
 				return
 			}
 			tc.swap(t, dir)
-			if matchesBlob(root, "a", info, blobID(want)) {
+			if matchesBlob(context.Background(), root, "a", info, blobID(want)) {
 				t.Error("swapped path matched the blob")
 			}
 		})
@@ -296,6 +305,7 @@ func TestMatchesBlobRejectsSwappedPath(t *testing.T) {
 
 // A touched path without an added line is present with an empty set.
 func TestComputeTouchedPathsWithoutLines(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	dir := newRepo(t)
 	write(t, dir, "old.pfx", numbered(20, "bundle"))
@@ -325,6 +335,7 @@ func TestComputeTouchedPathsWithoutLines(t *testing.T) {
 // file lives under b/, which a parser that strips "b/" from an unprefixed
 // header would also misplace.
 func TestComputeIgnoresDiffPrefixConfig(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	for _, cfg := range [][2]string{
 		{"diff.noprefix", "true"},

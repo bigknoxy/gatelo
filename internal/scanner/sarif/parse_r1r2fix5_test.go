@@ -43,10 +43,10 @@ func TestBoundedRetry(t *testing.T) {
 			t.Fatalf("rule %q severity %q, want blocker from A", id, sev)
 		}
 	})
-	t.Run("9 shortened ids are past the bound, no rule", func(t *testing.T) {
-		id, sev := f4Parse(t, x3Doc(rule, "", `{"ruleId":"A/1/2/3/4/5/6/7/8/9",`+x3Loc+`}`))
-		if id != "A/1/2/3/4/5/6/7/8/9" || sev != model.SeverityMinor {
-			t.Fatalf("rule %q severity %q, want no rule (minor)", id, sev)
+	t.Run("9 shortened ids are past the bound, skipped as a failure", func(t *testing.T) {
+		r := parseStr(t, x3Doc(rule, "", `{"ruleId":"A/1/2/3/4/5/6/7/8/9",`+x3Loc+`}`), Options{})
+		if len(r.Findings) != 0 || len(r.Skipped) != 1 || !r.Skipped[0].Failure || !strings.Contains(r.Skipped[0].Reason, "nested too deeply") {
+			t.Fatalf("findings %+v skipped %+v", r.Findings, r.Skipped)
 		}
 	})
 	rules := `{"id":"A","properties":{"security-severity":"2"}},{"id":"A/","properties":{"security-severity":"9.5"}}`

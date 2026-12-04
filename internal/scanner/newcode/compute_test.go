@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -17,9 +18,21 @@ func needGit(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")
 	}
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_TERMINAL_PROMPT", "0")
+}
+
+// TestMain keeps the host's git configuration away from the git commands that
+// build fixtures. Setting it once leaves tests free to run in parallel.
+func TestMain(m *testing.M) {
+	for key, value := range map[string]string{
+		"GIT_CONFIG_GLOBAL":   os.DevNull,
+		"GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_TERMINAL_PROMPT": "0",
+	} {
+		if err := os.Setenv(key, value); err != nil {
+			panic(err)
+		}
+	}
+	os.Exit(m.Run())
 }
 
 func git(t *testing.T, dir string, args ...string) string {
@@ -49,6 +62,15 @@ func write(t *testing.T, dir, name, content string) {
 	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// writeExecutable writes a script that a test then runs. No process is forked
+// while the file is open for writing: a child of a parallel test would inherit
+// the descriptor and running the script could fail with "text file busy".
+func writeExecutable(path string, content []byte, mode os.FileMode) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	return os.WriteFile(path, content, mode)
 }
 
 func numbered(n int, prefix string) string {
@@ -93,6 +115,7 @@ func scenarioRepo(t *testing.T) (dir, base, head string) {
 }
 
 func TestComputeScenario(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	dir, base, head := scenarioRepo(t)
 	res := compute(t, Options{Dir: dir, Base: base, Head: head})
@@ -122,6 +145,7 @@ func TestComputeScenario(t *testing.T) {
 }
 
 func TestComputeTreatsBinaryDiffsAsText(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	dir := newRepo(t)
 	write(t, dir, "prod.env", "base\n")
@@ -144,6 +168,7 @@ func TestComputeTreatsBinaryDiffsAsText(t *testing.T) {
 }
 
 func TestComputeDiverged(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	dir := newRepo(t)
 	write(t, dir, "a.txt", numbered(5, "l"))
@@ -194,6 +219,7 @@ func TestComputeDiverged(t *testing.T) {
 }
 
 func TestComputeWorkingTree(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	dir := newRepo(t)
 	write(t, dir, ".gitignore", "ignored.txt\n")
@@ -243,6 +269,7 @@ func TestComputeWorkingTree(t *testing.T) {
 }
 
 func TestComputeUntrackedBigFile(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	dir := newRepo(t)
 	write(t, dir, "a", "a\n")
@@ -288,6 +315,7 @@ func TestComputeHostileRefs(t *testing.T) {
 }
 
 func TestComputeConfigTraps(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	dir, base, head := scenarioRepo(t)
 	write(t, dir, "untracked.txt", "u\n")
@@ -298,7 +326,7 @@ func TestComputeConfigTraps(t *testing.T) {
 
 	marker := filepath.Join(t.TempDir(), "ran")
 	script := filepath.Join(t.TempDir(), "ext.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch '"+marker+"'\nexit 1\n"), 0o755); err != nil {
+	if err := writeExecutable(script, []byte("#!/bin/sh\ntouch '"+marker+"'\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for k, v := range map[string]string{
@@ -348,6 +376,7 @@ func TestComputeConfigTraps(t *testing.T) {
 }
 
 func TestComputeShallow(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	src := newRepo(t)
 	write(t, src, "a", "1\n")
@@ -372,6 +401,7 @@ func TestComputeShallow(t *testing.T) {
 }
 
 func TestComputeUnrelatedHistories(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	dir := newRepo(t)
 	write(t, dir, "a", "1\n")
@@ -477,6 +507,7 @@ func TestCapWriter(t *testing.T) {
 }
 
 func TestComputeCheckoutConversion(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	dir := newRepo(t)
 	write(t, dir, ".gitattributes", "*.txt text eol=crlf\n")

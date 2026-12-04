@@ -170,6 +170,7 @@ func TestMatchCounts(t *testing.T) {
 
 // Compute fails when the patch, or the counts, are not the whole answer.
 func TestComputePatchNumstatMismatchIsError(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	const (
 		hunk1 = "@@ -2 +2 @@\n-line2\n+two\n"
@@ -234,6 +235,7 @@ func TestComputePatchNumstatMismatchIsError(t *testing.T) {
 // The sides of a type change are checked one by one: here the patch loses a
 // line on each, so that the difference in length stays right.
 func TestComputeTypeChangeSides(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	const (
 		delFull  = "diff --git a/t b/t\ndeleted file mode 120000\nindex 1111111..0000000\n--- a/t\n+++ /dev/null\n@@ -1 +0,0 @@\n-y\n\\ No newline at end of file\n"
@@ -266,6 +268,7 @@ func TestComputeTypeChangeSides(t *testing.T) {
 // Type changes of paths that look like pathspecs or options, and more of them
 // than one command line batch holds.
 func TestComputeManyTypeChanges(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	dir := newRepo(t)
 	names := []string{"*", "?", "[a]", "a", ":(top)x", ":!a", "-x", "--", "tab\there", "nl\nhere", "bad\xff", "q\" '"}
@@ -292,6 +295,7 @@ func TestComputeManyTypeChanges(t *testing.T) {
 
 // Two separated hunks in paths with unusual bytes pass the count check.
 func TestComputeOddPathsCounted(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	for _, format := range []string{"sha1", "sha256"} {
 		t.Run(format, func(t *testing.T) {
@@ -327,6 +331,7 @@ func TestComputeOddPathsCounted(t *testing.T) {
 // numstat ignores --text, so attributes and size limits that make git call a
 // file binary are overridden.
 func TestComputeCountsFilesGitCallsBinary(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	for _, format := range []string{"sha1", "sha256"} {
 		t.Run(format, func(t *testing.T) {
@@ -358,10 +363,15 @@ func TestComputeCountsFilesGitCallsBinary(t *testing.T) {
 				}
 			}
 
-			// .git/info/attributes cannot be overridden: fail, never guess.
-			write(t, dir, ".git/info/attributes", "txt binary\n")
-			if res, err := Compute(context.Background(), Options{Dir: dir, Base: base, Head: head}); err == nil || !strings.Contains(err.Error(), "binary") {
-				t.Errorf("info/attributes: result %v, error %v", res, err)
+			// .git/info/attributes is not read by git.
+			write(t, dir, ".git/info/attributes", "txt binary\nnul -diff\n")
+			for _, h := range []string{head, ""} {
+				res := compute(t, Options{Dir: dir, Base: base, Head: h})
+				for p, want := range map[string][]int{"nul": {2}, "txt": {2}, "moved2": {31}} {
+					if got := linesOf(res.Lines, p); !reflect.DeepEqual(got, want) {
+						t.Errorf("info/attributes, head %q, %s: lines = %v, want %v", h, p, got, want)
+					}
+				}
 			}
 		})
 	}

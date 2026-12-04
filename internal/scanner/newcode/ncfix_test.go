@@ -2,7 +2,6 @@ package newcode
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -14,6 +13,7 @@ import (
 // path must still be in the result, with an empty set, so that a path-only
 // finding counts as new while a finding on a retained line does not.
 func TestComputeDeletionOnlyKeepsPath(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	d := newRepo(t)
 	write(t, d, "bundle", "removed\nretained\n")
@@ -55,7 +55,7 @@ func fakeGitNoNameStatus(t *testing.T) string {
 	}
 	script := filepath.Join(t.TempDir(), "git-wrapper")
 	body := "#!/bin/sh\ncase \"$*\" in\n*--name-status*) exit 0 ;;\nesac\nexec '" + real + "' \"$@\"\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := writeExecutable(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return script

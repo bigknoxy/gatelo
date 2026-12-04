@@ -187,6 +187,14 @@ flowchart LR
 - **Not tested:** commit-graph forgery (it is switched off, not exercised), the Git path on Windows (including the null device as graft and order file), and real Gitleaks line numbers.
 - **The PR author still controls the gate** in serverless mode: `gatelo.yml`, the workflow and the scan step (§6.2).
 - **No signature verification** of engines.
+- **Scanner residuals (accepted for now):**
+  - Git metadata is taken from the checkout. An external gitdir or common directory (linked worktrees) and object alternates can point Git at files outside the root. The `.git` directory comes from the CI checkout, not from pull request content, so this is trusted; a hostile CI workspace is out of scope.
+  - Engine output paths are checked against directory handles cached during one scan. The guarantee depends on the checkout not changing during the scan and does not extend to later opens. Mounts and hard links inside the root are trusted.
+  - Paths in `--sarif` files get lexical normalisation only; no filesystem containment check. A later consumer that opens those paths must check them itself.
+  - On Linux, opening a checked subdirectory needs a usable `/proc` file descriptor path. Without procfs the engine run fails (exit `2`).
+  - The stderr checker receives at most the first part of an overlong line; the rest is dropped without notice to the checker.
+  - Notification text in error messages is sanitised (control, format and separator characters removed) and capped at 200 bytes, but can name paths outside the checkout.
+  - Warning, note and none SARIF notifications never fail a scan (a product decision); a result whose kind is not `fail` and whose level is `none` is never a failure.
 
 ---
 

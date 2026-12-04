@@ -6,7 +6,6 @@ package runner
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"gatelo/internal/scanner/model"
 	"gatelo/internal/scanner/sarif"
@@ -37,6 +37,12 @@ type Adapter interface {
 // usable severity in SARIF.
 type SeverityMapper interface {
 	Severity(model.Finding) model.Severity
+}
+
+// EngineSeverityMapper is implemented by adapters whose severity is reported
+// in engine-specific SARIF rule or result properties.
+type EngineSeverityMapper interface {
+	EngineSeverity(f model.Finding, o sarif.Origin) (model.Severity, error)
 }
 
 // RawPathReporter is implemented by adapters whose engine writes plain file
@@ -100,10 +106,16 @@ func Run(ctx context.Context, a Adapter, exe, root string, opts Options) Result 
 	if limit <= 0 {
 		limit = defaultStderrBytes
 	}
-	stderr := &tailBuffer{max: limit}
-	status, findings, err := run(ctx, a, exe, root, opts.Timeout, stderr, &res.Warnings)
+	tail := &tailBuffer{max: limit}
+	var lines *lineChecker
+	var stderr io.Writer = tail
+	if c, ok := a.(StderrChecker); ok {
+		lines = newLineChecker(c)
+		stderr = io.MultiWriter(tail, lines)
+	}
+	status, findings, err := run(ctx, a, exe, root, opts.Timeout, stderr, lines, &res.Warnings)
 	res.Duration = time.Since(start)
-	res.StderrTail = stderr.String()
+	res.StderrTail = tail.String()
 	res.Status = status
 	if err != nil {
 		res.Reason = err.Error()
@@ -113,7 +125,7 @@ func Run(ctx context.Context, a Adapter, exe, root string, opts Options) Result 
 	return res
 }
 
-func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration, stderr io.Writer, warnings *[]string) (Status, []model.Finding, error) {
+func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration, stderr io.Writer, lines *lineChecker, warnings *[]string) (Status, []model.Finding, error) {
 	fail := func(format string, args ...any) (Status, []model.Finding, error) {
 		return StatusFailed, nil, fmt.Errorf(format, args...)
 	}
@@ -165,7 +177,6 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 	cmd.Env = allowedEnv(os.Environ(), runtime.GOOS)
 	cmd.Stdin = nil // the null device: the engine reads EOF
 	cmd.Stdout = nil
-	cmd.Stderr = stderr
 	cmd.WaitDelay = waitDelay
 	isolate(cmd)
 
@@ -173,10 +184,24 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 	// that starts the process, so that thread must outlive the engine.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	waitErr := cmd.Run()
-	// Whatever happened, leave nothing of the engine's process group running,
-	// and do so before its output is read. The usual error is "no such process".
-	_ = killTree(cmd)
+	cut, waitErr := execute(cmd, stderr, lines != nil)
+	// A stderr check failure wins over everything that follows, exit 0 included.
+	if err := lines.finish(); err != nil {
+		return fail("engine stderr: %s", reasonText(err.Error()))
+	}
+	// Unchecked stderr is never a successful run, whatever the exit code.
+	if cut {
+		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			return StatusTimeout, nil, fmt.Errorf("exceeded the %s time limit", timeout)
+		}
+		if runCtx.Err() != nil {
+			return fail("cancelled: %w", runCtx.Err())
+		}
+		var exit *exec.ExitError
+		if waitErr == nil || errors.As(waitErr, &exit) {
+			return fail("engine stderr was not read to the end")
+		}
+	}
 	code := 0
 	if waitErr != nil {
 		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
@@ -204,14 +229,41 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 	if r, ok := a.(RawPathReporter); ok {
 		raw = r.RawPaths()
 	}
-	findings, sarifWarnings, err := readSARIF(out, root, a.Name(), raw)
+	doc, err := readSARIFDoc(out, root, a.Name(), raw)
 	if err != nil {
 		return fail("%w", err)
 	}
-	*warnings = append(*warnings, sarifWarnings...)
-	if m, ok := a.(SeverityMapper); ok {
+	*warnings = append(*warnings, doc.warnings...)
+	findings := doc.findings
+	if v, ok := a.(Validator); ok {
+		// R5 suppression clearing must stay after this call; when R5 lands it must add a regression test for that order.
+		vw, err := v.Validate(Validation{Root: root, Dir: dir, Findings: cloneFindings(findings), Notifications: doc.notifications})
+		for _, w := range vw {
+			*warnings = append(*warnings, sanitize(w))
+		}
+		if err != nil {
+			return fail("validation: %s", reasonText(err.Error()))
+		}
+	}
+	legacyMapper, hasLegacyMapper := a.(SeverityMapper)
+	engineMapper, hasEngineMapper := a.(EngineSeverityMapper)
+	if hasLegacyMapper && hasEngineMapper {
+		return fail("adapter implements two severity hooks")
+	}
+	if hasEngineMapper {
 		for i := range findings {
-			findings[i].Severity = m.Severity(findings[i])
+			severity, err := engineMapper.EngineSeverity(findings[i], doc.origins[i])
+			if err != nil {
+				return fail("engine severity: %w", err)
+			}
+			if !severity.Valid() {
+				return fail("engine severity mapper returned invalid severity %q", severity)
+			}
+			findings[i].Severity = severity
+		}
+	} else if hasLegacyMapper {
+		for i := range findings {
+			findings[i].Severity = legacyMapper.Severity(findings[i])
 		}
 	}
 	return StatusOK, findings, nil
@@ -221,31 +273,61 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 // unreadable file is an error, never an empty result. The returned warnings
 // describe findings that were kept but had a location dropped.
 func readSARIF(path, root, engine string, rawPaths bool) ([]model.Finding, []string, error) {
-	data, err := readSARIFFile(path)
+	doc, err := readSARIFDoc(path, root, engine, rawPaths)
 	if err != nil {
 		return nil, nil, err
+	}
+	return doc.findings, doc.warnings, nil
+}
+
+// sarifDoc is the checked content of one engine's SARIF output.
+type sarifDoc struct {
+	findings      []model.Finding
+	warnings      []string
+	notifications []sarif.Notification // warning, note and none, for Validator
+	origins       []sarif.Origin       // SARIF details aligned with findings
+}
+
+// readSARIFDoc is readSARIF, also returning the notifications for Validator.
+func readSARIFDoc(path, root, engine string, rawPaths bool) (sarifDoc, error) {
+	data, err := readSARIFFile(path)
+	if err != nil {
+		return sarifDoc{}, err
 	}
 	// LocalPaths: the engine ran on this machine, so a backslash is a path
 	// separator only on Windows. Every engine gets this, not only raw ones.
-	parsed, err := sarif.Parse(bytes.NewReader(data), sarif.Options{Root: root, EngineID: engine, MaxBytes: maxSARIFBytes, RawPaths: rawPaths, LocalPaths: true})
+	parsed, err := sarif.Parse(bytes.NewReader(data), sarif.Options{Root: root, EngineID: engine, MaxBytes: maxSARIFBytes, RawPaths: rawPaths, LocalPaths: true, Invocations: true})
 	if err != nil {
-		return nil, nil, fmt.Errorf("SARIF output: %w", err)
+		return sarifDoc{}, fmt.Errorf("SARIF output: %w", err)
 	}
-	var shape struct {
-		Runs []json.RawMessage `json:"runs"`
+	if err := validateOriginAlignment(parsed.Findings, parsed.Origins); err != nil {
+		return sarifDoc{}, err
 	}
-	if err := json.Unmarshal(data, &shape); err != nil {
-		return nil, nil, fmt.Errorf("SARIF output: %w", err)
+	if parsed.RunCount == 0 {
+		return sarifDoc{}, errors.New("SARIF output contains no runs")
 	}
-	if len(shape.Runs) == 0 {
-		return nil, nil, errors.New("SARIF output contains no runs")
+	if parsed.ExternalResults {
+		return sarifDoc{}, errors.New("SARIF output refers to results in externalPropertyFileReferences, which are not supported")
 	}
 	if n := len(parsed.Skipped); n > 0 {
-		return nil, nil, fmt.Errorf("SARIF output: %d result(s) could not be imported (first: %s)", n, sanitize(parsed.Skipped[0].Reason))
+		return sarifDoc{}, fmt.Errorf("SARIF output: %d result(s) could not be imported (first: %s)", n, sanitize(parsed.Skipped[0].Reason))
 	}
-	warnings, err := validateFindingPaths(root, parsed.Findings, parsed.Notifications, parsed.DroppedSecondaryLocations)
+	var errorNotifications []sarif.Notification
+	for _, n := range parsed.Notifications {
+		if n.Level == "error" {
+			errorNotifications = append(errorNotifications, n)
+		}
+	}
+	warnings, err := validateFindingPaths(root, parsed.Findings, errorNotifications, parsed.DroppedSecondaryLocations)
 	if err != nil {
-		return nil, nil, err
+		return sarifDoc{}, err
+	}
+	if err := notificationFailure(parsed); err != nil {
+		return sarifDoc{}, err
+	}
+	// Checked after the failures above, so their more specific reasons win.
+	if parsed.OtherNotificationsOverflow {
+		return sarifDoc{}, errors.New("SARIF output has too many warning, note and none notifications to keep them all")
 	}
 	for i := range parsed.Findings {
 		for k, v := range parsed.Findings[i].Fingerprints {
@@ -254,7 +336,82 @@ func readSARIF(path, root, engine string, rawPaths bool) ([]model.Finding, []str
 			}
 		}
 	}
-	return parsed.Findings, warnings, nil
+	return sarifDoc{findings: parsed.Findings, warnings: warnings, notifications: parsed.OtherNotifications, origins: parsed.Origins}, nil
+}
+
+func validateOriginAlignment(findings []model.Finding, origins []sarif.Origin) error {
+	if len(origins) != len(findings) {
+		return fmt.Errorf("SARIF output: %d origin(s) for %d finding(s)", len(origins), len(findings))
+	}
+	return nil
+}
+
+// notificationFailure reports unsuccessful invocations and error notifications.
+func notificationFailure(parsed *sarif.Result) error {
+	var count int
+	var message string
+	var paths []string
+	seen := make(map[string]bool)
+	for _, n := range parsed.Notifications {
+		if n.Level != "error" {
+			continue
+		}
+		count++
+		if count == 1 {
+			message = reasonText(n.Message)
+		}
+		for _, p := range n.Paths {
+			if !seen[p] {
+				seen[p] = true
+				paths = append(paths, p)
+			}
+		}
+	}
+	if !parsed.ExecutionFailed && count == 0 {
+		return nil
+	}
+	var parts []string
+	if parsed.ExecutionFailed {
+		parts = append(parts, "tool reported unsuccessful execution")
+	}
+	if count > 0 {
+		detail := fmt.Sprintf("%d error notification(s)", count)
+		if message != "" {
+			detail += ", first: " + message
+		}
+		parts = append(parts, detail)
+	}
+	if len(paths) > 0 {
+		shown := paths
+		if len(shown) > 5 {
+			shown = shown[:5]
+		}
+		clean := make([]string, len(shown))
+		for i, p := range shown {
+			clean[i] = reasonText(p)
+		}
+		detail := "paths: " + strings.Join(clean, ", ")
+		if len(paths) > len(shown) {
+			detail += fmt.Sprintf(" and %d more", len(paths)-len(shown))
+		}
+		parts = append(parts, detail)
+	}
+	return fmt.Errorf("SARIF output: %s", strings.Join(parts, "; "))
+}
+
+// reasonText bounds untrusted text and strips terminal control characters.
+func reasonText(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == 0x2028 || r == 0x2029 || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Variation_Selector, r) {
+			return -1
+		}
+		return r
+	}, sanitize(s))
+	r := []rune(s)
+	if len(r) > 200 {
+		r = r[:200]
+	}
+	return string(r)
 }
 
 // errSARIFTooLarge reports SARIF output beyond maxSARIFBytes.

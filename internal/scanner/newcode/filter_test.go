@@ -21,7 +21,7 @@ func filteredClone(t *testing.T, baseContent, headContent, clean, smudge string)
 	}
 	script := func(body string) string {
 		p := filepath.Join(t.TempDir(), "filter.sh")
-		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+		if err := writeExecutable(p, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		return "'" + p + "'"
@@ -59,6 +59,7 @@ func wantWholeFileNew(t *testing.T, res *Result, path string) {
 }
 
 func TestComputeCleanFilterKeepsAddedLine(t *testing.T) {
+	t.Parallel()
 	dir, base := cleanFilterClone(t)
 	res := compute(t, Options{Dir: dir, Base: base})
 	if !res.Lines.Has("secret.env", 4) {
@@ -71,6 +72,7 @@ func TestComputeCleanFilterKeepsAddedLine(t *testing.T) {
 // file to a pointer) never decides the result: the committed added line 4 is
 // new and lines 1-3, unchanged since base, are not.
 func TestComputeCleanFilterNotApplied(t *testing.T) {
+	t.Parallel()
 	dir, base := cleanFilterClone(t)
 	res := compute(t, Options{Dir: dir, Base: base})
 	if got := linesOf(res.Lines, "secret.env"); !reflect.DeepEqual(got, []int{4}) {
@@ -79,6 +81,7 @@ func TestComputeCleanFilterNotApplied(t *testing.T) {
 }
 
 func TestComputeSmudgedFileWholeFileNew(t *testing.T) {
+	t.Parallel()
 	dir, base := filteredClone(t, "one\ntwo\n", "one\ntwo\n", "sed '/^TOKEN=/d'", "cat\necho TOKEN=placeholder")
 	if got, err := os.ReadFile(filepath.Join(dir, "secret.env")); err != nil || string(got) != "one\ntwo\nTOKEN=placeholder\n" {
 		t.Fatalf("precondition: checkout %q %v", got, err)

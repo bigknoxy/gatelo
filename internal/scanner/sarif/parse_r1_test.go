@@ -93,11 +93,11 @@ func TestNotificationsBothArrays(t *testing.T) {
 	doc := notifDoc(`{"executionSuccessful":true,` +
 		`"toolExecutionNotifications":[{"level":"error","message":{"text":"  boom  "},` +
 		`"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/a.go"}}}]}],` +
-		`"toolConfigurationNotifications":[{"message":{"text":"no level"}}]}`)
+		`"toolConfigurationNotifications":[{"level":"error","message":{"text":"config"}}]}`)
 	res := parseStr(t, doc, Options{Root: "/repo", Invocations: true})
 	want := []Notification{
 		{Level: "error", Message: "boom", Paths: []string{"src/a.go"}},
-		{Level: "warning", Message: "no level"},
+		{Level: "error", Message: "config"},
 	}
 	if !reflect.DeepEqual(res.Notifications, want) {
 		t.Fatalf("got %+v\nwant %+v", res.Notifications, want)
@@ -120,6 +120,12 @@ func TestNotificationLevels(t *testing.T) {
 			}
 			doc := notifDoc(`{"toolConfigurationNotifications":[{` + lv + `"message":{"text":"m"}}]}`)
 			res := parseStr(t, doc, Options{Invocations: true})
+			if tc.want != "error" {
+				if len(res.Notifications) != 0 {
+					t.Fatalf("ignored level %q yielded %+v", tc.want, res.Notifications)
+				}
+				return
+			}
 			if len(res.Notifications) != 1 || res.Notifications[0].Level != tc.want {
 				t.Fatalf("got %+v want level %q", res.Notifications, tc.want)
 			}

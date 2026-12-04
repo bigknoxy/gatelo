@@ -183,7 +183,7 @@ func fakeGitOutputOver(t *testing.T, real, marker, output string) string {
 	}
 	script := filepath.Join(dir, "git-wrapper")
 	body := "#!/bin/sh\ncase \"$*\" in\n*" + marker + "*) exec cat '" + data + "' ;;\nesac\nexec '" + real + "' \"$@\"\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := writeExecutable(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return script
@@ -191,6 +191,7 @@ func fakeGitOutputOver(t *testing.T, real, marker, output string) string {
 
 // Incomplete or unknown output from either diff is an error from Compute.
 func TestComputeIncompleteOutputIsError(t *testing.T) {
+	t.Parallel()
 	needGit(t)
 	dir := newRepo(t)
 	base := commitEntries(t, dir, []entry{file("a", "old\n"), file("t", "x\n")})
