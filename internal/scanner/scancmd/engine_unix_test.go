@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"gatelo/internal/scanner/engines"
 )
 
 // Without a handler the signal kills this test binary, which fails the test.
@@ -49,7 +51,7 @@ func TestEngineCancelledAfterSuccess(t *testing.T) {
 	fakeEngine(t, emit(leakSARIF))
 	engine := provision
 	stderr := &signalOnEngineStatus{t: t}
-	stubProvision(t, func(ctx context.Context, name string) (string, string, error) {
+	stubProvision(t, func(ctx context.Context, name string) (engines.Provisioned, error) {
 		stderr.ctx = ctx
 		return engine(ctx, name)
 	})

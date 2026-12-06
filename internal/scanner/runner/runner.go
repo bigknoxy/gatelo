@@ -106,6 +106,22 @@ type Options struct {
 	Version     string        // engine version from engines.lock, copied to the result
 	Timeout     time.Duration // 0 means DefaultTimeout
 	StderrBytes int           // size of the retained stderr tail; 0 means 8 KiB
+
+	// Interpreter and Entry launch a script engine; set both or neither. With
+	// them the exe given to Run must be empty, Entry takes its place in the
+	// adapter's Argv (which must return it as argv[0]) and the process is
+	// [Interpreter, interpreter flags..., Entry, argv[1:]...]. Both must be
+	// clean absolute paths. See interpreterFlags for the flags.
+	Interpreter string
+	Entry       string
+	// InstallDir is the engine's install directory. It is required with Entry,
+	// which must lie inside it.
+	InstallDir string
+	// Runtimes maps each provisioned runtime to its absolute install
+	// directory. It is passed to an EnvProvider. With Entry it must hold exactly
+	// the runtime of Interpreter, whose name selects the flags. An engine
+	// launched by its own executable may have one too (a toolchain).
+	Runtimes map[string]string
 }
 
 // Result is the outcome of Run. Findings, Coverage and Partial are only set
@@ -150,7 +166,8 @@ func CheckApplies(a Adapter, root string) (Result, bool) {
 	return res, true
 }
 
-// Run executes the engine at exe against the directory root.
+// Run executes the engine at exe against the directory root. For a script
+// engine exe is empty and opts names the Interpreter and Entry.
 func Run(ctx context.Context, a Adapter, exe, root string, opts Options) Result {
 	res := Result{Engine: a.Name(), Version: opts.Version, Status: StatusFailed}
 	start := time.Now()
@@ -166,7 +183,7 @@ func Run(ctx context.Context, a Adapter, exe, root string, opts Options) Result 
 		stderr = io.MultiWriter(tail, lines)
 	}
 	var coverage Coverage
-	status, findings, err := run(ctx, a, exe, root, opts.Timeout, stderr, lines, &res.Warnings, &coverage)
+	status, findings, err := run(ctx, a, exe, root, opts, stderr, lines, &res.Warnings, &coverage)
 	res.Duration = time.Since(start)
 	res.StderrTail = tail.String()
 	res.Status = status
@@ -180,21 +197,40 @@ func Run(ctx context.Context, a Adapter, exe, root string, opts Options) Result 
 	return res
 }
 
-func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration, stderr io.Writer, lines *lineChecker, warnings *[]string, coverage *Coverage) (Status, []model.Finding, error) {
+func run(ctx context.Context, a Adapter, exe, root string, opts Options, stderr io.Writer, lines *lineChecker, warnings *[]string, coverage *Coverage) (Status, []model.Finding, error) {
 	fail := func(format string, args ...any) (Status, []model.Finding, error) {
 		return StatusFailed, nil, fmt.Errorf(format, args...)
 	}
+	timeout := opts.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
+	if err := checkLaunch(exe, opts); err != nil {
+		return fail("launch: %w", err)
+	}
+	interpreted := opts.Entry != ""
 	// The process runs in root, so relative paths would change meaning.
-	exe, err := filepath.Abs(exe)
-	if err != nil {
-		return fail("executable: %w", err)
+	var err error
+	if !interpreted {
+		if exe, err = filepath.Abs(exe); err != nil {
+			return fail("executable: %w", err)
+		}
 	}
 	root, err = filepath.Abs(root)
 	if err != nil {
 		return fail("root: %w", err)
+	}
+	// engineDir is where the engine is installed; target is what the adapter is
+	// given as its executable.
+	target, engineDir := exe, filepath.Dir(exe)
+	var prefix []string // put before the adapter's command line
+	if interpreted {
+		flags, err := interpreterLaunch(root, opts)
+		if err != nil {
+			return fail("launch: %w", err)
+		}
+		target, engineDir = opts.Entry, opts.InstallDir
+		prefix = append([]string{opts.Interpreter}, flags...)
 	}
 	dir, err := os.MkdirTemp("", "gatelo-engine-*") // created 0700
 	if err != nil {
@@ -222,15 +258,23 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 	}
 	env := allowedEnv(os.Environ(), runtime.GOOS)
 	if p, ok := a.(EnvProvider); ok {
-		env, err = providedEnv(p, env, exe, EnvInput{Dir: dir}) // no runtimes are provisioned yet
+		env, err = providedEnv(p, env, engineDir, EnvInput{Dir: dir, Runtimes: copyRuntimes(opts.Runtimes)})
 		if err != nil {
 			return fail("environment: %s", reasonText(err.Error()))
 		}
 	}
 
-	argv := a.Argv(exe, root, out)
+	argv := a.Argv(target, root, out)
 	if len(argv) == 0 {
 		return fail("adapter returned an empty command line")
+	}
+	if interpreted {
+		// Anything else in front would be run by the interpreter instead of
+		// the verified entry, or be read as one of its options.
+		if argv[0] != opts.Entry {
+			return fail("adapter command line does not start with the engine entry")
+		}
+		argv = append(prefix, argv...)
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -382,12 +426,12 @@ func run(ctx context.Context, a Adapter, exe, root string, timeout time.Duration
 }
 
 // providedEnv returns base with the variables of p merged into it. A PATH from
-// p may name only directories inside a runtime of in or inside the engine
-// directory: the directory of exe, the absolute path of the provisioned engine
-// that the adapter is given as argv[0]. The adapter's own command line does not
-// widen it. The directories are fixed before p runs.
-func providedEnv(p EnvProvider, base []string, exe string, in EnvInput) ([]string, error) {
-	dirs := []string{filepath.Dir(exe)}
+// p may name only directories inside a runtime of in or inside engineDir: the
+// directory of the provisioned executable, or the install directory of a script
+// engine. The adapter's own command line does not widen it. The directories are
+// fixed before p runs.
+func providedEnv(p EnvProvider, base []string, engineDir string, in EnvInput) ([]string, error) {
+	dirs := []string{engineDir}
 	for _, d := range in.Runtimes {
 		dirs = append(dirs, d)
 	}

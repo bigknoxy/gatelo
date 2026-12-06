@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"gatelo/internal/scanner/engines"
 )
 
 // fakeEngine replaces provisioning with a shell script run in place of the
@@ -26,14 +28,14 @@ func fakeEngine(t *testing.T, body string) *int {
 		t.Fatal(err)
 	}
 	calls := new(int)
-	stubProvision(t, func(context.Context, string) (string, string, error) {
+	stubProvision(t, func(context.Context, string) (engines.Provisioned, error) {
 		*calls++
-		return exe, "1.2.3", nil
+		return engines.Provisioned{Version: "1.2.3", Exe: exe}, nil
 	})
 	return calls
 }
 
-func stubProvision(t *testing.T, f func(context.Context, string) (string, string, error)) {
+func stubProvision(t *testing.T, f func(context.Context, string) (engines.Provisioned, error)) {
 	t.Helper()
 	old := provision
 	provision = f
@@ -52,9 +54,9 @@ func scan(args ...string) (int, string, string) {
 
 func TestEngineUnknownName(t *testing.T) {
 	root, _ := testRepo(t)
-	stubProvision(t, func(context.Context, string) (string, string, error) {
+	stubProvision(t, func(context.Context, string) (engines.Provisioned, error) {
 		t.Error("provisioned")
-		return "", "", errors.New("no")
+		return engines.Provisioned{}, errors.New("no")
 	})
 	code, out, errs := scan("--local", "--root", root, "--engine", "gitleaks", "--engine", "nope")
 	if code != 2 || out != "" || !strings.Contains(errs, `unknown engine "nope"`) || !strings.Contains(errs, "Usage:") {
@@ -150,8 +152,8 @@ func TestEngineFailureSkipsGate(t *testing.T) {
 
 func TestEngineProvisionFailureSkipsGate(t *testing.T) {
 	root, _ := testRepo(t)
-	stubProvision(t, func(context.Context, string) (string, string, error) {
-		return "", "1.2.3", errors.New("checksum boom")
+	stubProvision(t, func(context.Context, string) (engines.Provisioned, error) {
+		return engines.Provisioned{Version: "1.2.3"}, errors.New("checksum boom")
 	})
 	write(t, root, "gatelo.yml", "version: 1\ngate: {conditions: []}\n")
 	code, out, errs := scan("--local", "--root", root, "--engine", "gitleaks")

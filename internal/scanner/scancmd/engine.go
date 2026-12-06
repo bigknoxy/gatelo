@@ -21,8 +21,8 @@ import (
 // adapters lists the engines --engine accepts.
 var adapters = []runner.Adapter{gitleaks.Adapter{}}
 
-// provision returns the verified executable and pinned version of an engine.
-// It is a variable so tests can substitute a fake engine.
+// provision returns the verified install of an engine. On an error only Version
+// may be set. It is a variable so tests can substitute a fake engine.
 var provision = provisionPinned
 
 func selectEngines(names []string) ([]runner.Adapter, error) {
@@ -53,25 +53,43 @@ func cacheDir() (string, error) {
 	return filepath.Join(d, "gatelo", "engines"), nil
 }
 
-func provisionPinned(ctx context.Context, name string) (string, string, error) {
+func provisionPinned(ctx context.Context, name string) (engines.Provisioned, error) {
+	var none engines.Provisioned
 	lock, err := engines.ParseLock(gatelo.EnginesLock, engines.ParseOptions{})
 	if err != nil {
-		return "", "", err
+		return none, err
 	}
 	e := lock.Engine(name)
 	if e == nil {
-		return "", "", fmt.Errorf("%w: %s", engines.ErrEngineNotFound, name)
+		return none, fmt.Errorf("%w: %s", engines.ErrEngineNotFound, name)
 	}
+	failed := engines.Provisioned{Version: e.Version} // for the failure report
 	dir, err := cacheDir()
 	if err != nil {
-		return "", e.Version, err
+		return failed, err
 	}
 	m, err := engines.New(lock, engines.Options{CacheDir: dir})
 	if err != nil {
-		return "", e.Version, err
+		return failed, err
 	}
-	exe, err := m.Ensure(ctx, name)
-	return exe, e.Version, err
+	p, err := m.Provision(ctx, name)
+	if err != nil {
+		return failed, err
+	}
+	return p, nil
+}
+
+// launch turns a provisioned engine into the arguments of runner.Run. Only a
+// script engine (Entry set) is launched through the runtime's interpreter; a
+// native engine that requires a toolchain runs its own executable and only
+// learns where the runtime is.
+func launch(p engines.Provisioned) (string, runner.Options) {
+	o := runner.Options{Version: p.Version, Runtimes: p.Runtimes}
+	if p.Entry == "" {
+		return p.Exe, o
+	}
+	o.Interpreter, o.Entry, o.InstallDir = p.Interpreter, p.Entry, p.Dir
+	return p.Exe, o
 }
 
 // runEngines runs each engine in turn. An engine that is not applicable to the
@@ -112,12 +130,13 @@ func runEngines(selected []runner.Adapter, root string, stderr io.Writer) ([]mod
 			}
 		}
 		start := time.Now()
-		exe, version, err := provision(ctx, a.Name())
+		p, err := provision(ctx, a.Name())
 		var r runner.Result
 		if err != nil {
-			r = runner.Result{Engine: a.Name(), Version: version, Status: runner.StatusFailed, Duration: time.Since(start), Reason: "provisioning: " + err.Error()}
+			r = runner.Result{Engine: a.Name(), Version: p.Version, Status: runner.StatusFailed, Duration: time.Since(start), Reason: "provisioning: " + err.Error()}
 		} else {
-			r = runner.Run(ctx, a, exe, root, runner.Options{Version: version})
+			exe, opts := launch(p)
+			r = runner.Run(ctx, a, exe, root, opts)
 		}
 		v := r.Version
 		if v == "" {

@@ -240,12 +240,12 @@ func TestR8HookCannotWidenPath(t *testing.T) {
 		return []string{"PATH=" + outside}, nil
 	}}
 	in := EnvInput{Runtimes: map[string]string{"go": r8abs(t, "/rt/go")}}
-	if _, err := providedEnv(a, nil, r8abs(t, "/cache/engine/exe"), in); err == nil {
+	if _, err := providedEnv(a, nil, r8abs(t, "/cache/engine"), in); err == nil {
 		t.Fatal("PATH widened by the hook")
 	}
 	for _, dir := range []string{"/rt/go/bin", "/cache/engine"} {
 		a.env = func(EnvInput) ([]string, error) { return []string{"PATH=" + r8abs(t, dir)}, nil }
-		if _, err := providedEnv(a, nil, r8abs(t, "/cache/engine/exe"), in); err != nil {
+		if _, err := providedEnv(a, nil, r8abs(t, "/cache/engine"), in); err != nil {
 			t.Error(err)
 		}
 	}

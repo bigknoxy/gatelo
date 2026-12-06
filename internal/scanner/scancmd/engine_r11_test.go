@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"gatelo/internal/scanner/engines"
 	"gatelo/internal/scanner/runner"
 )
 
@@ -73,9 +74,9 @@ func writeShellEngine(t *testing.T, body string) string {
 func TestNotApplicableEngineIsNotProvisioned(t *testing.T) {
 	root, _ := testRepo(t)
 	calls := new(int)
-	stubProvision(t, func(context.Context, string) (string, string, error) {
+	stubProvision(t, func(context.Context, string) (engines.Provisioned, error) {
 		*calls++
-		return "", "", errors.New("must not be provisioned")
+		return engines.Provisioned{}, errors.New("must not be provisioned")
 	})
 	stubAdapters(t, []runner.Adapter{notApplicableEngine{name: "gosec", reason: "no Go files"}})
 	code, out, errs := scan("--local", "--root", root, "--engine", "gosec")
@@ -95,9 +96,9 @@ func TestNotApplicableEngineIsNotProvisioned(t *testing.T) {
 func TestAppliesErrorFailsScan(t *testing.T) {
 	root, _ := testRepo(t)
 	calls := new(int)
-	stubProvision(t, func(context.Context, string) (string, string, error) {
+	stubProvision(t, func(context.Context, string) (engines.Provisioned, error) {
 		*calls++
-		return "", "", nil
+		return engines.Provisioned{}, nil
 	})
 	stubAdapters(t, []runner.Adapter{applyingEngine{name: "gosec"}})
 	code, out, errs := scan("--local", "--root", root, "--engine", "gosec")
@@ -123,9 +124,9 @@ func TestNotApplicableNextEngineRuns(t *testing.T) {
 	write(t, root, "gatelo.yml", "version: 1\ngate: {conditions: []}\n")
 	exe := writeShellEngine(t, emit(leakSARIF))
 	calls := new(int)
-	stubProvision(t, func(context.Context, string) (string, string, error) {
+	stubProvision(t, func(context.Context, string) (engines.Provisioned, error) {
 		*calls++
-		return exe, "1.2.3", nil
+		return engines.Provisioned{Version: "1.2.3", Exe: exe}, nil
 	})
 	stubAdapters(t, []runner.Adapter{
 		notApplicableEngine{name: "gosec", reason: "no Go files"},
@@ -154,9 +155,9 @@ func TestNotApplicableNextEngineRuns(t *testing.T) {
 func TestNotApplicableSummaryLine(t *testing.T) {
 	root, _ := testRepo(t)
 	calls := new(int)
-	stubProvision(t, func(context.Context, string) (string, string, error) {
+	stubProvision(t, func(context.Context, string) (engines.Provisioned, error) {
 		*calls++
-		return "", "", nil
+		return engines.Provisioned{}, nil
 	})
 	stubAdapters(t, []runner.Adapter{notApplicableEngine{name: "gosec", reason: "no Go files"}})
 	code, out, errs := scan("--local", "--root", root, "--engine", "gosec")
@@ -181,9 +182,9 @@ func TestEngineWithoutAppliesRuns(t *testing.T) {
 	write(t, root, "gatelo.yml", "version: 1\ngate: {conditions: []}\n")
 	exe := writeShellEngine(t, emit(leakSARIF))
 	calls := new(int)
-	stubProvision(t, func(context.Context, string) (string, string, error) {
+	stubProvision(t, func(context.Context, string) (engines.Provisioned, error) {
 		*calls++
-		return exe, "1.2.3", nil
+		return engines.Provisioned{Version: "1.2.3", Exe: exe}, nil
 	})
 	stubAdapters(t, []runner.Adapter{plainEngine{name: "gitleaks"}})
 	code, out, errs := scan("--local", "--root", root, "--engine", "gitleaks")

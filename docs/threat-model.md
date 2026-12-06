@@ -140,7 +140,8 @@ flowchart LR
 
 **What it does**
 - Verifies the engine's size and SHA-256 against the embedded `engines.lock` before it is used.
-- The engine manager can also provision a pinned runtime and a file-set engine ([spec](engines-lock.md#provisioning-managerprovision)): every file is checked by size and SHA-256, a failure leaves no completed install, npm members must stay under `package/`, and a file-set install is re-hashed in full before reuse. **`scan` does not use this yet**, no runtime is pinned, and it has been tested with a loopback server only.
+- The engine manager can also provision a pinned runtime and a file-set engine ([spec](engines-lock.md#provisioning-managerprovision)): every file is checked by size and SHA-256, a failure leaves no completed install, npm members must stay under `package/`, and a file-set install is re-hashed in full before reuse. `scan` uses it, but no runtime or script engine is pinned, and it has been tested with loopback servers and fake engines only.
+- Launches a script engine as `[interpreter, flags, entry, arguments]` ([spec](engines-lock.md#launching-a-script-engine)). The flags are fixed per runtime (Python `-I -S -B`, Node `--no-addons --no-global-search-paths` plus an embedded bootstrap that limits `require` to `node_modules` at or below the install, checked byte for byte before each launch) so that the interpreter does not load code from the analysed tree, the user site or global module directories; no `PYTHON*` or `NODE_*` variable is passed. The entry must lie inside the engine install and the interpreter inside the runtime install, links resolved, and neither install may lie inside the analysed root. A native engine that requires a runtime runs its own executable.
 - Gives the engine an allow-listed environment: `PATH`, `HOME`, `TMPDIR`, `TEMP`, `TMP`, `LANG`, `LC_ALL`, and `SystemRoot` on Windows. CI tokens and engine configuration variables are not passed.
 - Writes the engine's output to a private temporary directory that must lie outside the analysed root.
 - Stops the engine after 10 minutes. On Unix it runs the engine in its own process group and kills that group on timeout, on interrupt, `SIGTERM` or `SIGHUP`, and after every exit, successful or not. On Linux the engine process also gets `SIGKILL` if `gatelo` itself is killed. This is cleanup hygiene, not containment: a process can leave the group.
@@ -187,6 +188,7 @@ flowchart LR
   - Attributes from `.gitattributes`, the global attributes file and the system attributes file are ignored. `.git/info/attributes` cannot be overridden: if it marks a changed file as binary, the scan exits `2`.
 - **Not tested:** commit-graph forgery (it is switched off, not exercised), the Git path on Windows (including the null device as graft and order file), and real Gitleaks line numbers.
 - **The PR author still controls the gate** in serverless mode: `gatelo.yml`, the workflow and the scan step (§6.2).
+- **Script engine isolation is only the interpreter's flags.** The entry script and the installed packages are trusted code. Node `require` is confined to the install by the bootstrap, but ES module loading and `import()` are not, and `package.json` lookups are not; the bootstrap refuses entries other than `.js`/`.cjs`. No pinned runtime has been run through this launch.
 - **No signature verification** of engines.
 - **Reused archive installs, runtimes included,** have only their executable re-hashed; other files are checked by type, size and mode.
 - **Scanner residuals (accepted for now):**

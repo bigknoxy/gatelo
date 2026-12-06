@@ -46,7 +46,7 @@ Rules enforced at parse time:
 
 ## Schema 2
 
-Schema 2 adds runtimes, `requires` and file-set artifacts. Everything above still applies. `Manager.Provision` installs them (see [Provisioning](#provisioning-managerprovision)); `gatelo scan` does not call it yet, and the committed lock is schema 1.
+Schema 2 adds runtimes, `requires` and file-set artifacts. Everything above still applies. `Manager.Provision` installs them (see [Provisioning](#provisioning-managerprovision)); `gatelo scan` uses it, and the committed lock is schema 1.
 
 ```json
 {
@@ -135,6 +135,17 @@ On a version bump, recompute every size and digest, compare with the release's c
 8. **Reuse.** An existing install of a set is trusted only if it passes the checks of step 6 above **and every file's SHA-256 matches the manifest**. Otherwise it is deleted and rebuilt. In a set's manifest the `executable` field names the first `unpack: none` file in `dest` order, so engines that differ only in `entry` share one install.
 
 Wheels are only unzipped: no `.data` directory handling, entry-point scripts, `RECORD` check or compilation. npm packages get no `bin` links, lifecycle scripts or dependency resolution; every dependency must be its own file in the set.
+
+## Launching a script engine
+
+`gatelo scan` runs an archive engine's own executable, whether or not it requires a runtime; an adapter can learn the runtime's install directory (for a toolchain). A file set is started as `[Interpreter, flags, Entry, arguments]` with the analysed root as working directory. The runtime's name selects the flags, so only these runtime names can run a file set:
+
+| Runtime name | Flags | Effect |
+|---|---|---|
+| `python` | `-I -S -B` | ignores `PYTHON*` variables; no user site, working directory or script directory on `sys.path`; no `site` module (no `.pth`, `sitecustomize` or `site-packages`), so the entry script must add its install's `site/` itself; writes no bytecode into the verified install |
+| `node` | `--no-addons --no-global-search-paths`, then an embedded bootstrap | no native addons; no `$HOME/.node_modules`, `$HOME/.node_libraries` or global library directory. Those flags do not stop the walk up through every ancestor `node_modules` (the cache is under the home directory, so `~/node_modules` would load), so the process is `[node, flags, bootstrap, install directory, entry, ...]`: the bootstrap, embedded in the binary and written read-only beside the install as `.gatelo-node-bootstrap-<digest>.js`, limits CommonJS resolution to `node_modules` directories at or below the install, clears the global paths, and starts the entry with an argv as if launched directly. A bootstrap file that differs from the embedded bytes, or is not a regular file, fails the run and is never overwritten. The entry must be `.js` or `.cjs`; ES modules and `import()` use another resolver that is not confined |
+
+The run fails before the engine starts if the runtime name is not listed, a path is not clean and absolute, the entry is outside the engine install or the interpreter outside the runtime install (by name and after resolving links), or either install lies inside the analysed root. No `PYTHON*` or `NODE_*` variable is in the engine environment.
 
 ## Threat notes
 
