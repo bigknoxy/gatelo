@@ -40,7 +40,7 @@ type ConditionResult struct {
 
 // Result is the outcome of the gate.
 type Result struct {
-	Status     string // "passed" or "failed"; no_data conditions do not fail the gate
+	Status     string // "passed" or "failed"; no_data conditions do not fail the gate unless on_no_data is "fail", which reports them as failed
 	Conditions []ConditionResult
 }
 
@@ -122,6 +122,10 @@ func evalCoverage(c config.Condition, in Input, newOnly bool) ConditionResult {
 		label = "new line coverage"
 	}
 	noData := ConditionResult{Condition: c, Status: StatusNoData, Detail: label + ": no data"}
+	if c.OnNoData == "fail" {
+		noData.Status = StatusFailed
+		noData.Detail = label + ": no coverage data (on_no_data: fail)"
+	}
 	if c.Op != "lt" {
 		return bad(c)
 	}

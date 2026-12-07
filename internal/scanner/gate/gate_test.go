@@ -230,3 +230,27 @@ func TestOrderAndSummary(t *testing.T) {
 		t.Errorf("%q", s)
 	}
 }
+
+func TestOnNoData(t *testing.T) {
+	mk := func(on string) []config.Condition {
+		return []config.Condition{{Metric: config.MetricLineCoverage, Op: "lt", Threshold: 50, OnNoData: on}}
+	}
+	for _, on := range []string{"", "pass"} {
+		r := Evaluate(mk(on), Input{})
+		if r.Status != Passed || r.Conditions[0].Status != StatusNoData {
+			t.Fatalf("on=%q: %+v", on, r)
+		}
+	}
+	r := Evaluate(mk("fail"), Input{})
+	if r.Status != Failed || r.Conditions[0].Status != StatusFailed || !strings.Contains(r.Conditions[0].Detail, "no coverage data") {
+		t.Fatalf("%+v", r)
+	}
+	if !strings.Contains(Summary(r), "no coverage data") {
+		t.Fatal(Summary(r))
+	}
+	cov := model.Coverage{"a.go": fc("a.go", map[int]int{1: 1})}
+	r = Evaluate(mk("fail"), Input{Coverage: cov})
+	if r.Status != Passed || r.Conditions[0].Status != StatusOK {
+		t.Fatalf("data present must be unchanged: %+v", r)
+	}
+}

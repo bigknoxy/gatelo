@@ -500,6 +500,19 @@ sources:
   exclude: ["vendor/**", "**/*.generated.cs"]
 ```
 
+### Gate conditions: `on_no_data`
+
+A coverage condition (`line_coverage`, `new_line_coverage`) with no coverage data is reported as
+`NO DATA`. By default (`on_no_data: pass`) that does not fail the gate. Set `on_no_data: fail` on the
+condition so a dropped coverage report fails the gate ("no coverage data") instead of passing silently.
+It is rejected on findings metrics.
+
+```yaml
+gate:
+  conditions:
+    - {metric: line_coverage, op: lt, threshold: 70, on_no_data: fail}
+```
+
 ### Configuration
 
 | Variable | Default | Meaning |

@@ -43,6 +43,7 @@ type Condition struct {
 	MinSeverity string  `yaml:"min_severity,omitempty"` // findings metrics only; never empty after validation
 	Op          string  `yaml:"op"`                     // "gt" or "lt"
 	Threshold   float64 `yaml:"threshold"`
+	OnNoData    string  `yaml:"on_no_data,omitempty"` // coverage metrics only: "pass" (default, also when empty) or "fail"
 }
 
 // Config is a validated gatelo.yml.
@@ -198,6 +199,7 @@ type rawCondition struct {
 	MinSeverity *string  `yaml:"min_severity"`
 	Op          string   `yaml:"op"`
 	Threshold   *float64 `yaml:"threshold"`
+	OnNoData    *string  `yaml:"on_no_data"`
 }
 
 type rawTracker struct {
@@ -764,6 +766,15 @@ func buildConditions(in []rawCondition) ([]Condition, error) {
 			cond.MinSeverity = *rc.MinSeverity
 		} else if isFindings {
 			cond.MinSeverity = "info"
+		}
+		if rc.OnNoData != nil {
+			if isFindings {
+				return nil, fmt.Errorf("%s.on_no_data: not allowed for findings metric %q", f, rc.Metric)
+			}
+			if *rc.OnNoData != "pass" && *rc.OnNoData != "fail" {
+				return nil, fmt.Errorf(`%s.on_no_data: must be "pass" or "fail"`, f)
+			}
+			cond.OnNoData = *rc.OnNoData
 		}
 		if rc.Op != "gt" && rc.Op != "lt" {
 			return nil, fmt.Errorf(`%s.op: must be "gt" or "lt"`, f)

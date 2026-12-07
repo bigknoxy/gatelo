@@ -48,11 +48,11 @@ gate:
 		t.Errorf("bad config: %+v", c)
 	}
 	want := []Condition{
-		{"findings", "info", "gt", 5},
-		{"new_findings", "blocker", "gt", 0},
-		{"new_findings", "minor", "gt", 2},
-		{"line_coverage", "", "lt", 55.5},
-		{"new_line_coverage", "", "lt", 100},
+		{"findings", "info", "gt", 5, ""},
+		{"new_findings", "blocker", "gt", 0, ""},
+		{"new_findings", "minor", "gt", 2, ""},
+		{"line_coverage", "", "lt", 55.5, ""},
+		{"new_line_coverage", "", "lt", 100, ""},
 	}
 	if !reflect.DeepEqual(c.Gate, want) {
 		t.Errorf("gate = %+v\nwant %+v", c.Gate, want)
@@ -136,6 +136,8 @@ func TestParseErrors(t *testing.T) {
 		{"bad metric", cond("{metric: nope, op: gt, threshold: 1}"), "gate.conditions[1].metric:"},
 		{"bad severity", cond("{metric: findings, min_severity: huge, op: gt, threshold: 1}"), "gate.conditions[1].min_severity:"},
 		{"severity on coverage", cond("{metric: line_coverage, min_severity: major, op: lt, threshold: 1}"), "gate.conditions[1].min_severity: not allowed"},
+		{"bad on_no_data", cond("{metric: line_coverage, op: lt, threshold: 1, on_no_data: skip}"), `gate.conditions[1].on_no_data: must be "pass" or "fail"`},
+		{"on_no_data on findings", cond("{metric: findings, op: gt, threshold: 1, on_no_data: fail}"), "gate.conditions[1].on_no_data: not allowed"},
 		{"bad op", cond("{metric: new_findings, op: eq, threshold: 1}"), `gate.conditions[1].op: must be "gt" or "lt"`},
 		{"missing op", cond("{metric: new_findings, threshold: 1}"), `gate.conditions[1].op: must be "gt" or "lt"`},
 		{"findings lt", cond("{metric: new_findings, op: lt, threshold: 1}"), "must be \"gt\" for findings"},
@@ -340,5 +342,15 @@ func TestTrackerCloseDefaults(t *testing.T) {
 	}
 	if Default().Tracker.CloseMissing {
 		t.Error("close_missing must default to false")
+	}
+}
+
+func TestOnNoDataParse(t *testing.T) {
+	c, err := Parse([]byte("version: 1\ngate:\n  conditions:\n    - {metric: line_coverage, op: lt, threshold: 1, on_no_data: fail}\n    - {metric: new_line_coverage, op: lt, threshold: 1, on_no_data: pass}\n    - {metric: findings, op: gt, threshold: 1}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Gate[0].OnNoData != "fail" || c.Gate[1].OnNoData != "pass" || c.Gate[2].OnNoData != "" {
+		t.Fatalf("%+v", c.Gate)
 	}
 }
