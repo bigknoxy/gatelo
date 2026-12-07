@@ -13,8 +13,10 @@ import (
 )
 
 // gitBase are the arguments of every git call: no hooks, no fsmonitor, no
-// pager, no external diff drivers.
-var gitBase = []string{"git", "-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false", "--no-pager"}
+// pager, no external diff drivers, and no replace refs (refs/replace/* in the
+// shared object store, writable by the test command, could otherwise swap
+// the objects diff-tree and commit-tree read).
+var gitBase = []string{"git", "-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false", "--no-pager", "--no-replace-objects"}
 
 type git struct {
 	x   Exec

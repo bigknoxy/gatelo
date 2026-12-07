@@ -218,7 +218,7 @@ func TestOpenPRCreatesDraftGitHub(t *testing.T) {
 			}
 			has := false
 			for _, kv := range cmd.Env {
-				if strings.HasPrefix(kv, "GIT_CONFIG_VALUE_1=Authorization: Basic ") {
+				if strings.HasPrefix(kv, "GIT_CONFIG_VALUE_3=Authorization: Basic ") {
 					has = true
 				}
 			}
@@ -234,7 +234,7 @@ func TestOpenPRCreatesDraftGitHub(t *testing.T) {
 				// Credential calls ignore system/global config, never redirect,
 				// and run in the clean bare repository, not the worktree.
 				envs := strings.Join(cmd.Env, "\n")
-				for _, want := range []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_VALUE_0=false", "GIT_CONFIG_KEY_1=http.https://"} {
+				for _, want := range []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_VALUE_0=false", "GIT_CONFIG_KEY_1=http.sslVerify", "GIT_CONFIG_KEY_2=credential.helper", "GIT_CONFIG_KEY_3=http.https://"} {
 					if !strings.Contains(envs, want) {
 						t.Fatalf("network git env lacks %s", want)
 					}

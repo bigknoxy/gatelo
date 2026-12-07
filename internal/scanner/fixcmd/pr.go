@@ -1,6 +1,7 @@
 package fixcmd
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -186,10 +187,14 @@ func (s *prSettings) gitAuthEnv(remoteURL string) []string {
 	if u, err := url.Parse(remoteURL); err == nil && u.Host != "" {
 		scope = "http." + u.Scheme + "://" + u.Host + "/.extraheader"
 	}
+	// Command-line config outranks every config file, so these hold even if
+	// the bare repository's own config were tampered with.
 	return []string{
-		"GIT_CONFIG_COUNT=2",
+		"GIT_CONFIG_COUNT=4",
 		"GIT_CONFIG_KEY_0=http.followRedirects", "GIT_CONFIG_VALUE_0=false",
-		"GIT_CONFIG_KEY_1=" + scope, "GIT_CONFIG_VALUE_1=Authorization: " + s.authValue(),
+		"GIT_CONFIG_KEY_1=http.sslVerify", "GIT_CONFIG_VALUE_1=true",
+		"GIT_CONFIG_KEY_2=credential.helper", "GIT_CONFIG_VALUE_2=",
+		"GIT_CONFIG_KEY_3=" + scope, "GIT_CONFIG_VALUE_3=Authorization: " + s.authValue(),
 	}
 }
 
@@ -307,9 +312,24 @@ func (r *runner) publish1(ctx context.Context, wt *worktree, c Class, t Target, 
 	if _, err := plain.run(ctx, pushDir, "init", "--bare", "--quiet", bare); err != nil {
 		return fail("push repository: %v", err)
 	}
+	// A process the test command left behind could rewrite the bare
+	// repository's config (insteadOf, proxy) before the credential is used.
+	// Its bytes are recorded now and checked before each credentialed call.
+	cfgPath := filepath.Join(bare, "config")
+	cfgWant, err := os.ReadFile(cfgPath)
+	if err != nil {
+		return fail("push repository: %v", err)
+	}
+	cfgSame := func() bool {
+		got, err := os.ReadFile(cfgPath)
+		return err == nil && bytes.Equal(got, cfgWant) && !exists(filepath.Join(bare, "info", "grafts"))
+	}
 	netg := plain
 	if !local {
 		netg.env = ScrubEnv(r.d.Environ(), append(clean, s.gitAuthEnv(remoteURL)...)...)
+	}
+	if !cfgSame() {
+		return fail("the push repository's config changed; refusing to use the credential")
 	}
 	out, err := netg.run(ctx, bare, "ls-remote", "--heads", remoteURL, "refs/heads/"+branch)
 	if err != nil {
@@ -345,6 +365,9 @@ func (r *runner) publish1(ctx context.Context, wt *worktree, c Class, t Target, 
 	if err != nil || strings.TrimSpace(parent) != wt.Base {
 		return fail("the fix commit is not based on the verified commit")
 	}
+	if !cfgSame() {
+		return fail("the push repository's config changed; refusing to use the credential")
+	}
 	if _, err := netg.run(ctx, bare, "push", "--no-verify", remoteURL, "refs/heads/"+branch+":refs/heads/"+branch); err != nil {
 		return fail("push: %v", err)
 	}
@@ -354,6 +377,8 @@ func (r *runner) publish1(ctx context.Context, wt *worktree, c Class, t Target, 
 	}
 	return PRResult{Status: PRCreated, ID: pr.ID, URL: pr.URL, Branch: branch}
 }
+
+func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
 // gitPlain is git with the scrubbed environment and no credential.
 func (r *runner) gitPlain() git { return git{x: r.d.Exec, env: ScrubEnv(r.d.Environ())} }

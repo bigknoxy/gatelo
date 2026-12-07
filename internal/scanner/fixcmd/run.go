@@ -130,6 +130,12 @@ func (r *runner) fixClass(ctx context.Context, c Class, findings []model.Finding
 	if n := st.Added + st.Deleted; n > r.cfg.Fix.MaxLines {
 		return rejected(cr, "diff changes %d lines, over fix.max_lines %d", n, r.cfg.Fix.MaxLines)
 	}
+	// The patch is taken now, before any repository code (the re-scan's
+	// engines, the test command) runs, so nothing they write can change it.
+	patch, err := wt.Patch(ctx)
+	if err != nil {
+		return failed(cr, "reading patch: %v", err)
+	}
 
 	// Verify: same engines again.
 	after, err := c.Scan(ctx, env, wt.Dir, t)
@@ -173,10 +179,6 @@ func (r *runner) fixClass(ctx context.Context, c Class, findings []model.Finding
 			return rejected(cr, "test command exited %d", res.ExitCode)
 		}
 		cr.Tests = "passed"
-	}
-	patch, err := wt.Patch(ctx)
-	if err != nil {
-		return failed(cr, "reading patch: %v", err)
 	}
 	if err := os.MkdirAll(r.patchDir, 0o700); err != nil {
 		return failed(cr, "patch directory: %v", err)

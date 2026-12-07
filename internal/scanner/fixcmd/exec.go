@@ -81,9 +81,13 @@ func (OSExec) Run(ctx context.Context, c Cmd) (ExecResult, error) {
 		cmd.Env = []string{}
 	}
 	cmd.WaitDelay = 5 * time.Second
+	ownGroup(cmd)
 	out, errb := &capBuf{max: max}, &capBuf{max: 64 << 10}
 	cmd.Stdout, cmd.Stderr = out, errb
 	err := cmd.Run()
+	// A background process the child left (a test command's daemon, say)
+	// must not outlive it and keep writing to the worktree.
+	killGroup(cmd)
 	res := ExecResult{Stdout: out.b.String(), Stderr: errb.b.String(), Truncated: out.cut}
 	var ee *exec.ExitError
 	switch {
