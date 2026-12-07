@@ -545,3 +545,42 @@ func TestR13RuntimeCoversEnginePlatforms(t *testing.T) {
 		d.engine["artifacts"] = []any{d.set, a}
 	})
 }
+
+func TestFoldCollisionsRefused(t *testing.T) {
+	whl := func(t *testing.T, names ...string) []byte {
+		var ents []tent
+		for _, n := range names {
+			ents = append(ents, tent{name: n, body: n})
+		}
+		return mkZip(t, ents)
+	}
+	for name, files := range map[string]func(*testing.T, *r13Server) []obj{
+		"two wheels, file names differ by case": func(t *testing.T, s *r13Server) []obj {
+			return []obj{s.file("a.whl", "wheel", whl(t, "m/X.py")), s.file("b.whl", "wheel", whl(t, "m/x.py"))}
+		},
+		"two wheels, directory names differ by case": func(t *testing.T, s *r13Server) []obj {
+			return []obj{s.file("a.whl", "wheel", whl(t, "Pkg/a.py")), s.file("b.whl", "wheel", whl(t, "pkg/b.py"))}
+		},
+		"inside one wheel": func(t *testing.T, s *r13Server) []obj {
+			return []obj{s.file("a.whl", "wheel", whl(t, "readme", "README"))}
+		},
+		"verbatim file and wheel member": func(t *testing.T, s *r13Server) []obj {
+			return []obj{s.file("SITE/x", "none", []byte("s")), s.file("z.whl", "wheel", whl(t, "y.py"))}
+		},
+		"kelvin sign": func(t *testing.T, s *r13Server) []obj {
+			return []obj{s.file("a.whl", "wheel", whl(t, "k.py", "K.py"))}
+		},
+		"npm members differ by case": func(t *testing.T, s *r13Server) []obj {
+			return []obj{s.file("pkg", "npm", mkTar(t, []tent{{name: "package/A.js", body: "x"}, {name: "package/a.js", body: "y"}}))}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newR13Server(t)
+			m := s.manager(t, append(files(t, s), s.file("boot.py", "none", []byte("b")))...)
+			if _, err := m.Provision(context.Background(), "eng"); !errors.Is(err, ErrUnsafeArchive) {
+				t.Fatalf("got %v", err)
+			}
+			noSetInstall(t, s, m)
+		})
+	}
+}

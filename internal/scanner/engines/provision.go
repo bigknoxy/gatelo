@@ -181,6 +181,9 @@ func (m *Manager) installSet(ctx context.Context, e *Engine, a *Artifact, key st
 	}
 	// One extractor, so the byte and entry caps cover the whole set.
 	x := newExtractor(stage, m.opts.MaxExtractBytes, m.opts.MaxEntries)
+	// Names that differ only by case would clash on macOS and Windows, so the
+	// whole set is refused wherever it is installed.
+	x.fold = newFoldSet()
 	for _, f := range sortedFiles(a) {
 		if err := m.installFile(ctx, e, f, x, dir); err != nil {
 			return "", fmt.Errorf("engine %q: file %s: %w", e.Name, clip(f.Dest), err)

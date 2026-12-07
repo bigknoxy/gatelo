@@ -122,6 +122,11 @@ type extractor struct {
 	entries    int
 	created    map[string]bool
 	seen       map[string]bool
+	// fold, if set, is shared by every extractor of one file set and refuses
+	// names that differ only by case; base is this extractor's root relative
+	// to the set root.
+	fold *foldSet
+	base string
 }
 
 func newExtractor(root string, maxBytes int64, maxEntries int) *extractor {
@@ -153,6 +158,7 @@ func (x *extractor) within(rel string, fn func(*extractor) error) error {
 	}
 	sub := newExtractor(dst, x.maxBytes, x.maxEntries)
 	sub.bytes, sub.entries = x.bytes, x.entries
+	sub.fold, sub.base = x.fold, path.Join(x.base, rel)
 	err = fn(sub)
 	x.bytes, x.entries = sub.bytes, sub.entries
 	return err
@@ -189,6 +195,9 @@ func (x *extractor) claim(rel string) error {
 		return unsafe("duplicate entry %q", rel)
 	}
 	x.seen[rel] = true
+	if x.fold != nil {
+		return x.fold.add(path.Join(x.base, rel))
+	}
 	return nil
 }
 
