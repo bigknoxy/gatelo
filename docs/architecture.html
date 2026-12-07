@@ -130,7 +130,9 @@ flowchart TD
   lim -- exceeded --> rej
   lim --> ver{"Re-scan: targets gone, no new keys"}
   ver -- no --> rej
-  ver --> tst{"fix.test_command exits 0 within fix.test_timeout"}
+  ver --> llmx{"llm class and fix.llm.run_tests false?"}
+  llmx -- "yes: model output never executed" --> acc
+  llmx -- no --> tst{"fix.test_command exits 0 within fix.test_timeout"}
   tst -- no --> rej
   tst --> acc(["Accepted: fix-class.patch, keys fixed, diff stats"])
   acc -- "--open-pr" --> pr1{"Secret class? Open PR from our marker?"}
