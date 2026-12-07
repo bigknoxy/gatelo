@@ -18,6 +18,13 @@ type Tool struct {
 	InformationURI string
 }
 
+// Result property keys that carry finding fields SARIF has no slot for.
+const (
+	propCanonicalRuleID = "gatelo/canonicalRuleId"
+	propLineHash        = "gatelo/lineHash"
+	propBlockHash       = "gatelo/blockHash"
+)
+
 const sarifSchema = "https://json.schemastore.org/sarif-2.1.0.json"
 
 type outLog struct {
@@ -132,6 +139,19 @@ func WriteWithCoverage(w io.Writer, tool Tool, findings []model.Finding, coverag
 			r.Properties = map[string]string{"security-severity": "9.5"}
 		case model.SeverityCritical:
 			r.Properties = map[string]string{"security-severity": "8.0"}
+		}
+		for k, v := range map[string]string{
+			propCanonicalRuleID: f.CanonicalRuleID,
+			propLineHash:        f.LineHash,
+			propBlockHash:       f.BlockHash,
+		} {
+			if v == "" {
+				continue
+			}
+			if r.Properties == nil {
+				r.Properties = map[string]string{}
+			}
+			r.Properties[k] = v
 		}
 		if f.Location.Path != "" {
 			r.Locations = []outLocation{toOutLocation(f.Location, "")}

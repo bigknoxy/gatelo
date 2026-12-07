@@ -1001,6 +1001,10 @@ func convert(rn *run, r *result, engine, root string, dropped *int) (model.Findi
 		Severity:     severity,
 	}
 
+	f.CanonicalRuleID = stringProp(r.Properties, propCanonicalRuleID)
+	f.LineHash = stringProp(r.Properties, propLineHash)
+	f.BlockHash = stringProp(r.Properties, propBlockHash)
+
 	if len(r.PartialFingerprints) > 0 || len(r.Fingerprints) > 0 {
 		f.Fingerprints = make(map[string]string, len(r.PartialFingerprints)+len(r.Fingerprints))
 		for k, v := range r.Fingerprints {
@@ -1045,6 +1049,16 @@ func convert(rn *run, r *result, engine, root string, dropped *int) (model.Findi
 		})
 	}
 	return f, rl, failure, "", nil
+}
+
+// stringProp returns the property as a string, or "" when it is absent or not
+// a JSON string.
+func stringProp(props map[string]json.RawMessage, key string) string {
+	var s string
+	if raw, ok := props[key]; ok && json.Unmarshal(raw, &s) == nil {
+		return strings.Clone(s)
+	}
+	return ""
 }
 
 // componentOf returns the tool component that a result's rule reference names:
