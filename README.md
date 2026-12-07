@@ -17,13 +17,13 @@ store analysis results yet. The table lists only what has been built and verifie
 | `gatelo-server`: health, readiness and version endpoints, embedded UI shell, security headers (CSP, no inline script or style) | Built |
 | PostgreSQL schema (migration `0001_init`: 29 tables, 48 partitions; applied on start) | Built |
 | Job queue library (leases, heartbeat, fencing token, backoff) | Built; no worker loop yet |
-| `gatelo` CLI: `gatelo version`, `gatelo scan --local` | Built. `gatelo scan --local` imports SARIF and coverage files that other tools produced, and can run Gitleaks with `--engine gitleaks`; it does not upload to a server |
-| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built; used by `gatelo scan --engine`; Gitleaks 8.30.1 and Ruff 0.17.6 are listed (Ruff has no adapter yet, so only Gitleaks runs); no signature verification. It can also provision pinned runtimes and file-set engines (wheel and npm unpack), and `scan` can launch a script engine through its runtime; no runtime or script engine is pinned yet |
+| `gatelo` CLI: `gatelo version`, `gatelo scan --local` | Built. `gatelo scan --local` imports SARIF and coverage files that other tools produced, and can run Gitleaks and Ruff with `--engine`; it does not upload to a server |
+| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built; used by `gatelo scan --engine`; Gitleaks 8.30.1 and Ruff 0.17.6 are listed; no signature verification. It can also provision pinned runtimes and file-set engines (wheel and npm unpack), and `scan` can launch a script engine through its runtime; no runtime or script engine is pinned yet |
 | Tree-sitter spike (`spikes/treesitter/`) | Done: pure-Go runtime chosen, behind an interface |
 | Issue-tracking matcher (`internal/server/tracking`) | Prototype: a pure library with unit tests and a replay on real git history (`spikes/tracking/`); not connected to the server |
 | MSBuild analyzer injection spike (`spikes/msbuild/`) | Done on macOS with the .NET SDK; not tested on Windows or with `msbuild.exe` |
 | Scanner libraries (`internal/scanner/`): finding model, SARIF 2.1.0 import and export, changed-line (new code) set from `git diff`, coverage import (LCOV, Cobertura, OpenCover, Go cover), `gatelo.yml` parsing, local quality gate, cross-engine deduplication | Built with unit and fuzz tests; called by `gatelo scan --local`. SARIF and coverage test fixtures are hand-written, not captured engine output. Deduplication merges findings from different engines when they share a canonical rule ID; the rule map and engine precedence come from the `dedup:` section of `gatelo.yml`. No built-in rule map ships yet |
-| Engine adapters (`internal/scanner/runner`) | Gitleaks only (directory tree, not git history). Tested with fake engines; the real Gitleaks binary has not yet been run through it |
+| Engine adapters (`internal/scanner/runner`) | Gitleaks (directory tree, not git history) and Ruff. Tested with fake engines; Ruff 0.17.6 also against the real binary (opt-in test); the real Gitleaks binary has not yet been run through it |
 | Server upload from `gatelo scan`, ingest | Not started |
 | GitHub integration | Not started |
 | Azure DevOps integration | Not started |
@@ -60,7 +60,7 @@ bin/gatelo scan --local --sarif results.sarif --coverage lcov.info --base origin
 | `--sarif FILE` | SARIF 2.1.0 input; repeatable. |
 | `--allow-skipped-sarif` | Import `--sarif` files that may be incomplete: skipped failure results, results in external property files, or a tool that reported unsuccessful execution or error-level notifications. Without it such a file fails the scan (exit `2`). An error notification whose location is outside the root always fails. |
 | `--coverage FILE` | LCOV, Cobertura, OpenCover or Go cover input; repeatable. |
-| `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. Only `gitleaks`. |
+| `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. `gitleaks` or `ruff`. |
 | `--base REF` | Git ref to diff against (merge base). Without it, every finding counts as new code, and coverage on new code has no data, so a new-line coverage condition is reported as `NO DATA` and does not fail the gate. |
 | `--out FILE` | Write the merged, deduplicated findings as SARIF 2.1.0, with engine file coverage in the run properties (see Engines). |
 | `--root DIR` | Directory to analyse; default is the current directory. It can be a subdirectory of the git repository. Paths in SARIF and coverage files, and relative `--config`, `--sarif`, `--coverage` and `--out` paths, are relative to it. |
@@ -147,7 +147,7 @@ An engine may also be not applicable to a tree: an engine that has nothing to
 analyse (for example a Go engine in a tree with no Go files) is checked before it
 is provisioned, so it neither downloads nor runs. A not-applicable engine is
 listed separately in the summary and is never counted as a clean run, and the
-scan continues with the next engine. Gitleaks has no such check and always runs.
+scan continues with the next engine. Gitleaks has no such check and always runs; Ruff is not applicable to a tree with no Python files.
 An error from the applicability check fails the scan the same way a provisioning
 failure does (exit `2`, gate not evaluated).
 
@@ -167,6 +167,14 @@ success. Its default rules also skip some paths by name. A pull request author c
 behavior on Windows is untested. On Unix, processes left in the engine's process group are killed
 when it ends; this is cleanup, not containment. The real Gitleaks binary has not been run through
 the adapter yet; see the [threat model](docs/threat-model.md).
+
+Ruff (`--engine ruff`) lints every `.py` and `.pyi` file under the root, including those in `.venv`,
+`build` or `.gitignore`d paths, with its built-in default rules. Configuration in the tree
+(`pyproject.toml`, `ruff.toml`) and `# noqa` comments are ignored, and Ruff writes no cache. Findings take
+the SARIF level, so every Ruff finding, including a syntax error, is `major`. Notebooks (`.ipynb`) are
+skipped (reason `notebook`), as are look-alikes Ruff does not lint, such as `A.PY` or an extensionless
+python shebang script (reason `extension`); skips make the run partial with a warning. A tree with
+none of these files is not applicable. A directory or file Ruff cannot read fails the run (exit `2`).
 
 With `--base`, Gatelo maps the lines changed between the merge base of `--base` and `HEAD`, and
 a finding counts as new code when:

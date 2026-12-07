@@ -32,7 +32,7 @@ Options:
   --sarif FILE        SARIF 2.1.0 input (repeatable)
   --allow-skipped-sarif  Allow SARIF imports with skipped failures
   --coverage FILE     coverage input, format auto-detected (repeatable)
-  --engine NAME       run a pinned engine: gitleaks (repeatable)
+  --engine NAME       run a pinned engine: gitleaks, ruff (repeatable)
   --base REF          calculate new code relative to REF
   --out FILE          write merged findings as SARIF 2.1.0
   --root DIR          repository root (default: current directory)

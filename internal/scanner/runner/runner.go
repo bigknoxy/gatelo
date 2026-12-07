@@ -216,7 +216,12 @@ func run(ctx context.Context, a Adapter, exe, root string, opts Options, stderr 
 			return fail("executable: %w", err)
 		}
 	}
+	// Engines such as Ruff report absolute paths with symlinks resolved, which
+	// are made relative to this root, so it must be resolved too.
 	root, err = filepath.Abs(root)
+	if err == nil {
+		root, err = filepath.EvalSymlinks(root)
+	}
 	if err != nil {
 		return fail("root: %w", err)
 	}

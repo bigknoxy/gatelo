@@ -71,7 +71,12 @@ func TestR4ValidatorSeesSuppressedFindings(t *testing.T) {
 	if len(got.Findings) != 1 || got.Findings[0].Suppressed == nil {
 		t.Fatalf("validator findings %+v", got.Findings)
 	}
-	if got.Root != root || got.Dir == "" || got.Dir == root {
+	// Validation.Root is root with symlinks resolved.
+	real, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Root != real || got.Dir == "" || got.Dir == real {
 		t.Errorf("root %q dir %q", got.Root, got.Dir)
 	}
 	// The runner clears it afterwards.

@@ -16,10 +16,11 @@ import (
 	"gatelo/internal/scanner/model"
 	"gatelo/internal/scanner/runner"
 	"gatelo/internal/scanner/runner/gitleaks"
+	"gatelo/internal/scanner/runner/ruff"
 )
 
 // adapters lists the engines --engine accepts.
-var adapters = []runner.Adapter{gitleaks.Adapter{}}
+var adapters = []runner.Adapter{gitleaks.Adapter{}, ruff.Adapter{}}
 
 // provision returns the verified install of an engine. On an error only Version
 // may be set. It is a variable so tests can substitute a fake engine.
