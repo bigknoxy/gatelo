@@ -32,6 +32,8 @@ type Config struct {
 	Token    string
 	BotLogin string   // default DefaultBotLogin; compared exactly
 	Labels   []string // first label is the listing filter; all are set on create
+	// MaxCalls caps total HTTP requests of the Backend; 0 selects tracker.DefaultMaxCalls.
+	MaxCalls int
 	// Transport overrides the HTTP round tripper (tests).
 	Transport http.RoundTripper
 }
@@ -65,6 +67,7 @@ func New(cfg Config) (*Backend, error) {
 		AuthHeader:        "Authorization",
 		AuthScheme:        "Bearer",
 		Token:             cfg.Token,
+		MaxCalls:          cfg.MaxCalls,
 		AllowInsecureHTTP: u.Scheme == "http",
 		Transport:         cfg.Transport,
 	})

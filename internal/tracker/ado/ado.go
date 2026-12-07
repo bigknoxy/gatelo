@@ -50,6 +50,7 @@ type Config struct {
 	WorkItemType string   // default Bug
 	Tags         []string // first tag is the list filter; default [gatelo]
 	ReopenState  string   // state set on reopen; default New
+	MaxCalls     int      // total HTTP request cap; 0 selects tracker.DefaultMaxCalls
 
 	Transport         http.RoundTripper
 	AllowInsecureHTTP bool // tests only
@@ -107,6 +108,7 @@ func New(cfg Config) (*Backend, error) {
 		AuthHeader:        "Authorization",
 		AuthScheme:        "Bearer",
 		Token:             cfg.Token,
+		MaxCalls:          cfg.MaxCalls,
 		AllowInsecureHTTP: cfg.AllowInsecureHTTP,
 		Transport:         cfg.Transport,
 		Sleep:             cfg.Sleep,

@@ -30,3 +30,18 @@ func TestUnknownCommand(t *testing.T) {
 		t.Fatal("expected non-zero for no args")
 	}
 }
+
+func TestReportDispatched(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run([]string{"report"}, &out, &errb); code != 2 {
+		t.Fatalf("code=%d", code)
+	}
+	if !strings.Contains(errb.String(), "gatelo report: --sarif is required") {
+		t.Errorf("report not dispatched: %s", errb.String())
+	}
+	out.Reset()
+	run([]string{"help"}, &out, &errb)
+	if !strings.Contains(out.String(), "report") {
+		t.Errorf("help lacks report: %s", out.String())
+	}
+}
