@@ -168,8 +168,12 @@ func (r *runner) fixClass(ctx context.Context, c Class, findings []model.Finding
 		return rejected(cr, "the fix introduces new finding(s)")
 	}
 	// Tests.
+	// Model output is never executed unless fix.llm.run_tests opts in: the
+	// re-scan above only reads files, the test command runs them.
 	if argv := r.cfg.Fix.TestCommand; len(argv) == 0 {
 		cr.Tests = "skipped: no fix.test_command"
+	} else if c.Name() == "llm" && !r.cfg.Fix.LLM.RunTests {
+		cr.Tests = "skipped: model output is not executed (fix.llm.run_tests is false)"
 	} else {
 		res, err := r.d.Exec.Run(ctx, Cmd{Dir: wt.Dir, Argv: argv, Env: env.Environ, Timeout: r.cfg.Fix.TestTimeout, MaxOut: 1 << 20})
 		switch {

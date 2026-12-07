@@ -392,3 +392,32 @@ func TestLLMApplyNestedScanRoot(t *testing.T) {
 		t.Fatalf("not applied: %q", b)
 	}
 }
+
+// Model output is a code-execution boundary: the test command runs on an
+// LLM-patched tree only when fix.llm.run_tests opts in.
+func TestLLMPatchNotExecutedByDefault(t *testing.T) {
+	ran := func(d Deps) bool {
+		for _, c := range d.Exec.(*recExec).nonGit() {
+			if len(c.Argv) > 1 && c.Argv[0] == "true" && c.Argv[1] == "gatelo-test-marker" {
+				return true
+			}
+		}
+		return false
+	}
+	f := newFakeLLM(t, func(int) string { return goodDiff })
+	cfg := llmConfig(f.srv.URL, "") + "  test_command: [\"true\", \"gatelo-test-marker\"]\n"
+	r := runLLM(t, f, nil, cfg, "llm")
+	if r.o.code != 0 || len(r.o.out.Classes) != 1 {
+		t.Fatalf("code %d err %s", r.o.code, r.o.err)
+	}
+	cr := r.o.out.Classes[0]
+	if cr.Status != StatusAccepted || !strings.Contains(cr.Tests, "run_tests") || ran(r.deps) {
+		t.Fatalf("tests %q ran %v", cr.Tests, ran(r.deps))
+	}
+	f = newFakeLLM(t, func(int) string { return goodDiff })
+	cfg = llmConfig(f.srv.URL, "    run_tests: true\n") + "  test_command: [\"true\", \"gatelo-test-marker\"]\n"
+	r = runLLM(t, f, nil, cfg, "llm")
+	if r.o.code != 0 || r.o.out.Classes[0].Tests != "passed" || !ran(r.deps) {
+		t.Fatalf("code %d err %s %+v", r.o.code, r.o.err, r.o.out.Classes)
+	}
+}

@@ -422,6 +422,7 @@ fix:
     max_prompt_tokens: 6000                          # estimated as characters / 4
     max_completion_tokens: 2000
     timeout: 60s
+    run_tests: false                                 # default; see below before turning on
 ```
 
 Azure AI Foundry setup: deploy a chat model in your Azure OpenAI or AI Foundry resource, set `endpoint` to
@@ -436,6 +437,11 @@ after redaction of private keys, well-known token shapes, `user:pass@` URLs, cre
 high-entropy strings and the value of every credential-named environment variable. Temperature is 0. A file
 that has any secret-engine finding (gitleaks, and similar) is never sent, and secret findings are never selected.
 Exceeding a cap (requests, prompt size, completion size) is a hard error, never a truncation.
+
+The endpoint is a code-execution trust boundary. A model-written patch is checked by the re-scan (which only reads
+files), the path guard and the size limits, but by default `fix.test_command` is **not** run on it, and the class
+result says so. Set `run_tests: true` only if you trust the endpoint as much as a committer, or if the test command
+runs in a sandbox with no network and no credentials. Either way, a human reviews the draft PR before anything merges.
 
 The reply must be one unified diff for the finding's file. It is rejected if it touches another file, a protected
 path (CI files, `gatelo.*`, `engines.lock`), a traversal, absolute or symlinked path, a binary, a mode change,

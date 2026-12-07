@@ -306,7 +306,7 @@ flowchart LR
 
 ### Autofix execution boundary (`gatelo fix`)
 
-`gatelo fix` runs fixers and a user test command on a checkout. Rows are keyed `FX1`..`FX17`; **Test** names the covering function. Status is **Built**.
+`gatelo fix` runs fixers and a user test command on a checkout. Rows are keyed `FX1`..`FX18`; **Test** names the covering function. Status is **Built**.
 
 | ID | Threat | Actors | Control | Test | Status |
 |---|---|---|---|---|---|
@@ -327,6 +327,7 @@ flowchart LR
 | FX15 | An LLM patch is accepted without the deterministic checks. | Model error | The `llm` class uses the same re-scan (targets gone, no new key), limits and test command as other classes, and runs after them. | `TestLLMHappyPath`, `TestLLMClassRunsLast`, `TestVerifyTargetRemains` | Built |
 | FX16 | Cost or runaway: unbounded requests or oversized prompts and replies. | Bug, hostile repo | Hard caps `max_requests_per_run`, `max_prompt_tokens` (chars/4), `max_completion_tokens`, plus a timeout; exceeding one errors and never truncates. Disabled by default; zero requests when off. | `TestLLMCapsAreHardErrors`, `TestLLMDisabledByDefaultMakesNoRequest`, `TestCapsAreHardErrors`, `TestCompletionCap` | Built |
 | FX17 | Reviewers mistake LLM output for a deterministic fix; the audit leaks content. | Reviewer | PR body leads with an LLM-GENERATED notice, model, deployment, prompt and response sha256 and token usage. Only hashes and counts are recorded; never prompt or response bodies or the key. | `TestLLMPRBodyLabelled`, `TestLLMHappyPath` | Built |
+| FX18 | Model output executed in CI: a hostile or compromised endpoint returns a patch that passes the re-scan and path guard, and the test command then runs it with the job's network and environment. | Hostile endpoint, prompt injection | `fix.test_command` is not run on an `llm` tree unless `fix.llm.run_tests: true`; the re-scan only reads files; the README names the endpoint a code-execution boundary and asks for a sandbox (no network, no credentials) if opting in. The allow-list environment (FX3) still applies. Residual: with `run_tests: true` the endpoint is trusted like a committer. | `TestLLMPatchNotExecutedByDefault` | Built |
 
 ### Coding agent from a filed issue (option, not built)
 

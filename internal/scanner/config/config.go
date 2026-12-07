@@ -83,6 +83,10 @@ type LLM struct {
 	MaxPromptTokens     int    // estimated (chars/4) prompt tokens per request
 	MaxCompletionTokens int
 	Timeout             time.Duration
+	// RunTests lets fix.test_command run on a tree patched by the model.
+	// Off by default: the endpoint's output would otherwise be executed in
+	// CI, so the endpoint becomes a code-execution trust boundary.
+	RunTests bool
 }
 
 // LLM API styles and defaults.
@@ -481,6 +485,7 @@ type rawLLM struct {
 	MaxPromptTokens     *int   `yaml:"max_prompt_tokens"`
 	MaxCompletionTokens *int   `yaml:"max_completion_tokens"`
 	Timeout             string `yaml:"timeout"`
+	RunTests            bool   `yaml:"run_tests"`
 }
 
 var (
@@ -493,7 +498,7 @@ var (
 // present endpoint must still be https so a typo cannot hide until enabling.
 func buildLLM(r *rawLLM, d LLM) (LLM, error) {
 	l := d
-	l.Enabled = r.Enabled
+	l.Enabled, l.RunTests = r.Enabled, r.RunTests
 	if r.Endpoint != "" {
 		u, err := url.Parse(r.Endpoint)
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
