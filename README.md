@@ -234,6 +234,16 @@ A key is split at the first `/`. A key without an engine or a rule part, or an e
 not in the normalised form (in a key or in `precedence`), is a configuration error (exit `2`).
 Engines not listed in `precedence` come after the listed ones, in alphabetical order.
 
+### GitHub Actions
+
+`action.yml` at the repository root is a composite action. It builds `gatelo` from the action's own
+source (the job must set up Go first; there are no release binaries yet), runs
+`gatelo scan --local` with the given engines, writes the merged SARIF and copies the output into the
+job summary. Its exit status is the scan's. Inputs: `engines` (space-separated, default `gitleaks`),
+`args` (extra `scan` arguments) and `out` (default `gatelo.sarif`). Inputs reach the shell through
+environment variables, never by expression substitution. `.github/workflows/dogfood.yml` runs it on
+this repository for every pull request and uploads the SARIF as an artifact.
+
 ### Security
 
 The server sends a strict `Content-Security-Policy`, `X-Content-Type-Options: nosniff`,

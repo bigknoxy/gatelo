@@ -1,0 +1,40 @@
+name: gatelo scan
+description: Build gatelo from this action's source, run pinned engines and evaluate the quality gate.
+inputs:
+  engines:
+    description: Space-separated engine names (each must be pinned in engines.lock and have an adapter).
+    default: gitleaks
+  args:
+    description: Extra arguments passed to `gatelo scan --local` (for example `--sarif report.sarif`).
+    default: ""
+  out:
+    description: Path of the merged SARIF output.
+    default: gatelo.sarif
+outputs:
+  sarif:
+    description: Path of the merged SARIF output.
+    value: ${{ inputs.out }}
+runs:
+  using: composite
+  steps:
+    - name: Build gatelo
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: go build -trimpath -o "$RUNNER_TEMP/gatelo-bin/gatelo" ./cmd/gatelo
+    - name: Scan
+      shell: bash
+      env:
+        GATELO_ENGINES: ${{ inputs.engines }}
+        GATELO_ARGS: ${{ inputs.args }}
+        GATELO_OUT: ${{ inputs.out }}
+      run: |
+        set -euo pipefail
+        flags=()
+        for e in $GATELO_ENGINES; do flags+=(--engine "$e"); done
+        # shellcheck disable=SC2086 # GATELO_ARGS is intentionally word-split
+        set +e
+        "$RUNNER_TEMP/gatelo-bin/gatelo" scan --local "${flags[@]}" --out "$GATELO_OUT" $GATELO_ARGS 2>&1 | tee "$RUNNER_TEMP/gatelo.log"
+        status=${PIPESTATUS[0]}
+        set -e
+        { echo '## gatelo'; echo '```'; cat "$RUNNER_TEMP/gatelo.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        exit "$status"
