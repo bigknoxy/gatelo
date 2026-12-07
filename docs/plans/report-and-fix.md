@@ -1,6 +1,6 @@
 # Plan: issue filing (`gatelo report`) and autofix (`gatelo fix`)
 
-Status: phase 1 done (issues #2-#15 closed). Phase 2: #16 (per-engine completeness, close/reopen) done. #17 (`gatelo fix`, deterministic ruff and npm-audit fixers, worktree, path guard, verify) done. #18 (`gatelo fix --open-pr`, draft PRs on GitHub and ADO) done. #19 (opt-in LLM patch fallback, `fix.llm`, class `llm`) done. Next: #20.
+Status: phase 1 done (issues #2-#15 closed). Phase 2: #16 (per-engine completeness, close/reopen) done. #17 (`gatelo fix`, deterministic ruff and npm-audit fixers, worktree, path guard, verify) done. #18 (`gatelo fix --open-pr`, draft PRs on GitHub and ADO) done. #19 (opt-in LLM patch fallback, `fix.llm`, class `llm`) done. #20 (coding agent from a filed issue, [docs/coding-agent.md](../coding-agent.md)) done.
 its phase, dependencies and acceptance checks. An agent picking this up should read this file, then the open issues.
 
 ## Decisions taken

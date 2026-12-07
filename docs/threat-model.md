@@ -328,6 +328,18 @@ flowchart LR
 | FX16 | Cost or runaway: unbounded requests or oversized prompts and replies. | Bug, hostile repo | Hard caps `max_requests_per_run`, `max_prompt_tokens` (chars/4), `max_completion_tokens`, plus a timeout; exceeding one errors and never truncates. Disabled by default; zero requests when off. | `TestLLMCapsAreHardErrors`, `TestLLMDisabledByDefaultMakesNoRequest`, `TestCapsAreHardErrors`, `TestCompletionCap` | Built |
 | FX17 | Reviewers mistake LLM output for a deterministic fix; the audit leaks content. | Reviewer | PR body leads with an LLM-GENERATED notice, model, deployment, prompt and response sha256 and token usage. Only hashes and counts are recorded; never prompt or response bodies or the key. | `TestLLMPRBodyLabelled`, `TestLLMHappyPath` | Built |
 
+### Coding agent from a filed issue (option, not built)
+
+A team may hand a `gatelo report` issue to a coding agent; see [coding-agent.md](coding-agent.md). gatelo runs no agent, so these controls are the team's. Status is **Documented**.
+
+| ID | Threat | Actors | Control | Test | Status |
+|---|---|---|---|---|---|
+| CA1 | Prompt injection through the issue body (finding text, paths, snippets) steers the agent. | PR author, hostile repo content | A human triager starts the agent by assignment or a restricted label; never on issue creation. | None (process) | Documented |
+| CA2 | The agent merges, approves or auto-completes its own change. | Agent, bug | Branch protection requires a human approval the agent identity cannot give; no bypass; bots never merge. | None (process) | Documented |
+| CA3 | The agent's token or build exfiltrates secrets or edits CI. | Agent, hostile repo | Token scoped to its own branches and PRs; PR builds get no write token or secrets; CODEOWNERS on CI files, `gatelo.yml`, `engines.lock`. | None (process) | Documented |
+| CA4 | The agent claims a fix that is not one. | Agent | The PR build re-scans with the gate; `close_missing` closes only after the fix lands with full engine coverage. | Gate and lifecycle tests | Documented |
+| CA5 | Reviewers cannot tell agent output from human work. | Reviewer | PR body names the agent, the issue and the model, and marks the change machine-generated. | None (process) | Documented |
+
 ---
 
 ## 6. What the quality gate does and does not guarantee

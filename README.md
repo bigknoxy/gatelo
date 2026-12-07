@@ -506,6 +506,7 @@ GATELO_TEST_DATABASE_URL=postgres://... make test   # without it the database te
   independent critique that was folded into it.
 - `docs/architecture.html` — topology and data-flow diagrams (standalone HTML, no build step).
 - `docs/threat-model.md` — what the quality gate does and does not guarantee.
+- `docs/coding-agent.md` — option: hand a filed issue to a coding agent; bots never merge.
 - `docs/bundle-format-v1.md` — draft analysis bundle format. `docs/engines-lock.md` — engine lock file format.
 - `api/openapi.yaml` — API contract.
 - `CONTRIBUTING.md`, `GOVERNANCE.md`, `SECURITY.md`.
