@@ -198,3 +198,37 @@ func TestEngineWithoutAppliesRuns(t *testing.T) {
 		t.Fatalf("an engine without the hook was reported not applicable:\n%s\n%s", out, errs)
 	}
 }
+
+// rootRecorder records the root its applicability check is given.
+type rootRecorder struct{ got *string }
+
+func (e rootRecorder) Name() string                        { return "rec" }
+func (e rootRecorder) Argv(exe, root, out string) []string { return []string{exe} }
+func (e rootRecorder) Succeeded(int) bool                  { return true }
+func (e rootRecorder) Applies(root string) (bool, string, error) {
+	*e.got = root
+	return false, "recorded", nil
+}
+
+// A --root that is a symlink is resolved before applicability checks, because
+// filepath.WalkDir does not descend into a symlink given as its root (mutant:
+// drop the EvalSymlinks in Run).
+func TestSymlinkRootResolvedBeforeApplies(t *testing.T) {
+	root, _ := testRepo(t)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Skip("symlink:", err)
+	}
+	want, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := new(string)
+	stubAdapters(t, []runner.Adapter{rootRecorder{got: got}})
+	if code, _, errs := scan("--local", "--root", link, "--engine", "rec"); code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errs)
+	}
+	if *got != want {
+		t.Fatalf("Applies root = %q, want %q", *got, want)
+	}
+}

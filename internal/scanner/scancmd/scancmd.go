@@ -87,7 +87,12 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return 2
 	}
+	// Resolve symlinks once, here: applicability checks walk the root and
+	// filepath.WalkDir does not descend into a symlink given as its root.
 	absRoot, err := filepath.Abs(root)
+	if err == nil {
+		absRoot, err = filepath.EvalSymlinks(absRoot)
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "gatelo scan: root: %v\n", err)
 		return 2
