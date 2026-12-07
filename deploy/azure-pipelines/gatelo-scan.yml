@@ -145,7 +145,8 @@ steps:
           "$(Agent.TempDirectory)/gatelo-bin/gatelo" report --tracker ado \
             --sarif "$out/gatelo.sarif" "${flags[@]}" > "$out/gatelo-report.json"
           status=$?
-          cat "$out/gatelo-report.json"
+          # Neutralise logging commands: the JSON carries rule IDs and paths from the SARIF.
+          sed 's/##vso\[/##vso_[/g; s/##\[/##_[/g' "$out/gatelo-report.json"
           if [ "$status" -eq 2 ]; then
             echo "##vso[task.logissue type=warning]gatelo report failed (exit 2); the gate result is unchanged."
           fi
