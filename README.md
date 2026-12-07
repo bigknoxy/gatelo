@@ -486,6 +486,20 @@ The server sends a strict `Content-Security-Policy`, `X-Content-Type-Options: no
 as a non-root user in the container. There is no authentication yet, because there is no data API
 yet. See [SECURITY.md](SECURITY.md) and [docs/threat-model.md](docs/threat-model.md).
 
+### Excluding files (`sources.exclude`)
+
+`sources.exclude` in `gatelo.yml` is a list of globs for repo-relative, `/`-separated paths (at most 100).
+`gatelo scan` drops findings in matching files, from imported SARIF and from engines, before new-code
+marking, deduplication and the gate, and drops matching files from the coverage totals. Syntax: `*`, `?`
+and `[...]` match within one path segment; a whole segment `**` matches zero or more segments. A pattern
+matches the whole path, so `vendor/**` matches `vendor/x/y.go` but not `src/vendor/y.go`; use
+`**/vendor/**` for that.
+
+```yaml
+sources:
+  exclude: ["vendor/**", "**/*.generated.cs"]
+```
+
 ### Configuration
 
 | Variable | Default | Meaning |

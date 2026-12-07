@@ -141,6 +141,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return 2 // an engine that did not complete must never reach the gate
 	}
 	findings = append(findings, engineFindings...)
+	findings = excludeFindings(findings, cfg.Exclude)
 	var newLines model.LineSet
 	if base == "" {
 		for i := range findings {
@@ -171,6 +172,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "gatelo scan: %v\n", err)
 		return 2
 	}
+	cov = excludeCoverage(cov, cfg.Exclude)
 	for i, n := range coverageSkipped {
 		if n > 0 {
 			fmt.Fprintf(stderr, "gatelo scan: coverage %q: skipped %d item(s)\n", coveragePaths[i], n)
@@ -199,6 +201,44 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// excluded reports whether the repo-relative path matches a sources.exclude
+// glob. Patterns were validated at load, so a match error cannot occur.
+func excluded(patterns []string, p string) bool {
+	for _, g := range patterns {
+		if ok, _ := config.Match(g, p); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// excludeFindings drops findings located in files matching sources.exclude.
+func excludeFindings(findings []model.Finding, patterns []string) []model.Finding {
+	if len(patterns) == 0 {
+		return findings
+	}
+	kept := findings[:0:0]
+	for _, f := range findings {
+		if !excluded(patterns, f.Location.Path) {
+			kept = append(kept, f)
+		}
+	}
+	return kept
+}
+
+// excludeCoverage drops files matching sources.exclude from the coverage totals.
+func excludeCoverage(cov model.Coverage, patterns []string) model.Coverage {
+	if len(patterns) == 0 {
+		return cov
+	}
+	for p := range cov {
+		if excluded(patterns, p) {
+			delete(cov, p)
+		}
+	}
+	return cov
 }
 
 // rootRelativeLines converts git-top-level paths to paths relative to root.
