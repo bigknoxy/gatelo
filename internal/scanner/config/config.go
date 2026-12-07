@@ -53,6 +53,57 @@ type Config struct {
 	Gate           []Condition
 	CanonicalRules map[string]string // dedup.canonical_rules
 	Precedence     []string          // dedup.precedence
+	Tracker        Tracker           // tracker.*
+}
+
+// Tracker kinds and grouping modes.
+const (
+	KindADO          = "ado"
+	KindGitHub       = "github"
+	GroupRootCause   = "root_cause"
+	GroupFinding     = "finding"
+	MaxTrackerCap    = 10000
+	MaxTrackerListN  = 50
+	MaxTrackerStrLen = 200
+)
+
+// Tracker is the validated tracker block used by `gatelo report`.
+type Tracker struct {
+	Enabled        bool
+	Kind           string // "", "ado" or "github"; never empty when Enabled
+	Branches       []string
+	GroupBy        string
+	MaxNewPerRun   int
+	MaxOpen        int
+	CloseMissing   bool // always false until phase 2
+	ExcludeEngines []string
+	ADO            TrackerADO
+	GitHub         TrackerGitHub
+}
+
+// TrackerADO holds Azure DevOps settings.
+type TrackerADO struct {
+	AreaPath     string
+	WorkItemType string
+	Tags         []string
+}
+
+// TrackerGitHub holds GitHub settings.
+type TrackerGitHub struct {
+	Labels []string
+}
+
+// DefaultTracker returns the tracker settings that apply when the block is
+// absent or a key is omitted. The tracker is disabled (dry run).
+func DefaultTracker() Tracker {
+	return Tracker{
+		Branches:     []string{"main"},
+		GroupBy:      GroupRootCause,
+		MaxNewPerRun: 10,
+		MaxOpen:      50,
+		ADO:          TrackerADO{WorkItemType: "Bug", Tags: []string{"gatelo"}},
+		GitHub:       TrackerGitHub{Labels: []string{"gatelo"}},
+	}
 }
 
 // DefaultGate returns the gate that applies when gatelo.yml has no gate key.
@@ -65,7 +116,7 @@ func DefaultGate() []Condition {
 
 // Default is what applies when there is no gatelo.yml.
 func Default() *Config {
-	return &Config{Version: 1, Gate: DefaultGate()}
+	return &Config{Version: 1, Gate: DefaultGate(), Tracker: DefaultTracker()}
 }
 
 // engineID matches the engine IDs the SARIF importer derives from
@@ -77,6 +128,25 @@ type rawCondition struct {
 	MinSeverity *string  `yaml:"min_severity"`
 	Op          string   `yaml:"op"`
 	Threshold   *float64 `yaml:"threshold"`
+}
+
+type rawTracker struct {
+	Enabled        bool      `yaml:"enabled"`
+	Kind           string    `yaml:"kind"`
+	Branches       *[]string `yaml:"branches"`
+	GroupBy        string    `yaml:"group_by"`
+	MaxNewPerRun   *int      `yaml:"max_new_per_run"`
+	MaxOpen        *int      `yaml:"max_open"`
+	CloseMissing   bool      `yaml:"close_missing"`
+	ExcludeEngines []string  `yaml:"exclude_engines"`
+	ADO            struct {
+		AreaPath     string    `yaml:"area_path"`
+		WorkItemType string    `yaml:"work_item_type"`
+		Tags         *[]string `yaml:"tags"`
+	} `yaml:"ado"`
+	GitHub struct {
+		Labels *[]string `yaml:"labels"`
+	} `yaml:"github"`
 }
 
 type rawConfig struct {
@@ -101,6 +171,7 @@ type rawConfig struct {
 		CanonicalRules map[string]string `yaml:"canonical_rules"`
 		Precedence     []string          `yaml:"precedence"`
 	} `yaml:"dedup"`
+	Tracker rawTracker `yaml:"tracker"`
 }
 
 // Load reads and validates the file at path (at most 1 MiB).
@@ -240,6 +311,11 @@ func build(r *rawConfig) (*Config, error) {
 		}
 		seenEngines[engine] = true
 	}
+	tr, err := buildTracker(&r.Tracker)
+	if err != nil {
+		return nil, err
+	}
+	c.Tracker = tr
 	if r.Gate == nil || r.Gate.Conditions == nil {
 		c.Gate = DefaultGate()
 		return c, nil
@@ -250,6 +326,120 @@ func build(r *rawConfig) (*Config, error) {
 	}
 	c.Gate = conds
 	return c, nil
+}
+
+func buildTracker(r *rawTracker) (Tracker, error) {
+	t := DefaultTracker()
+	t.Enabled = r.Enabled
+	switch r.Kind {
+	case "", KindADO, KindGitHub:
+		t.Kind = r.Kind
+	default:
+		return t, errors.New(`tracker.kind: must be "ado" or "github"`)
+	}
+	if t.Enabled && t.Kind == "" {
+		return t, errors.New("tracker.kind: required when tracker.enabled is true")
+	}
+	switch r.GroupBy {
+	case "":
+	case GroupRootCause, GroupFinding:
+		t.GroupBy = r.GroupBy
+	default:
+		return t, errors.New(`tracker.group_by: must be "root_cause" or "finding"`)
+	}
+	if r.CloseMissing {
+		return t, errors.New("tracker.close_missing: not supported yet (phase 2); remove it or set it to false")
+	}
+	caps := []struct {
+		field string
+		in    *int
+		out   *int
+	}{
+		{"tracker.max_new_per_run", r.MaxNewPerRun, &t.MaxNewPerRun},
+		{"tracker.max_open", r.MaxOpen, &t.MaxOpen},
+	}
+	for _, cp := range caps {
+		if cp.in == nil {
+			continue
+		}
+		if *cp.in < 0 || *cp.in > MaxTrackerCap {
+			return t, fmt.Errorf("%s: must be between 0 and %d", cp.field, MaxTrackerCap)
+		}
+		*cp.out = *cp.in
+	}
+	if r.Branches != nil {
+		if err := checkStrings("tracker.branches", *r.Branches, checkRef); err != nil {
+			return t, err
+		}
+		t.Branches = *r.Branches
+	}
+	if err := checkStrings("tracker.exclude_engines", r.ExcludeEngines, func(s string) error {
+		if !engineID.MatchString(s) {
+			return errors.New("must be a normalised engine ID (lower case; letters, digits, '.', '_' and '-')")
+		}
+		return nil
+	}); err != nil {
+		return t, err
+	}
+	t.ExcludeEngines = r.ExcludeEngines
+	if err := checkLine("tracker.ado.area_path", r.ADO.AreaPath); err != nil {
+		return t, err
+	}
+	t.ADO.AreaPath = r.ADO.AreaPath
+	if r.ADO.WorkItemType != "" {
+		if err := checkLine("tracker.ado.work_item_type", r.ADO.WorkItemType); err != nil {
+			return t, err
+		}
+		t.ADO.WorkItemType = r.ADO.WorkItemType
+	}
+	if r.ADO.Tags != nil {
+		if err := checkStrings("tracker.ado.tags", *r.ADO.Tags, func(s string) error { return checkLine("", s) }); err != nil {
+			return t, err
+		}
+		t.ADO.Tags = *r.ADO.Tags
+	}
+	if r.GitHub.Labels != nil {
+		if err := checkStrings("tracker.github.labels", *r.GitHub.Labels, func(s string) error { return checkLine("", s) }); err != nil {
+			return t, err
+		}
+		t.GitHub.Labels = *r.GitHub.Labels
+	}
+	return t, nil
+}
+
+// checkLine requires a single-line string without control characters.
+func checkLine(field, s string) error {
+	pre := ""
+	if field != "" {
+		pre = field + ": "
+	}
+	if utf8.RuneCountInString(s) > MaxTrackerStrLen {
+		return fmt.Errorf("%sat most %d characters", pre, MaxTrackerStrLen)
+	}
+	if !utf8.ValidString(s) {
+		return fmt.Errorf("%smust be valid UTF-8", pre)
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return fmt.Errorf("%smust not contain control characters", pre)
+		}
+	}
+	return nil
+}
+
+func checkStrings(field string, in []string, check func(string) error) error {
+	if len(in) > MaxTrackerListN {
+		return fmt.Errorf("%s: at most %d entries", field, MaxTrackerListN)
+	}
+	for i, s := range in {
+		if s == "" {
+			return fmt.Errorf("%s[%d]: must not be empty", field, i)
+		}
+		if err := check(s); err != nil {
+			return fmt.Errorf("%s[%d]: %w", field, i, err)
+		}
+	}
+	return nil
 }
 
 func checkRef(s string) error {

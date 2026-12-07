@@ -245,3 +245,81 @@ func FuzzParse(f *testing.F) {
 		_, _ = Parse(data)
 	})
 }
+
+func TestTrackerDefaults(t *testing.T) {
+	want := DefaultTracker()
+	if want.Enabled || want.CloseMissing || want.GroupBy != "root_cause" || want.MaxNewPerRun != 10 || want.MaxOpen != 50 ||
+		!reflect.DeepEqual(want.Branches, []string{"main"}) || want.ADO.WorkItemType != "Bug" ||
+		!reflect.DeepEqual(want.ADO.Tags, []string{"gatelo"}) || !reflect.DeepEqual(want.GitHub.Labels, []string{"gatelo"}) {
+		t.Fatalf("DefaultTracker: %+v", want)
+	}
+	if !reflect.DeepEqual(Default().Tracker, want) {
+		t.Error("Default().Tracker mismatch")
+	}
+	for _, src := range []string{"version: 1\n", "version: 1\ntracker: {}\n", "version: 1\ntracker:\n  enabled: false\n  close_missing: false\n"} {
+		c, err := Parse([]byte(src))
+		if err != nil || !reflect.DeepEqual(c.Tracker, want) {
+			t.Errorf("%q: %v %+v", src, err, c)
+		}
+	}
+}
+
+func TestTrackerValid(t *testing.T) {
+	src := `
+version: 1
+tracker:
+  enabled: true
+  kind: github
+  branches: [main, release/1.0]
+  group_by: finding
+  max_new_per_run: 0
+  max_open: 200
+  exclude_engines: [trivy, "semgrep"]
+  ado: { area_path: 'Proj\Team', work_item_type: Task, tags: [a, b] }
+  github: { labels: [sec] }
+`
+	c, err := Parse([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Tracker{
+		Enabled: true, Kind: "github", Branches: []string{"main", "release/1.0"}, GroupBy: "finding",
+		MaxNewPerRun: 0, MaxOpen: 200, ExcludeEngines: []string{"trivy", "semgrep"},
+		ADO:    TrackerADO{AreaPath: `Proj\Team`, WorkItemType: "Task", Tags: []string{"a", "b"}},
+		GitHub: TrackerGitHub{Labels: []string{"sec"}},
+	}
+	if !reflect.DeepEqual(c.Tracker, want) {
+		t.Errorf("tracker = %+v\nwant %+v", c.Tracker, want)
+	}
+}
+
+func TestTrackerErrors(t *testing.T) {
+	tr := func(body string) string { return "version: 1\ntracker:\n  " + body + "\n" }
+	tests := []struct{ name, src, want string }{
+		{"unknown key", tr("bogus: 1"), "bogus"},
+		{"unknown ado key", tr("ado: {bogus: 1}"), "bogus"},
+		{"unknown github key", tr("github: {bogus: 1}"), "bogus"},
+		{"bad kind", tr("kind: jira"), "tracker.kind"},
+		{"enabled without kind", tr("enabled: true"), "tracker.kind: required"},
+		{"bad group_by", tr("group_by: file"), "tracker.group_by"},
+		{"negative max_new", tr("max_new_per_run: -1"), "tracker.max_new_per_run"},
+		{"negative max_open", tr("max_open: -5"), "tracker.max_open"},
+		{"huge max_open", tr("max_open: 100000"), "tracker.max_open"},
+		{"max_new string", tr("max_new_per_run: many"), "invalid YAML"},
+		{"close_missing true", tr("close_missing: true"), "close_missing: not supported"},
+		{"empty branch", tr(`branches: [""]`), "tracker.branches[0]"},
+		{"branch dash", tr("branches: [-x]"), "tracker.branches[0]"},
+		{"bad engine", tr("exclude_engines: [Trivy]"), "tracker.exclude_engines[0]"},
+		{"empty tag", tr(`ado: {tags: [""]}`), "tracker.ado.tags[0]"},
+		{"control in label", tr(`github: {labels: ["a\nb"]}`), "tracker.github.labels[0]"},
+		{"long area path", tr("ado: {area_path: " + strings.Repeat("a", 201) + "}"), "tracker.ado.area_path"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse([]byte(tc.src))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err = %v, want containing %q", err, tc.want)
+			}
+		})
+	}
+}
