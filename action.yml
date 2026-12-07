@@ -1,15 +1,30 @@
 name: gatelo scan
-description: Build gatelo from this action's source, run pinned engines and evaluate the quality gate.
+description: Install a pinned gatelo release (or build it from this action's source), run pinned engines and evaluate the quality gate.
 inputs:
   engines:
     description: Space-separated engine names (each must be pinned in engines.lock and have an adapter).
     default: gitleaks
   args:
-    description: Extra arguments passed to `gatelo scan --local` (for example `--sarif report.sarif`).
+    description: Extra arguments passed to `gatelo scan --local` (for example `--base origin/main`).
     default: ""
   out:
     description: Path of the merged SARIF output.
     default: gatelo.sarif
+  version:
+    description: Release tag to install. Empty means the one pinned in deploy/gatelo-release.lock at the action's ref.
+    default: ""
+  sha256sums:
+    description: SHA-256 of that release's SHA256SUMS file. Required when `version` is set; ignored otherwise.
+    default: ""
+  repository:
+    description: GitHub repository that publishes gatelo releases.
+    default: bigknoxy/gatelo
+  token:
+    description: Token used to download the release (needs read access to `repository`).
+    default: ${{ github.token }}
+  build-from-source:
+    description: Build gatelo from the action's own source with the Go toolchain already on the runner instead of installing a release.
+    default: "false"
 outputs:
   sarif:
     description: Path of the merged SARIF output.
@@ -18,9 +33,42 @@ runs:
   using: composite
   steps:
     - name: Build gatelo
+      if: inputs.build-from-source == 'true'
       shell: bash
       working-directory: ${{ github.action_path }}
       run: go build -trimpath -o "$RUNNER_TEMP/gatelo-bin/gatelo" ./cmd/gatelo
+    - name: Install gatelo
+      if: inputs.build-from-source != 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GATELO_VERSION: ${{ inputs.version }}
+        GATELO_SUMS: ${{ inputs.sha256sums }}
+        GATELO_REPO: ${{ inputs.repository }}
+        GATELO_LOCK: ${{ github.action_path }}/deploy/gatelo-release.lock
+      run: |
+        set -euo pipefail
+        if [ -z "$GATELO_VERSION" ]; then
+          GATELO_VERSION="$(sed -n 's/^version=//p' "$GATELO_LOCK")"
+          GATELO_SUMS="$(sed -n 's/^sha256sums=//p' "$GATELO_LOCK")"
+        fi
+        if ! [[ "$GATELO_SUMS" =~ ^[0-9a-f]{64}$ ]]; then
+          echo "::error::sha256sums must be the 64-character SHA-256 of the release's SHA256SUMS"
+          exit 1
+        fi
+        sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+        case "$RUNNER_OS" in Linux) os=linux ;; macOS) os=darwin ;; *) echo "::error::unsupported runner OS: $RUNNER_OS"; exit 1 ;; esac
+        case "$RUNNER_ARCH" in X64) arch=amd64 ;; ARM64) arch=arm64 ;; *) echo "::error::unsupported runner architecture: $RUNNER_ARCH"; exit 1 ;; esac
+        bin="gatelo-${os}-${arch}"
+        dir="$RUNNER_TEMP/gatelo-dl"
+        rm -rf "$dir" && mkdir -p "$dir" && cd "$dir"
+        gh release download "$GATELO_VERSION" --repo "$GATELO_REPO" --pattern SHA256SUMS --pattern "$bin"
+        echo "${GATELO_SUMS}  SHA256SUMS" | sha256 -c -
+        line="$(grep -E "^[0-9a-f]{64}  ${bin}\$" SHA256SUMS)" || { echo "::error::no ${bin} in SHA256SUMS"; exit 1; }
+        echo "$line" | sha256 -c -
+        mkdir -p "$RUNNER_TEMP/gatelo-bin"
+        install -m 0755 "$bin" "$RUNNER_TEMP/gatelo-bin/gatelo"
+        "$RUNNER_TEMP/gatelo-bin/gatelo" version
     - name: Scan
       shell: bash
       env:

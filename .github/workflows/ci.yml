@@ -33,6 +33,7 @@ jobs:
           out="$(gofmt -l cmd internal web/embed.go)"
           if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
       - run: go vet ./...
+      - run: scripts/check-release-pins.sh
       - run: go test -race -count=1 ./...
       - name: store tests must not be skipped
         run: |

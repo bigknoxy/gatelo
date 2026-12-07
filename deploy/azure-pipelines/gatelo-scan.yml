@@ -1,46 +1,102 @@
-# Azure Pipelines step template: build gatelo from source and run a local scan.
-# Usage (gatelo checked out as a second repository resource at $(Build.SourcesDirectory)/gatelo):
-#   steps:
-#     - checkout: self
-#     - checkout: gatelo
-#     - template: deploy/azure-pipelines/gatelo-scan.yml@gatelo
-#       parameters: { engines: [gitleaks], root: $(Build.SourcesDirectory)/<repo> }
+# Azure Pipelines step template: install a pinned gatelo release and run a local scan.
+#
+# The binary comes from a Universal Package in an Azure Artifacts feed, published
+# from a GitHub release. It is trusted only after two checks: the package's
+# SHA256SUMS must hash to the pinned `sha256sums`, and the binary for this agent
+# must match its line in SHA256SUMS. No Go toolchain or source checkout is needed.
+#
+# Organisations normally wrap this template in one of their own that fixes `feed`,
+# `version` and `sha256sums`, so each pipeline adds only the scan (docs/ci-rollout.md).
+#
+# Requirements on the calling job:
+#   - `checkout: self` with `fetchDepth: 0`, so new code can be computed against the
+#     pull request's target branch.
+#   - a Linux or macOS agent (x64 or arm64) with bash.
+#
+# New code: in a pull request build the base is the PR's target branch, so only
+# findings on changed lines can fail the gate. Elsewhere (for example a push to main)
+# every finding counts as new; set `gateOutsidePullRequests: false` to report the
+# gate there as a warning instead of a failure. Scan errors always fail the step.
 parameters:
+  - name: feed
+    type: string # "<project>/<feed>" for a project-scoped feed, or "<feed>" for an organisation feed
+  - name: version
+    type: string # package version, without a leading v (for example 0.1.0-rc.1)
+  - name: sha256sums
+    type: string # SHA-256 of the release's SHA256SUMS file
   - name: engines
     type: object
     default: [gitleaks]
-  - name: gateloSource
-    type: string
-    default: $(Build.SourcesDirectory)/gatelo
   - name: root
     type: string
     default: $(Build.SourcesDirectory)
+  - name: base
+    type: string
+    default: "" # empty: the PR target branch in PR builds, none otherwise
   - name: args
     type: string
     default: ""
-  - name: goVersion
-    type: string
-    default: "1.26.2"
+  - name: gateOutsidePullRequests
+    type: boolean
+    default: true
 
 steps:
-  - task: GoTool@0
+  - task: UniversalPackages@0
+    displayName: Download gatelo ${{ parameters.version }}
     inputs:
-      version: ${{ parameters.goVersion }}
-  - bash: go build -trimpath -o "$(Agent.TempDirectory)/gatelo-bin/gatelo" ./cmd/gatelo
-    displayName: Build gatelo
-    workingDirectory: ${{ parameters.gateloSource }}
+      command: download
+      downloadDirectory: $(Agent.TempDirectory)/gatelo-pkg
+      vstsFeed: ${{ parameters.feed }}
+      vstsFeedPackage: gatelo
+      vstsPackageVersion: ${{ parameters.version }}
+  - bash: |
+      set -euo pipefail
+      cd "$(Agent.TempDirectory)/gatelo-pkg"
+      sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+      echo "${GATELO_SUMS}  SHA256SUMS" | sha256 -c -
+      case "$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) echo "unsupported agent OS: $(uname -s)" >&2; exit 1 ;; esac
+      case "$(uname -m)" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) echo "unsupported agent architecture: $(uname -m)" >&2; exit 1 ;; esac
+      bin="gatelo-${os}-${arch}"
+      line="$(grep -E "^[0-9a-f]{64}  ${bin}\$" SHA256SUMS)" || { echo "no ${bin} in SHA256SUMS" >&2; exit 1; }
+      echo "$line" | sha256 -c -
+      mkdir -p "$(Agent.TempDirectory)/gatelo-bin"
+      install -m 0755 "$bin" "$(Agent.TempDirectory)/gatelo-bin/gatelo"
+      "$(Agent.TempDirectory)/gatelo-bin/gatelo" version
+    displayName: Verify gatelo
+    env:
+      GATELO_SUMS: ${{ parameters.sha256sums }}
   - bash: |
       set -uo pipefail
+      if [ -z "$GATELO_BASE" ] && [ -n "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}" ]; then
+        GATELO_BASE="origin/${SYSTEM_PULLREQUEST_TARGETBRANCH#refs/heads/}"
+      fi
       flags=()
       for e in $GATELO_ENGINES; do flags+=(--engine "$e"); done
+      if [ -n "$GATELO_BASE" ]; then
+        if [ "$(git -C "$GATELO_ROOT" rev-parse --is-shallow-repository)" = true ]; then
+          echo "##vso[task.logissue type=error]gatelo needs full history to compute new code: set fetchDepth: 0 on the checkout step."
+          exit 2
+        fi
+        flags+=(--base "$GATELO_BASE")
+      fi
+      mkdir -p "$(Build.ArtifactStagingDirectory)/gatelo"
       # shellcheck disable=SC2086 # GATELO_ARGS is intentionally word-split
       "$(Agent.TempDirectory)/gatelo-bin/gatelo" scan --local --root "$GATELO_ROOT" "${flags[@]}" \
-        --out "$(Build.ArtifactStagingDirectory)/gatelo.sarif" $GATELO_ARGS
+        --out "$(Build.ArtifactStagingDirectory)/gatelo/gatelo.sarif" $GATELO_ARGS
+      status=$?
+      if [ "$status" -eq 1 ] && [ -z "$GATELO_BASE" ] && [ "$(echo "$GATELO_GATE_OUTSIDE_PR" | tr "[:upper:]" "[:lower:]")" != true ]; then
+        echo "##vso[task.logissue type=warning]gatelo quality gate failed (reported only: not a pull request build)."
+        exit 0
+      fi
+      exit "$status"
     displayName: gatelo scan
     env:
       GATELO_ENGINES: ${{ join(' ', parameters.engines) }}
       GATELO_ROOT: ${{ parameters.root }}
+      GATELO_BASE: ${{ parameters.base }}
       GATELO_ARGS: ${{ parameters.args }}
-  - publish: $(Build.ArtifactStagingDirectory)/gatelo.sarif
+      GATELO_GATE_OUTSIDE_PR: ${{ parameters.gateOutsidePullRequests }}
+  - publish: $(Build.ArtifactStagingDirectory)/gatelo
     artifact: CodeAnalysisLogs
+    displayName: Publish gatelo SARIF
     condition: succeededOrFailed()

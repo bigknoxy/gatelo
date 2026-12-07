@@ -65,7 +65,8 @@ flowchart LR
 <pre class="mermaid">
 flowchart LR
   subgraph CI["CI job: GitHub Actions / Azure Pipelines / local"]
-    action["action.yml / ADO step template (go build, then scan)"] --> scan
+    release["GitHub release (reproducible, SHA256SUMS)"] --> action["action.yml / ADO step template (verify pinned digest, then scan)"]
+    action --> scan
     scan["gatelo scan"] --> engines["Pinned engines (subprocesses, engines.lock)"]
     engines --> sarif["SARIF 2.1.0"] --> bundle["Analysis bundle (zstd tar)"]
   end
@@ -139,6 +140,6 @@ CI minutes, one server container and one PostgreSQL database.</p>
 </table>
 <p>The server logs structured lines (Go <code>slog</code>) to standard error.</p>
 
-<footer>Last updated: 2026-12-06</footer>
+<footer>Last updated: 2026-12-07</footer>
 </body>
 </html>

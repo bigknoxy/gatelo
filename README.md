@@ -244,21 +244,35 @@ Engines not listed in `precedence` come after the listed ones, in alphabetical o
 
 ### GitHub Actions
 
-`action.yml` at the repository root is a composite action. It builds `gatelo` from the action's own
-source (the job must set up Go first; there are no release binaries yet), runs
-`gatelo scan --local` with the given engines, writes the merged SARIF and copies the output into the
-job summary. Its exit status is the scan's. Inputs: `engines` (space-separated, default `gitleaks`),
-`args` (extra `scan` arguments) and `out` (default `gatelo.sarif`). Inputs reach the shell through
-environment variables, never by expression substitution. `.github/workflows/dogfood.yml` runs it on
-this repository for every pull request and uploads the SARIF as an artifact.
+`action.yml` at the repository root is a composite action. By default it downloads the gatelo
+release pinned in `deploy/gatelo-release.lock`, checks the release's `SHA256SUMS` against the pinned
+digest and the binary against `SHA256SUMS`, then runs `gatelo scan --local` with the given engines,
+writes the merged SARIF and copies the output into the job summary. Its exit status is the scan's.
+Inputs: `engines` (space-separated, default `gitleaks`), `args` (extra `scan` arguments), `out`
+(default `gatelo.sarif`), `version` and `sha256sums` (override the pin), `repository` and `token`
+(where the release is downloaded from), and `build-from-source` (build from the action's source with
+the runner's Go instead). Inputs reach the shell through environment variables, never by expression
+substitution. `.github/workflows/dogfood.yml` runs it on this repository for every pull request,
+once built from source and once from the pinned release.
+
+### Releases
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds the CLI for Linux, macOS and
+Windows with `scripts/build-release.sh` and attaches the binaries and `SHA256SUMS` to a GitHub
+release (a pre-release for tags like `v1.2.3-rc.1`). The build is reproducible: rebuilding the tag
+with the Go version in `go.mod` gives the same `SHA256SUMS`.
 
 ### Azure Pipelines
 
-`deploy/azure-pipelines/gatelo-scan.yml` is a step template doing the same: it installs Go, builds
-`gatelo` from a checked-out copy of this repository, scans `root` with the given `engines` and
-publishes the SARIF as the `CodeAnalysisLogs` artifact (the name the SARIF SAST Scans Tab extension
-reads). Parameters reach the shell through environment variables. Not yet run on a real Azure
-DevOps organisation.
+`deploy/azure-pipelines/gatelo-scan.yml` is a step template. It downloads the `gatelo` Universal
+Package from an Azure Artifacts feed, checks it against the pinned `sha256sums` the same way the
+action does, scans `root` with the given `engines` and publishes the SARIF as the `CodeAnalysisLogs`
+artifact (the name the SARIF SAST Scans Tab extension reads). In a pull request build it gates only
+new code against the PR's target branch (the checkout needs `fetchDepth: 0`). Parameters reach the
+shell through environment variables.
+
+[docs/ci-rollout.md](docs/ci-rollout.md) shows how to publish a release to a feed, the
+per-organisation wrapper template and the lines each repository or pipeline adds.
 
 ### Security
 

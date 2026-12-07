@@ -1,0 +1,112 @@
+# Rolling gatelo out to many repositories
+
+gatelo reaches a repository as a pinned, verified binary plus one shared template per CI
+platform. A repository adds a few lines, never a build of gatelo itself.
+
+```
+GitHub release (tag vX.Y.Z, built by .github/workflows/release.yml, reproducible)
+  ├── GitHub Actions: action.yml downloads it with gh, by the digest pinned in deploy/gatelo-release.lock
+  └── Azure DevOps: copied into an Azure Artifacts feed as Universal Package "gatelo"
+        └── org wrapper template (one per organisation) pins feed, version and digest
+              └── each pipeline: one repository resource + one template line
+```
+
+## Trust chain
+
+1. `release.yml` builds the binaries with `scripts/build-release.sh` on a `v*` tag and attaches
+   them with `SHA256SUMS`. The build is reproducible: re-running the script on the tag with the Go
+   version in `go.mod` gives the same `SHA256SUMS`. Check this before you pin a release.
+2. The pin is one value: the SHA-256 of `SHA256SUMS`. Both installers check that digest first, then
+   check the binary for the agent against its line in `SHA256SUMS`, and only then run it.
+3. The pin lives in a version-controlled template at a tag. Upgrading is a reviewed change of that
+   tag in each consumer (or in one place, for org-wide injection).
+
+## Cutting a release
+
+```
+git tag -a vX.Y.Z -m "gatelo vX.Y.Z" && git push origin vX.Y.Z   # release.yml publishes it
+gh release download vX.Y.Z -D dist-gh
+scripts/build-release.sh vX.Y.Z dist-local && diff dist-gh/SHA256SUMS dist-local/SHA256SUMS
+shasum -a 256 dist-gh/SHA256SUMS                                  # the digest to pin
+```
+
+Then update `deploy/gatelo-release.lock` (and the example below), and for Azure DevOps publish the
+same files to the feed:
+
+```
+az artifacts universal publish --organization https://dev.azure.com/<org> --project <project> \
+  --scope project --feed gatelo --name gatelo --version X.Y.Z --path dist-gh
+```
+
+## GitHub Actions
+
+```yaml
+- uses: actions/checkout@<sha>
+  with: { fetch-depth: 0 }
+- uses: bigknoxy/gatelo@<tag or sha>
+  with:
+    engines: gitleaks ruff
+    args: --base origin/${{ github.base_ref || 'main' }}
+```
+
+The action installs the release pinned in `deploy/gatelo-release.lock` at the ref you use. While
+the gatelo repository is private, other repositories need a `token` input with read access to it.
+Make it a required status check through a branch ruleset; to cover every repository at once, put
+the job in a reusable workflow and require it with an organisation ruleset.
+
+## Azure DevOps
+
+One-time, per organisation:
+
+1. Create an Azure Artifacts feed (`gatelo`) and publish the release to it (above). Pipelines read
+   it with their build identity; for a project-scoped feed in another project, grant that project's
+   build service Feed Reader.
+2. Create a template repository with `templates/gatelo-scan.yml` copied from
+   `deploy/azure-pipelines/gatelo-scan.yml` and a wrapper that fixes the pins:
+
+```yaml
+# gatelo.yml in the template repository
+parameters:
+  - { name: engines, type: object, default: [gitleaks] }
+  - { name: root, type: string, default: $(Build.SourcesDirectory) }
+  - { name: args, type: string, default: "" }
+  - { name: gateOutsidePullRequests, type: boolean, default: false }
+steps:
+  - template: templates/gatelo-scan.yml
+    parameters:
+      feed: <project>/gatelo
+      version: 0.1.0-rc.1
+      sha256sums: 51721d43b7d0e71dcf1b2a7939aa5c8b9ed83b0953556ee17d6f96b002c77166
+      engines: ${{ parameters.engines }}
+      root: ${{ parameters.root }}
+      args: ${{ parameters.args }}
+      gateOutsidePullRequests: ${{ parameters.gateOutsidePullRequests }}
+```
+
+3. Tag the template repository (for example `v0.1.0-rc.1`).
+
+Per pipeline:
+
+```yaml
+resources:
+  repositories:
+    - repository: gatelo
+      type: git
+      name: <project>/<template repository>
+      ref: refs/tags/v0.1.0-rc.1
+
+jobs:
+  - job: Gatelo
+    pool: { vmImage: ubuntu-latest }
+    steps:
+      - checkout: self
+        fetchDepth: 0
+      - template: gatelo.yml@gatelo
+        parameters: { engines: [gitleaks, ruff] }
+```
+
+Pull request builds come from a build validation branch policy; in them the template compares
+against the PR's target branch, so existing findings do not fail the gate. To show results on the
+run page, install the SARIF SAST Scans Tab extension (it reads the `CodeAnalysisLogs` artifact).
+To reach every pipeline without editing each one, an organisation can use a required template
+check or a pipeline decorator; both are out of scope for this guide.
