@@ -54,6 +54,27 @@ the gatelo repository is private, other repositories need a `token` input with r
 Make it a required status check through a branch ruleset; to cover every repository at once, put
 the job in a reusable workflow and require it with an organisation ruleset.
 
+### Filing issues
+
+`gatelo report` can file the scan's findings as issues. It is a dry run until `tracker.enabled: true`
+is set in `gatelo.yml`, and it must run on the default branch or a schedule, never in a pull request
+build. The action takes `report` (set to `true` to run it after the scan), `report-tracker`
+(`github`), `report-dry-run` (default `true`) and `report-token` (default `github.token`). The job
+needs `issues: write`. See "Filing issues (`gatelo report`)" in the [README](../README.md) for
+configuration and exit codes.
+
+```yaml
+on: { push: { branches: [main] } }
+permissions: { contents: read, issues: write }
+# ...
+- uses: bigknoxy/gatelo@<tag or sha>
+  with: { engines: gitleaks ruff, report: true, report-tracker: github, report-dry-run: false }
+```
+
+The pinned release `v0.1.0-rc.1` predates `report`. Until a newer release is pinned in
+`deploy/gatelo-release.lock`, the `report` inputs fail or do nothing with that binary; use
+`build-from-source` or wait for the next release.
+
 ## Azure DevOps
 
 One-time, per organisation:
@@ -118,3 +139,14 @@ against the PR's target branch, so existing findings do not fail the gate. To sh
 run page, install the SARIF SAST Scans Tab extension (it reads the `CodeAnalysisLogs` artifact).
 To reach every pipeline without editing each one, an organisation can use a required template
 check or a pipeline decorator; both are out of scope for this guide.
+
+### Filing issues
+
+The step template takes `report` (default `false`), `reportDryRun` (default `true`),
+`reportBranches` (branches it may run on, default `main`) and `botIdentity` (the build service
+identity, passed as `GATELO_ADO_BOT_IDENTITY`). Run it from a main or scheduled pipeline, never from
+build validation: `report` refuses `BUILD_REASON=PullRequest`. Give the project's build service Edit
+work items in the one area path set as `tracker.ado.area_path`, and nothing broader. See "Filing
+issues (`gatelo report`)" in the [README](../README.md).
+
+The pinned release `v0.1.0-rc.1` predates `report`; pin a newer release before turning it on.

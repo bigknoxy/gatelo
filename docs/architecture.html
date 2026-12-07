@@ -84,6 +84,33 @@ flowchart LR
   scan -. "serverless mode" .-> ado
 </pre>
 
+<h2>Filing issues: <code>gatelo report</code></h2>
+<p>A separate command from <code>scan</code>, which keeps no network code. It is a dry run unless
+<code>tracker.enabled</code> is true. It refuses pull request builds and branches outside
+<code>tracker.branches</code>. Nothing is closed.</p>
+<pre class="mermaid">
+flowchart LR
+  sarif["SARIF files (gatelo or other tools)"] --> parse["Parse (size and schema limits)"]
+  cfg["gatelo.yml tracker block (validated)"] --> guard
+  env["Environment: CI token, repo or project, bot identity"] --> guard
+  guard{"Guard: not a PR build, branch in tracker.branches"} -- refused: exit 2 --> stop(["Stop"])
+  guard --> parse
+  parse --> group["Group by root cause, drop excluded engines (secret groups keep rule, file, count only)"]
+  group --> dry{"tracker.enabled?"}
+  dry -- "no, or --dry-run" --> json["Planned actions as JSON (no network, no token)"]
+  dry -- yes --> list["List existing items by label or tag; trust only items created by the bot identity"]
+  list --> plan["Plan: create, update, reopen, summary; caps max_new_per_run and max_open"]
+  plan --> render["Render escaped title and body with hidden key marker"]
+  render --> http["Hardened HTTP client: host allowlist, call, size and redirect caps, token never logged"]
+  subgraph Boundary["Trust boundary"]
+    api["GitHub issues API or Azure DevOps work item API"]
+  end
+  list --> http
+  http -- "HTTPS, CI token" --> api
+</pre>
+<p>Everything the tracker returns is untrusted: an item counts only when the configured bot identity
+created it and its marker is unambiguous. The tracker API is the only network peer.</p>
+
 <h2>Analysis data flow (planned)</h2>
 <pre class="mermaid">
 sequenceDiagram
@@ -122,6 +149,11 @@ CI minutes, one server container and one PostgreSQL database.</p>
 <tr><td>HTTP response headers: <code>Content-Security-Policy</code> (<code>default-src 'self'</code>, no inline script or style, <code>frame-ancestors 'none'</code>), <code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options: DENY</code>, <code>Referrer-Policy: no-referrer</code>. Only <code>GET</code> and <code>HEAD</code> are accepted</td><td>Built</td></tr>
 <tr><td>Server container runs as non-root (UID 65532) on a distroless static image</td><td>Built</td></tr>
 <tr><td>Engine runner: engine runs as a subprocess with an allow-listed environment (<code>PATH</code>, <code>HOME</code>, <code>TMPDIR</code>, <code>TEMP</code>, <code>TMP</code>, <code>LANG</code>, <code>LC_ALL</code>, and <code>SystemRoot</code> on Windows; proxy settings not passed), 10 minute timeout, output in a private temp directory that must lie outside the analysed root. On Unix the engine's process group is killed on timeout, cancellation (including <code>SIGHUP</code>) and after every exit; on Linux the engine also dies with <code>gatelo</code>. Gitleaks gets a pinned config (built-in default rules) and <code>--ignore-gitleaks-allow</code>; a <code>.gitleaks.toml</code> in the analysed root is ignored with a warning and a <code>.gitleaksignore</code> there fails the run. A script engine runs as its runtime's interpreter with fixed flags (Python <code>-I -S -B</code>, Node <code>--no-addons --no-global-search-paths</code> plus an embedded bootstrap that confines <code>require</code> to the install), entry and interpreter confined to their installs, both outside the analysed root</td><td>Built; tested with fake engines. Cleanup hygiene, not containment; no Windows job object. Not sandboxed and network access is not blocked. Not yet run against the real Gitleaks binary</td></tr>
+<tr><td><code>gatelo report</code> refuses pull request builds (<code>GITHUB_EVENT_NAME</code>, <code>BUILD_REASON</code>) and branches outside <code>tracker.branches</code>, because a pull request controls its own configuration and workflow. Dry run by default</td><td>Built; unit tested</td></tr>
+<tr><td>Report credentials come from the environment only, are reported by variable name, and are never printed or put in errors. Least privilege: GitHub <code>issues: write</code>; Azure DevOps build service with Edit work items in one area path</td><td>Built; unit tested. Permissions are set by the user</td></tr>
+<tr><td>Report secret handling: secret findings are filed with rule, file and count only (no line, message, snippet, fingerprint or hash). Every field is escaped and size-capped before it enters a title or body</td><td>Built; unit tested</td></tr>
+<tr><td>Report tracker client: host allowlist (the tracker's own host), HTTPS for Azure DevOps, at most 5 redirects, response size cap, total call cap, bounded retries, no header logging</td><td>Built; tested against fake servers, not a live tracker</td></tr>
+<tr><td>Report trusts only items created by the bot identity (<code>GATELO_ADO_BOT_IDENTITY</code> on Azure DevOps); items with a missing or ambiguous marker are ignored. Caps (<code>max_new_per_run</code>, <code>max_open</code>) bound the damage of a bad run. Nothing is closed</td><td>Built; unit tested</td></tr>
 <tr><td>Bundle upload treated as untrusted input (size limits, schema validation, path checks)</td><td>Planned, Phase 2a</td></tr>
 <tr><td>Tokens hashed at rest, audit events for permission, token and gate changes</td><td>Planned, Phase 2a</td></tr>
 <tr><td>Signed releases, SLSA provenance, SBOM per release</td><td>Planned, Phase 0</td></tr>

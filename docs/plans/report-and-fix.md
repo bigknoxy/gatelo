@@ -1,6 +1,6 @@
 # Plan: issue filing (`gatelo report`) and autofix (`gatelo fix`)
 
-Status: phase 1 in progress. Backlog: GitHub issues #2-#20 (label `report-fix`); each issue lists
+Status: phase 1 nearly done (report built and documented; CI inputs and live-tracker checks pending). Backlog: GitHub issues #2-#20 (label `report-fix`); each issue lists
 its phase, dependencies and acceptance checks. An agent picking this up should read this file, then the open issues.
 
 ## Decisions taken

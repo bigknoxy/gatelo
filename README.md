@@ -24,6 +24,7 @@ store analysis results yet. The table lists only what has been built and verifie
 | MSBuild analyzer injection spike (`spikes/msbuild/`) | Done on macOS with the .NET SDK; not tested on Windows or with `msbuild.exe` |
 | Scanner libraries (`internal/scanner/`): finding model, SARIF 2.1.0 import and export, changed-line (new code) set from `git diff`, coverage import (LCOV, Cobertura, OpenCover, Go cover), `gatelo.yml` parsing, local quality gate, cross-engine deduplication | Built with unit and fuzz tests; called by `gatelo scan --local`. SARIF and coverage test fixtures are hand-written, not captured engine output. Deduplication merges findings from different engines when they share a canonical rule ID; the rule map and engine precedence come from the `dedup:` section of `gatelo.yml`. No built-in rule map ships yet |
 | Engine adapters (`internal/scanner/runner`) | Gitleaks (directory tree, not git history) and Ruff. Tested with fake engines; Ruff 0.17.6 also against the real binary (opt-in test); the real Gitleaks binary has not yet been run through it |
+| `gatelo report`: files SARIF findings as GitHub issues or Azure DevOps work items (`internal/tracker`, `internal/scanner/reportcmd`) | Built. Dry run by default; creates, updates and reopens items, never closes them (`close_missing` is not supported yet). Tested against fake backends only; not yet run against a live GitHub or Azure DevOps. Needs a release newer than `v0.1.0-rc.1` |
 | Server upload from `gatelo scan`, ingest | Not started |
 | GitHub integration | Not started |
 | Azure DevOps integration | Not started |
@@ -273,6 +274,87 @@ shell through environment variables.
 
 [docs/ci-rollout.md](docs/ci-rollout.md) shows how to publish a release to a feed, the
 per-organisation wrapper template and the lines each repository or pipeline adds.
+
+### Filing issues (`gatelo report`)
+
+`gatelo report` reads SARIF (gatelo's merged output, or another tool's) and files one tracker item
+per group of findings that share a root cause: a GitHub issue or an Azure DevOps work item. It is
+separate from `scan`, never changes the gate result, and is a dry run unless `tracker.enabled` is
+`true` in `gatelo.yml`. A dry run prints the planned actions as JSON and uses no network and no token.
+
+```
+Usage: gatelo report --sarif FILE [options]
+
+Options:
+  --sarif FILE     SARIF 2.1.0 input, gatelo's or another tool's (repeatable, required)
+  --tracker KIND   github or ado (default: tracker.kind from the configuration)
+  --config FILE    configuration file (default: gatelo.yml when present)
+  --dry-run        print the planned actions as JSON; no network, no token
+  --max-new N      new items this run (overrides tracker.max_new_per_run; at most 10000)
+
+Refuses to run for pull request builds. Credentials come from the environment:
+  github: GITHUB_TOKEN, GITHUB_REPOSITORY (owner/repo), GITHUB_API_URL (optional)
+  ado:    SYSTEM_ACCESSTOKEN, SYSTEM_COLLECTIONURI, SYSTEM_TEAMPROJECT,
+          GATELO_ADO_BOT_IDENTITY
+```
+
+Configuration (`tracker:` in `gatelo.yml`). Counts and list lengths are limited as noted; a value
+outside its limit is a configuration error (exit `2`).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | `false` is a dry run. `true` requires `kind`. |
+| `kind` | none | `github` or `ado`. `--tracker` overrides it. |
+| `branches` | `[main]` | Branches `report` may run on. On any other branch it exits `2`. At most 50 entries. |
+| `group_by` | `root_cause` | `root_cause`: one item per engine and rule (per rule and file for dependency CVEs). `finding`: one item per finding. Secret findings are always one item per rule and file. |
+| `max_new_per_run` | `10` | New items created in one run, highest severity first. The rest go into one summary item. `0` creates none. At most 10000. |
+| `max_open` | `50` | New items are not created while this many gatelo items are open. At most 10000. |
+| `exclude_engines` | none | Engine IDs whose findings are not filed. At most 50 entries. |
+| `close_missing` | `false` | Not supported yet. `true` is a configuration error. Gatelo never closes items. |
+| `github.labels` | `[gatelo]` | Labels put on created issues. Gatelo lists issues by these labels. |
+| `ado.area_path` | project default | Area path for created work items. |
+| `ado.work_item_type` | `Bug` | Work item type. |
+| `ado.tags` | `[gatelo]` | Tags put on created work items. Gatelo lists work items by these tags. |
+
+Each item carries a hidden key. A group whose key already has an item is updated only when its
+finding count changed, and a closed item is reopened when its key comes back. Only items created
+by the configured bot identity count: an item the bot did not create is ignored, even if it has
+the label or tag and a forged key.
+
+Environment variables:
+
+| Platform | Variable | Meaning |
+|---|---|---|
+| GitHub | `GITHUB_TOKEN` | Token used for the API. Required unless dry run. |
+| GitHub | `GITHUB_REPOSITORY` | `owner/repo`. Required unless dry run. |
+| GitHub | `GITHUB_API_URL` | API base URL, for GitHub Enterprise Server. Optional. |
+| Azure DevOps | `SYSTEM_ACCESSTOKEN` | The build service token. Required unless dry run. |
+| Azure DevOps | `SYSTEM_COLLECTIONURI`, `SYSTEM_TEAMPROJECT` | Organisation URL and project. Required unless dry run. |
+| Azure DevOps | `GATELO_ADO_BOT_IDENTITY` | Identity of the build service. Only work items it created are trusted. Required unless dry run. |
+
+Permissions, as small as they go:
+
+- GitHub: the workflow token needs `issues: write` and nothing else (`permissions: { contents: read, issues: write }` in the job).
+- Azure DevOps: the project's build service identity needs Edit work items in the one area path
+  the items go to, and no other work item rights. Set `GATELO_ADO_BOT_IDENTITY` to that identity.
+
+Run it on main or on a schedule, never in a pull request build. A pull request controls its own
+`gatelo.yml` and workflow, so `report` refuses when `GITHUB_EVENT_NAME` is `pull_request` or
+`pull_request_target`, or `BUILD_REASON` is `PullRequest`. Only run it on a branch listed in
+`tracker.branches`, from a job that checks out a trusted ref. A real run without a known branch
+(`GITHUB_REF_NAME` or `BUILD_SOURCEBRANCH`) also refuses.
+
+Output is JSON on standard output: `{"dry_run": true, "groups": N, "actions": [...]}` for a dry
+run, and `{"dry_run": false, "applied": [...], "failed": [...]}` for a real run. Exit codes: `0`
+success, `2` usage, configuration, input or environment error, a refused run, or any action that
+failed (the others are still applied and listed). `report` never exits `1`.
+
+What is never included: the text of a secret. Secret findings (Gitleaks) are filed with the rule,
+the file and a count only, with no line, message, snippet, fingerprint or hash. For other findings
+the item holds the rule, up to five file and line locations and a count, not the finding message.
+All values are escaped before they go into the title or body. Requests go through a client that
+allows only the tracker's own host, caps calls, response size and redirects, and never logs the
+token.
 
 ### Security
 
