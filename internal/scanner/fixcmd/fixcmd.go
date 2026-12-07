@@ -36,6 +36,10 @@ Options:
   --dry-run        print the plan as JSON; no worktree, no fixer, no patch
   --config FILE    configuration file, relative to --root (default: gatelo.yml when present)
   --root DIR       repository root, or a directory in it (default: current directory)
+  --open-pr        open one DRAFT pull request per accepted class (never merges)
+  --platform KIND  github or ado (default: tracker.kind, then the CI environment)
+  --base-branch B  PR target branch (default: the repository default branch)
+  --remote NAME    git remote to push to (default: origin)
   --out FILE       write the JSON result here too (default: fix.json); accepted
                    patches are written next to it as fix-<class>.patch
 
@@ -53,6 +57,10 @@ type Deps struct {
 	Scan    ScanFunc
 	RuffExe func(ctx context.Context) (string, error)
 	Classes []Class // default: ruff and npm-audit
+
+	PR                PRFactory // default: the real GitHub or Azure DevOps client
+	AllowInsecureHTTP bool      // tests only: http:// API URLs
+	AllowLocalRemote  bool      // tests only: file:// and path remotes, sent no credential
 }
 
 // Run is the command entry point.
@@ -78,16 +86,17 @@ type Stats struct {
 
 // ClassResult is the outcome for one fix class.
 type ClassResult struct {
-	Class   string   `json:"class"`
-	Status  string   `json:"status"`
-	Reason  string   `json:"reason,omitempty"`
-	Keys    []string `json:"keys,omitempty"`  // finding keys targeted
-	Fixed   []string `json:"fixed,omitempty"` // keys confirmed gone (accepted only)
-	Files   []string `json:"files,omitempty"`
-	Stats   *Stats   `json:"stats,omitempty"`
-	Patch   string   `json:"patch,omitempty"`
-	Tests   string   `json:"tests,omitempty"` // passed, skipped: no fix.test_command
-	NewKeys []string `json:"new_keys,omitempty"`
+	Class   string    `json:"class"`
+	Status  string    `json:"status"`
+	Reason  string    `json:"reason,omitempty"`
+	Keys    []string  `json:"keys,omitempty"`  // finding keys targeted
+	Fixed   []string  `json:"fixed,omitempty"` // keys confirmed gone (accepted only)
+	Files   []string  `json:"files,omitempty"`
+	Stats   *Stats    `json:"stats,omitempty"`
+	Patch   string    `json:"patch,omitempty"`
+	Tests   string    `json:"tests,omitempty"` // passed, skipped: no fix.test_command
+	NewKeys []string  `json:"new_keys,omitempty"`
+	PR      *PRResult `json:"pr,omitempty"` // with --open-pr, for accepted classes
 }
 
 // Output is the JSON the command prints.
@@ -102,13 +111,18 @@ func RunWith(args []string, stdout, stderr io.Writer, d Deps) int {
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, usage) }
 	var sarifPath, classesArg, configPath, root, out string
-	var dry bool
+	var dry, openPR bool
+	var platform, baseBranch, remote string
 	fs.StringVar(&sarifPath, "sarif", "", "")
 	fs.StringVar(&classesArg, "classes", "", "")
 	fs.BoolVar(&dry, "dry-run", false, "")
 	fs.StringVar(&configPath, "config", "", "")
 	fs.StringVar(&root, "root", ".", "")
 	fs.StringVar(&out, "out", "fix.json", "")
+	fs.BoolVar(&openPR, "open-pr", false, "")
+	fs.StringVar(&platform, "platform", "", "")
+	fs.StringVar(&baseBranch, "base-branch", "", "")
+	fs.StringVar(&remote, "remote", "origin", "")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -128,6 +142,9 @@ func RunWith(args []string, stdout, stderr io.Writer, d Deps) int {
 		fmt.Fprintln(stderr, "gatelo fix: --sarif and --classes are required")
 		fs.Usage()
 		return 2
+	}
+	if openPR && dry {
+		return fail("--open-pr and --dry-run cannot be combined")
 	}
 	if d.Getenv == nil {
 		d.Getenv = os.Getenv
@@ -176,6 +193,20 @@ func RunWith(args []string, stdout, stderr io.Writer, d Deps) int {
 	if err != nil {
 		return fail("%v", err)
 	}
+	var prs *prSettings
+	if openPR {
+		kind, err := detectPlatform(platform, cfg.Tracker.Kind, d.Getenv)
+		if err != nil {
+			return fail("%v", err)
+		}
+		ev := map[string]string{}
+		for id, e := range engines {
+			ev[id] = e.Version
+		}
+		if prs, err = newPRSettings(kind, baseBranch, remote, d, ev); err != nil {
+			return fail("%v", err)
+		}
+	}
 	if !dry {
 		if _, err := exec2(d).run(context.Background(), absRoot, "rev-parse", "--git-dir"); err != nil {
 			return fail("root is not in a git repository: %v", err)
@@ -185,14 +216,17 @@ func RunWith(args []string, stdout, stderr io.Writer, d Deps) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	r := &runner{d: d, cfg: cfg, root: absRoot, cfgRel: cfgRel, stderr: stderr,
-		patchDir: filepath.Dir(out), engines: scanEngines(engines)}
+		patchDir: filepath.Dir(out), engines: scanEngines(engines), pr: prs}
 	res := Output{DryRun: dry, Classes: []ClassResult{}}
 	code := 0
 	for _, c := range classes {
 		cr := r.fixClass(ctx, c, findings, dry)
 		fmt.Fprintf(stderr, "gatelo fix: class %s: %s %s\n", cr.Class, cr.Status, cr.Reason)
-		if cr.Status == StatusError {
+		if cr.Status == StatusError || (cr.PR != nil && cr.PR.Status == PRFailed) {
 			code = 2
+		}
+		if cr.PR != nil {
+			fmt.Fprintf(stderr, "gatelo fix: class %s: pr %s %s %s\n", cr.Class, cr.PR.Status, cr.PR.URL, cr.PR.Reason)
 		}
 		res.Classes = append(res.Classes, cr)
 	}
@@ -244,6 +278,9 @@ func pickClasses(arg string, allowed []string, known []Class) ([]Class, error) {
 		n = strings.TrimSpace(n)
 		if n == "" || seen[n] {
 			continue
+		}
+		if secretClass(n) {
+			return nil, fmt.Errorf("fix class %q: secret findings are never fixed or opened as a PR", n)
 		}
 		seen[n] = true
 		i := slices.IndexFunc(known, func(c Class) bool { return c.Name() == n })

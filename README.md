@@ -372,7 +372,7 @@ token.
 
 Deterministic fixers only (no LLM yet). `fix` reads a SARIF file, and for each class in `--classes`
 (`ruff`, `npm-audit`) tries to fix the findings of that class in a throwaway `git worktree` of HEAD.
-It never touches your checkout or branches, and it does not commit or open a PR.
+It never touches your checkout or branches. Without `--open-pr` it does not commit or open a PR; see below for `--open-pr`.
 
 ```
 gatelo fix --sarif gatelo.sarif --classes ruff,npm-audit [--dry-run] [--config gatelo.yml] [--root .] [--out fix.json]
@@ -400,6 +400,36 @@ test command run with a minimal environment: `GITHUB_TOKEN`, `SYSTEM_ACCESSTOKEN
 `*_KEY`, `*_SECRET` variable are removed. The test command is your own code, so keep it on trusted refs.
 Uncommitted changes in the source tree are not included (the worktree is HEAD). Output is JSON on stdout and in
 `--out`. Exit `0` when the command ran, even if every class was rejected, `2` on an error.
+
+### Open a draft PR (`gatelo fix --open-pr`)
+
+```
+gatelo fix --sarif gatelo.sarif --classes ruff --open-pr [--platform github|ado] [--base-branch main] [--remote origin]
+```
+
+For each accepted class, `--open-pr` commits the verified patch in the fix worktree, pushes the branch
+`gatelo/fix-<class>-<shortkeyhash>` (based on the exact HEAD commit that was verified) and opens one
+**draft** PR. It never merges, approves, reviews, votes, sets auto-merge or auto-complete, and never
+force-pushes. If the branch already exists on the remote the class is skipped with reason `branch exists`.
+If an open PR from that branch exists and carries gatelo's hidden marker, only its body is updated.
+Secret-engine classes (for example gitleaks) are refused. Cannot be combined with `--dry-run`.
+
+The PR body is an audit record: finding keys, class, fixer and engine versions, verify and test results,
+diff stats, gatelo version, run URL and a hidden `<!-- gatelo-fix:<class>:<hash> -->` marker. Each class in
+the JSON output gains `pr {url, id, status created|updated|skipped|failed, reason}`. Exit `2` if any PR
+failed, after the other classes were reported.
+
+Environment (the token is read from the environment only, and reaches git through its environment, never
+argv, URLs or logs):
+
+- GitHub: `GITHUB_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL`. Needs `contents: write` and `pull-requests: write`.
+  PRs opened with `GITHUB_TOKEN` do not trigger workflows, so checks will not run on them. Use a GitHub App
+  token (or a PAT) instead, or start the workflow with `workflow_dispatch` on the new branch.
+- Azure DevOps: `SYSTEM_ACCESSTOKEN`, `SYSTEM_COLLECTIONURI`, `SYSTEM_TEAMPROJECT`, `BUILD_REPOSITORY_ID`, `BUILD_REPOSITORY_NAME`.
+  The project build service identity needs Contribute, Create branch and Contribute to pull requests on the repo.
+  Set `persistCredentials` off; gatelo supplies its own header.
+
+The `origin` remote must be an https URL on the platform host; any other host is refused before the token is used.
 
 ### Security
 

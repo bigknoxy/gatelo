@@ -344,3 +344,17 @@ func cutLines(s string, room int) string {
 	}
 	return ""
 }
+
+// EscapeMarkdown makes one untrusted value safe inline in markdown (capped,
+// cleaned, punctuation escaped, HTML specials entity-encoded, @ and # defused).
+func EscapeMarkdown(s string) string { return escapeField(s, false) }
+
+// RenderTitleText makes plain single-line title text of at most MaxTitleRunes.
+func RenderTitleText(s string) string { return renderTitle(s) }
+
+// SafeHTTPSURL returns raw when it is a plain absolute https URL that needs no
+// escaping, else "".
+func SafeHTTPSURL(raw string) string { return safeHTTPS(raw) }
+
+// CutLines shortens s to at most room bytes on a line boundary.
+func CutLines(s string, room int) string { return cutLines(s, room) }

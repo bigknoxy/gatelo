@@ -306,7 +306,7 @@ flowchart LR
 
 ### Autofix execution boundary (`gatelo fix`)
 
-`gatelo fix` runs fixers and a user test command on a checkout. Rows are keyed `FX1`..`FX8`; **Test** names the covering function. Status is **Built**.
+`gatelo fix` runs fixers and a user test command on a checkout. Rows are keyed `FX1`..`FX11`; **Test** names the covering function. Status is **Built**.
 
 | ID | Threat | Actors | Control | Test | Status |
 |---|---|---|---|---|---|
@@ -318,6 +318,9 @@ flowchart LR
 | FX6 | An oversized or wrong fix is accepted. | Fixer bug | Limits `fix.max_files` and `fix.max_lines`. Re-scan must show every target key gone and no new key. The test command must exit 0. Stale targets reject. | `TestLimits`, `TestVerifyTargetRemains`, `TestVerifyNewFindingRejects`, `TestStaleSARIFRejects` | Built |
 | FX7 | A dry run still executes code. | Operator | `--dry-run` plans from the SARIF and runs no command. | `TestDryRun` | Built |
 | FX8 | A committed symlinked directory points a fixer outside the worktree, where the diff-based path guard cannot see its writes. | PR author, hostile repo content | Every component of a ruff target path and an npm target dir is `Lstat`ed and must not be a symlink. `..` and absolute paths are rejected. `package.json` and `package-lock.json` must be regular files before npm runs (fix and re-scan). | `TestFixersRejectSymlinkedDirs`, `TestRuffSkipsSymlinks` | Built |
+| FX9 | The bot merges, approves or auto-merges its own PR, or opens one with secret material. | Bug, hostile tracker response | Only list, create (draft) and body-update calls exist. A path guard in the PR client refuses merge, review, approve, vote, reviewers, GraphQL and auto-complete endpoints. PRs are always draft; ADO sends no completion options or reviewers. Secret-engine class names are refused. | `TestOpenPRCreatesDraftGitHub`, `TestOpenPRAdoDraftNoAutoComplete`, `TestForbiddenEndpoint`, `TestSecretClassNames`, `TestOpenPRRefusals` | Built |
+| FX10 | The token leaks through git push (argv, URL, remote config, logs) or goes to another host. | Log reader, hostile remote config | Credential only in the git child environment (`GIT_CONFIG_*` extraheader), never argv or URL; errors and reasons are redacted. Remote must be https on the platform host, no password; API client is host-allowlisted and strips auth on redirect. No force push. | `TestOpenPRCreatesDraftGitHub` (argv, stderr, JSON, env), `TestOpenPRRemoteHostAllowlist`, `TestOpenPRAPIRedirectOffHostRefused`, `TestOpenPRLocalRemoteHermetic` | Built |
+| FX11 | Branch hijack: an existing branch or someone else's PR is overwritten or edited. | Repo writer | An existing remote branch is never touched (skip, `branch exists`). An open PR is updated only when its body carries gatelo's marker; otherwise skipped. The new branch is based on the verified commit. | `TestOpenPRExistingBranchSkipped`, `TestOpenPRDedupUpdatesBody`, `TestOpenPRCreatesDraftGitHub` | Built |
 
 ---
 

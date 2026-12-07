@@ -488,3 +488,9 @@ func oldestBotItem(items []tracker.Item, key string) (tracker.Item, bool) {
 	})
 	return c[0], true
 }
+
+// RenderOptionsFor returns the run link options for a platform kind
+// (config.KindGitHub or config.KindADO) from the CI environment.
+func RenderOptionsFor(kind string, getenv func(string) string) tracker.RenderOptions {
+	return renderOptions(kind, getenv)
+}

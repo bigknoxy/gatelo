@@ -21,6 +21,7 @@ type runner struct {
 	stderr   io.Writer
 	patchDir string
 	engines  []string
+	pr       *prSettings // non-nil with --open-pr
 }
 
 func (r *runner) env() Env {
@@ -186,6 +187,9 @@ func (r *runner) fixClass(ctx context.Context, c Class, findings []model.Finding
 	}
 	cr.Fixed = t.Keys
 	cr.Status = StatusAccepted
+	if r.pr != nil {
+		r.publish(ctx, wt, c, t, &cr)
+	}
 	return cr
 }
 

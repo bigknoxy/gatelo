@@ -115,7 +115,7 @@ created it and its marker is unambiguous. The tracker API is the only network pe
 
 <h2>Autofix: <code>gatelo fix</code></h2>
 <p>Deterministic fixers only. Refuses pull request builds. Never commits to the source repo; accepted
-fixes are written as patch files.</p>
+fixes are written as patch files. With <code>--open-pr</code> each accepted class is also committed in its worktree, pushed and opened as a draft PR (never merged).</p>
 <pre class="mermaid">
 flowchart TD
   sarif["SARIF"] --> sel["Per class: select target findings, compute tracker keys (none: skip)"]
@@ -131,6 +131,13 @@ flowchart TD
   ver --> tst{"fix.test_command exits 0 within fix.test_timeout"}
   tst -- no --> rej
   tst --> acc(["Accepted: fix-class.patch, keys fixed, diff stats"])
+  acc -- "--open-pr" --> pr1{"Secret class? Open PR from our marker?"}
+  pr1 -- "secret class" --> skip(["Refused"])
+  pr1 -- "marker PR exists" --> upd(["PATCH body only"])
+  pr1 --> br{"Remote branch gatelo/fix-class-hash exists?"}
+  br -- yes --> skip2(["Skipped: branch exists"])
+  br -- no --> push["Commit in worktree, git push (token in env only, no force)"]
+  push --> draft(["POST draft PR: draft true / isDraft true"])
 </pre>
 
 <h2>Analysis data flow (planned)</h2>
