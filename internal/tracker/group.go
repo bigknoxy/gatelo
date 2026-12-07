@@ -79,16 +79,18 @@ func GroupFindings(findings []model.Finding, by string, exclude []string) []Grou
 		var g Group
 		var key string
 		switch {
+		// Secret engines are checked first: in every mode a secret group carries
+		// only rule, file and count, never a line, fingerprint-derived key or hash.
+		case secretEngines[f.EngineID]:
+			key = groupKey(KindSecret, f.EngineID, rule, p)
+			g = Group{Kind: KindSecret, EngineID: f.EngineID, RuleID: rule, Path: p,
+				Title: "Secret (" + rule + ") in " + p}
 		case by == config.GroupFinding:
 			key = Key(f)
 			g = Group{Kind: KindFinding, EngineID: f.EngineID, RuleID: rule, Title: rule + " in " + p}
 			if f.Location.StartLine > 0 {
 				g.Title += ":" + strconv.Itoa(f.Location.StartLine)
 			}
-		case secretEngines[f.EngineID]:
-			key = groupKey(KindSecret, f.EngineID, rule, p)
-			g = Group{Kind: KindSecret, EngineID: f.EngineID, RuleID: rule, Path: p,
-				Title: "Secret (" + rule + ") in " + p}
 		case isCVE(f.EngineRuleID) || isCVE(rule):
 			key = groupKey(KindCVE, f.EngineID, rule, p)
 			g = Group{Kind: KindCVE, EngineID: f.EngineID, RuleID: rule, Path: p,

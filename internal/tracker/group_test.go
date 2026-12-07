@@ -163,3 +163,21 @@ func TestGroupCanarySecretAbsent(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupFindingModeKeepsSecretRules(t *testing.T) {
+	f := model.Finding{
+		EngineID:     "gitleaks",
+		EngineRuleID: "aws-key",
+		Location:     model.Location{Path: "a/b.env", StartLine: 7},
+		Fingerprints: map[string]string{"x": "fp"},
+		LineHash:     "lh",
+	}
+	gs := GroupFindings([]model.Finding{f}, config.GroupFinding, nil)
+	if len(gs) != 1 {
+		t.Fatalf("got %d groups", len(gs))
+	}
+	g := gs[0]
+	if g.Kind != KindSecret || len(g.Locations) != 0 || g.Key == Key(f) || strings.Contains(g.Title, "7") {
+		t.Fatalf("secret leaked into finding-mode group: %+v", g)
+	}
+}
