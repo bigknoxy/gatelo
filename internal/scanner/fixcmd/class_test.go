@@ -83,7 +83,7 @@ func (f *fakeExec) Run(_ context.Context, c Cmd) (ExecResult, error) {
 
 func TestNpmFixArgvIgnoresScripts(t *testing.T) {
 	x := &fakeExec{}
-	dir := t.TempDir()
+	dir := npmDirs(t, "web", ".")
 	tg := Target{Dirs: []string{"web", "."}}
 	if err := (npmClass{}).Fix(context.Background(), Env{Exec: x, Environ: []string{"PATH=/bin"}}, dir, tg); err != nil {
 		t.Fatal(err)
@@ -107,16 +107,16 @@ func TestNpmFixArgvIgnoresScripts(t *testing.T) {
 
 func TestNpmScanParses(t *testing.T) {
 	x := &fakeExec{out: map[string]string{"audit": `{"vulnerabilities":{"minimist":{},"lodash":{}}}`}}
-	got, err := (npmClass{}).Scan(context.Background(), Env{Exec: x}, t.TempDir(), Target{Dirs: []string{"web"}})
+	got, err := (npmClass{}).Scan(context.Background(), Env{Exec: x}, npmDirs(t, "web"), Target{Dirs: []string{"web"}})
 	if err != nil || len(got) != 2 || !got["web|minimist"] {
 		t.Fatalf("%v %v", got, err)
 	}
 	x.out["audit"] = `{"error":{"code":"ENOLOCK"}}`
-	if _, err := (npmClass{}).Scan(context.Background(), Env{Exec: x}, t.TempDir(), Target{Dirs: []string{"web"}}); err == nil {
+	if _, err := (npmClass{}).Scan(context.Background(), Env{Exec: x}, npmDirs(t, "web"), Target{Dirs: []string{"web"}}); err == nil {
 		t.Fatal("npm error accepted")
 	}
 	x.out["audit"] = `not json`
-	if _, err := (npmClass{}).Scan(context.Background(), Env{Exec: x}, t.TempDir(), Target{Dirs: []string{"web"}}); err == nil {
+	if _, err := (npmClass{}).Scan(context.Background(), Env{Exec: x}, npmDirs(t, "web"), Target{Dirs: []string{"web"}}); err == nil {
 		t.Fatal("garbage accepted")
 	}
 }
@@ -131,4 +131,40 @@ func TestRuffSkipsSymlinks(t *testing.T) {
 	if err != nil || len(x.cmds) != 1 || strings.Join(x.cmds[0].Argv[len(x.cmds[0].Argv)-2:], " ") != "-- ./a.py" {
 		t.Fatalf("%v %v", err, x.cmds)
 	}
+}
+
+func TestFixersRejectSymlinkedDirs(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	os.WriteFile(filepath.Join(outside, "a.py"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(outside, "package.json"), []byte("{}"), 0o644)
+	os.WriteFile(filepath.Join(outside, "package-lock.json"), []byte("{}"), 0o644)
+	os.Symlink(outside, filepath.Join(dir, "evil"))
+	x := &fakeExec{}
+	err := (ruffClass{}).Fix(context.Background(), Env{Exec: x, RuffExe: func(context.Context) (string, error) { return "/r/ruff", nil }}, dir,
+		Target{Files: []string{"evil/a.py"}, Rules: []string{"F401"}})
+	if err == nil || len(x.cmds) != 0 {
+		t.Fatalf("ruff followed symlinked dir: %v %v", err, x.cmds)
+	}
+	if err := (npmClass{}).Fix(context.Background(), Env{Exec: x}, dir, Target{Dirs: []string{"evil"}}); err == nil || len(x.cmds) != 0 {
+		t.Fatalf("npm fix followed symlinked dir: %v %v", err, x.cmds)
+	}
+	if _, err := (npmClass{}).Scan(context.Background(), Env{Exec: x}, dir, Target{Dirs: []string{"evil"}}); err == nil || len(x.cmds) != 0 {
+		t.Fatalf("npm scan followed symlinked dir: %v %v", err, x.cmds)
+	}
+	if noSymlinkPath(dir, "../x") || noSymlinkPath(dir, "/etc") {
+		t.Fatal("escape accepted")
+	}
+}
+
+func npmDirs(t *testing.T, dirs ...string) string {
+	t.Helper()
+	root := t.TempDir()
+	for _, d := range dirs {
+		p := filepath.Join(root, d)
+		os.MkdirAll(p, 0o755)
+		os.WriteFile(filepath.Join(p, "package.json"), []byte("{}"), 0o644)
+		os.WriteFile(filepath.Join(p, "package-lock.json"), []byte("{}"), 0o644)
+	}
+	return root
 }

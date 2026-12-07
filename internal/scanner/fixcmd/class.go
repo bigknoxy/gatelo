@@ -160,7 +160,7 @@ func (ruffClass) Fix(ctx context.Context, env Env, dir string, t Target) error {
 	for _, f := range t.Files {
 		// A symlink or non-regular file is never rewritten.
 		st, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(f)))
-		if err != nil || !st.Mode().IsRegular() {
+		if err != nil || !st.Mode().IsRegular() || !noSymlinkPath(dir, f) {
 			continue
 		}
 		argv = append(argv, "./"+f)
@@ -245,6 +245,9 @@ var npmFlags = []string{"--ignore-scripts", "--package-lock-only", "--no-fund", 
 
 func (npmClass) Fix(ctx context.Context, env Env, dir string, t Target) error {
 	for _, d := range t.Dirs {
+		if !npmDirSafe(dir, d) {
+			return fmt.Errorf("npm target %s crosses a symlink or lacks regular package files", d)
+		}
 		argv := append([]string{"npm", "audit", "fix"}, npmFlags...)
 		r, err := env.Exec.Run(ctx, Cmd{Dir: filepath.Join(dir, filepath.FromSlash(d)), Argv: argv,
 			Env: append(append([]string{}, env.Environ...), "npm_config_ignore_scripts=true"), Timeout: 10 * time.Minute})
@@ -277,6 +280,9 @@ func (npmClass) Allowed(t Target, p, status string) bool {
 func (npmClass) Scan(ctx context.Context, env Env, dir string, t Target) (map[string]bool, error) {
 	out := map[string]bool{}
 	for _, d := range t.Dirs {
+		if !npmDirSafe(dir, d) {
+			return nil, fmt.Errorf("npm target %s crosses a symlink or lacks regular package files", d)
+		}
 		argv := []string{"npm", "audit", "--json", "--package-lock-only", "--no-fund", "--no-update-notifier"}
 		r, err := env.Exec.Run(ctx, Cmd{Dir: filepath.Join(dir, filepath.FromSlash(d)), Argv: argv,
 			Env: append(append([]string{}, env.Environ...), "npm_config_ignore_scripts=true"), Timeout: 5 * time.Minute})
@@ -295,4 +301,45 @@ func (npmClass) Scan(ctx context.Context, env Env, dir string, t Target) (map[st
 		}
 	}
 	return out, nil
+}
+
+// noSymlinkPath reports whether every component of rel (slash-separated,
+// relative to dir) exists and is not a symlink, and rel stays inside dir.
+// A committed symlinked directory could otherwise point a fixer outside the
+// worktree, where the diff-based path guard cannot see its writes.
+func noSymlinkPath(dir, rel string) bool {
+	clean := path.Clean(rel)
+	if clean == "." {
+		return true
+	}
+	if path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
+		return false
+	}
+	cur := dir
+	for _, part := range strings.Split(clean, "/") {
+		cur = filepath.Join(cur, part)
+		st, err := os.Lstat(cur)
+		if err != nil || st.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// npmDirSafe requires the npm directory path to be symlink-free and its
+// package.json and package-lock.json to be regular files.
+func npmDirSafe(dir, d string) bool {
+	if !noSymlinkPath(dir, d) {
+		return false
+	}
+	for _, f := range []string{"package.json", "package-lock.json"} {
+		if !noSymlinkPath(dir, path.Join(d, f)) {
+			return false
+		}
+		st, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(d), f))
+		if err != nil || !st.Mode().IsRegular() {
+			return false
+		}
+	}
+	return true
 }

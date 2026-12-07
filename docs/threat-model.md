@@ -306,7 +306,7 @@ flowchart LR
 
 ### Autofix execution boundary (`gatelo fix`)
 
-`gatelo fix` runs fixers and a user test command on a checkout. Rows are keyed `FX1`..`FX7`; **Test** names the covering function. Status is **Built**.
+`gatelo fix` runs fixers and a user test command on a checkout. Rows are keyed `FX1`..`FX8`; **Test** names the covering function. Status is **Built**.
 
 | ID | Threat | Actors | Control | Test | Status |
 |---|---|---|---|---|---|
@@ -317,6 +317,7 @@ flowchart LR
 | FX5 | A fix damages the source repo or leaves state behind. | Bug, hostile fixer | Work is in a detached `git worktree` with hooks disabled, removed on every path including errors. The source tree and branches are not touched and nothing is committed. | `TestFakeFixerAccepted`, `TestWorktreeRemovedOnError` | Built |
 | FX6 | An oversized or wrong fix is accepted. | Fixer bug | Limits `fix.max_files` and `fix.max_lines`. Re-scan must show every target key gone and no new key. The test command must exit 0. Stale targets reject. | `TestLimits`, `TestVerifyTargetRemains`, `TestVerifyNewFindingRejects`, `TestStaleSARIFRejects` | Built |
 | FX7 | A dry run still executes code. | Operator | `--dry-run` plans from the SARIF and runs no command. | `TestDryRun` | Built |
+| FX8 | A committed symlinked directory points a fixer outside the worktree, where the diff-based path guard cannot see its writes. | PR author, hostile repo content | Every component of a ruff target path and an npm target dir is `Lstat`ed and must not be a symlink. `..` and absolute paths are rejected. `package.json` and `package-lock.json` must be regular files before npm runs (fix and re-scan). | `TestFixersRejectSymlinkedDirs`, `TestRuffSkipsSymlinks` | Built |
 
 ---
 
