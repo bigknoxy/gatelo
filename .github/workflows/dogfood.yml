@@ -3,6 +3,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -41,3 +42,28 @@ jobs:
         with:
           engines: gitleaks ruff
           args: --base origin/${{ github.base_ref || 'main' }}
+
+  # Reporting dogfood: plan-only, so no issue is created. Job-level
+  # permissions grant issues: write to this job alone.
+  gatelo-report:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - uses: ./
+        with:
+          engines: gitleaks ruff
+          args: --base origin/main
+          build-from-source: "true"
+          out: gatelo-report.sarif
+          report: "true"
+          report-dry-run: "true"
+          report-token: ${{ github.token }}

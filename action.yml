@@ -25,6 +25,18 @@ inputs:
   build-from-source:
     description: Build gatelo from the action's own source with the Go toolchain already on the runner instead of installing a release.
     default: "false"
+  report:
+    description: Run `gatelo report` after the scan to file findings as tracker items (push builds only; never for pull_request or pull_request_target). Needs a gatelo release that contains the `report` subcommand (the release pinned in deploy/gatelo-release.lock may predate it) or build-from-source.
+    default: "false"
+  report-tracker:
+    description: Tracker backend for `report` (github or ado).
+    default: github
+  report-dry-run:
+    description: Plan only and print the actions as JSON without calling the tracker. Items are filed only when this is false and tracker.enabled is true in gatelo.yml.
+    default: "true"
+  report-token:
+    description: Token `report` uses to create issues. There is no default; the caller must supply it. It needs only the issues write permission (grant it at job level). Not needed for a dry run.
+    default: ""
 outputs:
   sarif:
     description: Path of the merged SARIF output.
@@ -70,6 +82,7 @@ runs:
         install -m 0755 "$bin" "$RUNNER_TEMP/gatelo-bin/gatelo"
         "$RUNNER_TEMP/gatelo-bin/gatelo" version
     - name: Scan
+      id: scan
       shell: bash
       env:
         GATELO_ENGINES: ${{ inputs.engines }}
@@ -79,10 +92,37 @@ runs:
         set -euo pipefail
         flags=()
         for e in $GATELO_ENGINES; do flags+=(--engine "$e"); done
-        # shellcheck disable=SC2086 # GATELO_ARGS is intentionally word-split
+        # GATELO_ARGS is intentionally word-split
         set +e
+        # shellcheck disable=SC2086
         "$RUNNER_TEMP/gatelo-bin/gatelo" scan --local "${flags[@]}" --out "$GATELO_OUT" $GATELO_ARGS 2>&1 | tee "$RUNNER_TEMP/gatelo.log"
         status=${PIPESTATUS[0]}
         set -e
         { echo '## gatelo'; echo '```'; cat "$RUNNER_TEMP/gatelo.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-        exit "$status"
+        # The status is re-raised by the last step so report can run in between.
+        echo "status=$status" >> "$GITHUB_OUTPUT"
+    - name: Report
+      if: inputs.report == 'true' && (steps.scan.outputs.status == '0' || steps.scan.outputs.status == '1') && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.report-token }}
+        GATELO_OUT: ${{ inputs.out }}
+        GATELO_TRACKER: ${{ inputs.report-tracker }}
+        GATELO_DRY_RUN: ${{ inputs.report-dry-run }}
+      run: |
+        set -uo pipefail
+        flags=(--sarif "$GATELO_OUT" --tracker "$GATELO_TRACKER")
+        if [ "$GATELO_DRY_RUN" != "false" ]; then flags+=(--dry-run); fi
+        "$RUNNER_TEMP/gatelo-bin/gatelo" report "${flags[@]}" >"$RUNNER_TEMP/gatelo-report.json" 2>"$RUNNER_TEMP/gatelo-report.err"
+        rc=$?
+        { echo '## gatelo report'; echo '```json'; cat "$RUNNER_TEMP/gatelo-report.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        if [ -s "$RUNNER_TEMP/gatelo-report.err" ]; then cat "$RUNNER_TEMP/gatelo-report.err" >&2; fi
+        if [ "$rc" -ne 0 ]; then
+          echo "::warning::gatelo report exited $rc; the gate result is unchanged"
+        fi
+        exit 0
+    - name: Gate result
+      shell: bash
+      env:
+        SCAN_STATUS: ${{ steps.scan.outputs.status }}
+      run: exit "${SCAN_STATUS:-2}"
