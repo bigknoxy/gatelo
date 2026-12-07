@@ -15,17 +15,11 @@ import (
 // "ß" stays distinct from "ss". Non-letter runes, including '/', are unchanged.
 func foldName(s string) string {
 	var b strings.Builder
+	b.Grow(len(s))
 	for _, r := range s {
-		// Walk the SimpleFold orbit of r, keeping the minimum rune seen.
+		// SimpleFold orbits are short cycles back to r.
 		minR := r
-		cur := r
-		seen := make(map[rune]struct{})
-		for {
-			if _, ok := seen[cur]; ok {
-				break
-			}
-			seen[cur] = struct{}{}
-			cur = unicode.SimpleFold(cur)
+		for cur := unicode.SimpleFold(r); cur != r; cur = unicode.SimpleFold(cur) {
 			if cur < minR {
 				minR = cur
 			}
@@ -35,38 +29,52 @@ func foldName(s string) string {
 	return b.String()
 }
 
-// foldSet records the first exact path seen for each case-folded path, so that
-// two distinct paths which collide when case is ignored can be detected.
+// foldSet records every path added to it as a tree of components keyed by
+// their case-folded form, so two distinct paths that collide when case is
+// ignored can be detected. Each component is folded and hashed once, so add
+// costs time linear in the length of its path.
 type foldSet struct {
-	// m maps a case-folded path to the first exact path that folded to it.
-	m map[string]string
+	root foldNode
+}
+
+// foldNode is one path component: the exact spelling first seen for its
+// folded form, and its children keyed by folded component.
+type foldNode struct {
+	exact string
+	kids  map[string]*foldNode
 }
 
 // newFoldSet returns an empty, ready-to-use foldSet.
 func newFoldSet() *foldSet {
-	return &foldSet{m: make(map[string]string)}
+	return &foldSet{}
 }
 
-// add records p, a clean slash-separated relative path, as unsafe if any of its
-// component-boundary prefixes case-folds to a path already recorded under a
-// different exact spelling. For "a/b/c" the prefixes "a", "a/b", and "a/b/c"
-// are each checked; an exact repeat of a prefix is allowed. It returns an error
-// wrapping ErrUnsafeArchive on collision.
+// add records p, a clean slash-separated relative path. It returns an error
+// wrapping ErrUnsafeArchive if any component-boundary prefix of p (for
+// "a/b/c": "a", "a/b" and "a/b/c") case-folds to a prefix already recorded
+// under a different exact spelling. Exact repeats are allowed, so archives may
+// share directories.
 func (s *foldSet) add(p string) error {
-	parts := strings.Split(p, "/")
-	var b strings.Builder
-	for i, comp := range parts {
-		if i > 0 {
-			b.WriteByte('/')
+	n := &s.root
+	end := 0
+	for _, comp := range strings.Split(p, "/") {
+		end += len(comp)
+		f := foldName(comp)
+		kid, ok := n.kids[f]
+		switch {
+		case !ok:
+			if n.kids == nil {
+				n.kids = map[string]*foldNode{}
+			}
+			kid = &foldNode{exact: comp}
+			n.kids[f] = kid
+		case kid.exact != comp:
+			prefix := p[:end]
+			other := p[:end-len(comp)] + kid.exact
+			return fmt.Errorf("%w: %s collides with %s when case is ignored", ErrUnsafeArchive, clip(prefix), clip(other))
 		}
-		b.WriteString(comp)
-
-		prefix := b.String()
-		f := foldName(prefix)
-		if existing, ok := s.m[f]; ok && existing != prefix {
-			return fmt.Errorf("%w: %q collides with %q when case is ignored", ErrUnsafeArchive, prefix, s.m[f])
-		}
-		s.m[f] = prefix
+		n = kid
+		end++ // the slash
 	}
 	return nil
 }
