@@ -160,11 +160,8 @@ func RunWith(args []string, stdout, stderr io.Writer, getenv func(string) string
 	}
 	dry := dryRun || !tcfg.Enabled
 
-	if ev := getenv("GITHUB_EVENT_NAME"); ev == "pull_request" || ev == "pull_request_target" {
-		return fail("refusing to run for a pull request build (GITHUB_EVENT_NAME=%s)", ev)
-	}
-	if getenv("BUILD_REASON") == "PullRequest" {
-		return fail("refusing to run for a pull request build (BUILD_REASON=PullRequest)")
+	if err := RefusePullRequest(getenv); err != nil {
+		return fail("%v", err)
 	}
 	branch := getenv("GITHUB_REF_NAME")
 	if branch == "" {
@@ -245,6 +242,20 @@ func RunWith(args []string, stdout, stderr io.Writer, getenv func(string) string
 		code = 2
 	}
 	return emit(stdout, stderr, map[string]any{"dry_run": false, "applied": done, "failed": bad}, code)
+}
+
+// RefusePullRequest returns an error when the environment says the build is a
+// pull request build. It is defence in depth only: the PR controls the process
+// and its environment, so the real control is the CI condition that keeps the
+// step off PR builds. gatelo fix uses it too.
+func RefusePullRequest(getenv func(string) string) error {
+	if ev := getenv("GITHUB_EVENT_NAME"); ev == "pull_request" || ev == "pull_request_target" {
+		return fmt.Errorf("refusing to run for a pull request build (GITHUB_EVENT_NAME=%s)", ev)
+	}
+	if getenv("BUILD_REASON") == "PullRequest" {
+		return errors.New("refusing to run for a pull request build (BUILD_REASON=PullRequest)")
+	}
+	return nil
 }
 
 func emit(stdout, stderr io.Writer, v any, code int) int {

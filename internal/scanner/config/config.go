@@ -9,8 +9,10 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -54,6 +56,33 @@ type Config struct {
 	CanonicalRules map[string]string // dedup.canonical_rules
 	Precedence     []string          // dedup.precedence
 	Tracker        Tracker           // tracker.*
+	Fix            Fix               // fix.*
+}
+
+// Fix is the validated fix block used by `gatelo fix`.
+type Fix struct {
+	Classes     []string      // fix classes allowed; empty means all known classes
+	MaxFiles    int           // files one patch may touch
+	MaxLines    int           // added plus removed lines one patch may have
+	TestCommand []string      // argv run in the worktree after the engines; empty skips
+	TestTimeout time.Duration // limit for TestCommand
+}
+
+// Fix limits and the classes gatelo knows.
+const (
+	DefaultFixMaxFiles    = 20
+	DefaultFixMaxLines    = 500
+	MaxFixCap             = 10000
+	DefaultFixTestTimeout = 10 * time.Minute
+	MaxFixTestTimeout     = 2 * time.Hour
+)
+
+// FixClasses are the fix classes `gatelo fix` implements.
+var FixClasses = []string{"ruff", "npm-audit"}
+
+// DefaultFix returns the fix settings that apply when the block is absent.
+func DefaultFix() Fix {
+	return Fix{MaxFiles: DefaultFixMaxFiles, MaxLines: DefaultFixMaxLines, TestTimeout: DefaultFixTestTimeout}
 }
 
 // Tracker kinds and grouping modes.
@@ -119,7 +148,7 @@ func DefaultGate() []Condition {
 
 // Default is what applies when there is no gatelo.yml.
 func Default() *Config {
-	return &Config{Version: 1, Gate: DefaultGate(), Tracker: DefaultTracker()}
+	return &Config{Version: 1, Gate: DefaultGate(), Tracker: DefaultTracker(), Fix: DefaultFix()}
 }
 
 // engineID matches the engine IDs the SARIF importer derives from
@@ -177,6 +206,13 @@ type rawConfig struct {
 		Precedence     []string          `yaml:"precedence"`
 	} `yaml:"dedup"`
 	Tracker rawTracker `yaml:"tracker"`
+	Fix     struct {
+		Classes     []string `yaml:"classes"`
+		MaxFiles    *int     `yaml:"max_files"`
+		MaxLines    *int     `yaml:"max_lines"`
+		TestCommand []string `yaml:"test_command"`
+		TestTimeout string   `yaml:"test_timeout"`
+	} `yaml:"fix"`
 }
 
 // Load reads and validates the file at path (at most 1 MiB).
@@ -321,6 +357,11 @@ func build(r *rawConfig) (*Config, error) {
 		return nil, err
 	}
 	c.Tracker = tr
+	fx, err := buildFix(&r.Fix)
+	if err != nil {
+		return nil, err
+	}
+	c.Fix = fx
 	if r.Gate == nil || r.Gate.Conditions == nil {
 		c.Gate = DefaultGate()
 		return c, nil
@@ -331,6 +372,60 @@ func build(r *rawConfig) (*Config, error) {
 	}
 	c.Gate = conds
 	return c, nil
+}
+
+func buildFix(r *struct {
+	Classes     []string `yaml:"classes"`
+	MaxFiles    *int     `yaml:"max_files"`
+	MaxLines    *int     `yaml:"max_lines"`
+	TestCommand []string `yaml:"test_command"`
+	TestTimeout string   `yaml:"test_timeout"`
+}) (Fix, error) {
+	f := DefaultFix()
+	seen := map[string]bool{}
+	if err := checkStrings("fix.classes", r.Classes, func(s string) error {
+		if !slices.Contains(FixClasses, s) {
+			return fmt.Errorf("unknown fix class %q (known: %s)", s, strings.Join(FixClasses, ", "))
+		}
+		if seen[s] {
+			return fmt.Errorf("duplicate class %q", s)
+		}
+		seen[s] = true
+		return nil
+	}); err != nil {
+		return f, err
+	}
+	f.Classes = r.Classes
+	for _, cp := range []struct {
+		field string
+		in    *int
+		out   *int
+	}{{"fix.max_files", r.MaxFiles, &f.MaxFiles}, {"fix.max_lines", r.MaxLines, &f.MaxLines}} {
+		if cp.in == nil {
+			continue
+		}
+		if *cp.in < 1 || *cp.in > MaxFixCap {
+			return f, fmt.Errorf("%s: must be between 1 and %d", cp.field, MaxFixCap)
+		}
+		*cp.out = *cp.in
+	}
+	if err := checkStrings("fix.test_command", r.TestCommand, func(s string) error {
+		if strings.ContainsRune(s, 0) {
+			return errors.New("must not contain a NUL byte")
+		}
+		return nil
+	}); err != nil {
+		return f, err
+	}
+	f.TestCommand = r.TestCommand
+	if r.TestTimeout != "" {
+		d, err := time.ParseDuration(r.TestTimeout)
+		if err != nil || d <= 0 || d > MaxFixTestTimeout {
+			return f, fmt.Errorf("fix.test_timeout: must be a duration above 0 and at most %s, such as 10m", MaxFixTestTimeout)
+		}
+		f.TestTimeout = d
+	}
+	return f, nil
 }
 
 func buildTracker(r *rawTracker) (Tracker, error) {

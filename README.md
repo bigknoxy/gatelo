@@ -368,6 +368,39 @@ All values are escaped before they go into the title or body. Requests go throug
 allows only the tracker's own host, caps calls, response size and redirects, and never logs the
 token.
 
+### Autofix (`gatelo fix`)
+
+Deterministic fixers only (no LLM yet). `fix` reads a SARIF file, and for each class in `--classes`
+(`ruff`, `npm-audit`) tries to fix the findings of that class in a throwaway `git worktree` of HEAD.
+It never touches your checkout or branches, and it does not commit or open a PR.
+
+```
+gatelo fix --sarif gatelo.sarif --classes ruff,npm-audit [--dry-run] [--config gatelo.yml] [--root .] [--out fix.json]
+```
+
+Per class: select targets and their tracker keys, make a clean worktree (always removed), run the
+fixer, check the diff against a path guard and size limits, re-run the pinned engines and require
+every target key gone and no new key, then run `fix.test_command`. Accepted classes get a unified
+diff `fix-<class>.patch` next to `--out`. Rejected classes carry a reason and no patch.
+
+- `ruff`: `ruff check --fix --select <target rules>` on the target `.py` files only, using the pinned ruff.
+- `npm-audit`: `npm audit fix --ignore-scripts --package-lock-only` (never `--force`) in the package directories with findings.
+
+```yaml
+fix:
+  classes: [ruff, npm-audit]   # allowed classes
+  max_files: 20                # reject a class that changes more files
+  max_lines: 500               # reject a class that adds plus deletes more lines
+  test_command: ["make", "test"]   # argv, no shell; empty skips the test step
+  test_timeout: 10m
+```
+
+Run it on main or a schedule only. Like `report`, it refuses pull request builds. Fixers and the
+test command run with a minimal environment: `GITHUB_TOKEN`, `SYSTEM_ACCESSTOKEN` and any `*_TOKEN`,
+`*_KEY`, `*_SECRET` variable are removed. The test command is your own code, so keep it on trusted refs.
+Uncommitted changes in the source tree are not included (the worktree is HEAD). Output is JSON on stdout and in
+`--out`. Exit `0` when the command ran, even if every class was rejected, `2` on an error.
+
 ### Security
 
 The server sends a strict `Content-Security-Policy`, `X-Content-Type-Options: nosniff`,

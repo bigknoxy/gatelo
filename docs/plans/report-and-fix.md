@@ -1,6 +1,6 @@
 # Plan: issue filing (`gatelo report`) and autofix (`gatelo fix`)
 
-Status: phase 1 done (issues #2-#15 closed). Phase 2: #16 (per-engine completeness, close/reopen) done. Next: #21, then #17-#20.
+Status: phase 1 done (issues #2-#15 closed). Phase 2: #16 (per-engine completeness, close/reopen) done. #17 (`gatelo fix`, deterministic ruff and npm-audit fixers, worktree, path guard, verify) done. Next: #18 (open PR), #19 (LLM), #20.
 its phase, dependencies and acceptance checks. An agent picking this up should read this file, then the open issues.
 
 ## Decisions taken

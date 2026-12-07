@@ -113,6 +113,26 @@ flowchart LR
 <p>Everything the tracker returns is untrusted: an item counts only when the configured bot identity
 created it and its marker is unambiguous. The tracker API is the only network peer.</p>
 
+<h2>Autofix: <code>gatelo fix</code></h2>
+<p>Deterministic fixers only. Refuses pull request builds. Never commits to the source repo; accepted
+fixes are written as patch files.</p>
+<pre class="mermaid">
+flowchart TD
+  sarif["SARIF"] --> sel["Per class: select target findings, compute tracker keys (none: skip)"]
+  sel --> wt["git worktree add --detach HEAD in a temp dir (always removed)"]
+  wt --> base["Baseline scan: every target present, else reject as stale"]
+  base --> fixer["Fixer via injectable Exec: no shell, timeout, scrubbed env (ruff --fix --select targets; npm audit fix --ignore-scripts)"]
+  fixer --> guard{"Path guard on diff: target files only, no CI, config or engines.lock"}
+  guard -- violation --> rej(["Rejected: reason, no patch"])
+  guard --> lim{"fix.max_files and fix.max_lines"}
+  lim -- exceeded --> rej
+  lim --> ver{"Re-scan: targets gone, no new keys"}
+  ver -- no --> rej
+  ver --> tst{"fix.test_command exits 0 within fix.test_timeout"}
+  tst -- no --> rej
+  tst --> acc(["Accepted: fix-class.patch, keys fixed, diff stats"])
+</pre>
+
 <h2>Analysis data flow (planned)</h2>
 <pre class="mermaid">
 sequenceDiagram
