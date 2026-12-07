@@ -41,7 +41,7 @@ flowchart LR
     ver["gatelo version"]
     scan["gatelo scan --local"] --> imp["SARIF + coverage import"] --> dd["Mark new code from committed diff and checkout bytes"] --> nc["Canonicalize + dedup"] --> gate["Local gate (advisory): exit 0 / 1 / 2"]
     dd --> out["--out merged SARIF 2.1.0"]
-    scan -- "--engine gitleaks" --> em["Engine manager: engines.lock (Gitleaks 8.30.1), SHA-256 verify, private cache, file lock, safe extract, completion manifest"] --> rn["Engine runner: subprocess (own executable, or runtime interpreter with fixed isolation flags + entry), allow-listed env, 10 min timeout, group kill"] --> gl["gitleaks dir: pinned config, SARIF to private temp file"] --> imp
+    scan -- "--engine gitleaks" --> em["Engine manager: engines.lock (Gitleaks 8.30.1, Ruff 0.17.6), SHA-256 verify, private cache, file lock, safe extract, completion manifest"] --> rn["Engine runner: subprocess (own executable, or runtime interpreter with fixed isolation flags + entry), allow-listed env, 10 min timeout, group kill"] --> gl["gitleaks dir: pinned config, SARIF to private temp file"] --> imp
   end
   files["SARIF and coverage files from the user's own tools"] --> imp
 </pre>
@@ -51,7 +51,7 @@ flowchart LR
 <tr><td>Schema migration <code>0001_init</code>: 29 tables and 48 partitions. <code>issues</code> and <code>issue_changes</code> are hash-partitioned (16 each); <code>measures</code> and <code>audit_events</code> are range-partitioned by month (8 each, including a default partition)</td><td>Built; applied automatically on start, then monthly partitions are ensured</td></tr>
 <tr><td>Job queue on PostgreSQL: leases with heartbeat, reclaim of expired leases, fencing by worker and attempt, capped exponential backoff with jitter (2 s to 15 min), kind filter</td><td>Built as a library; no worker loop yet</td></tr>
 <tr><td>Tree-sitter spike (<a href="../spikes/treesitter/README.md">results</a>)</td><td>Done. Decision: pure-Go <code>gotreesitter</code> behind an interface, so static cross-compiled binaries are kept; cgo bindings are the fallback. JavaScript, TypeScript, Java and Kotlin grammars were only smoke-tested, and grammar licenses are not audited yet</td></tr>
-<tr><td>Engine manager and <code>engines.lock</code> format (<a href="engines-lock.md">spec</a>)</td><td>Built; used by <code>gatelo scan --local --engine</code>. <code>engines.lock</code> pins Gitleaks 8.30.1 for five platforms (linux amd64 and arm64, darwin amd64 and arm64, windows amd64). The lock is embedded in the binary; the cache directory is <code>GATELO_CACHE_DIR</code>. <code>scan</code> provisions through <code>Manager.Provision</code>, which also handles pinned runtimes and file-set engines; no runtime or script engine is pinned yet. Signature verification not built</td></tr>
+<tr><td>Engine manager and <code>engines.lock</code> format (<a href="engines-lock.md">spec</a>)</td><td>Built; used by <code>gatelo scan --local --engine</code>. <code>engines.lock</code> pins Gitleaks 8.30.1 and Ruff 0.17.6 (no Ruff adapter yet) for five platforms (linux amd64 and arm64, darwin amd64 and arm64, windows amd64). The lock is embedded in the binary; the cache directory is <code>GATELO_CACHE_DIR</code>. <code>scan</code> provisions through <code>Manager.Provision</code>, which also handles pinned runtimes and file-set engines; no runtime or script engine is pinned yet. Signature verification not built</td></tr>
 <tr><td>Analysis bundle format v1 (<a href="bundle-format-v1.md">draft spec</a>), <a href="threat-model.md">threat model</a></td><td>Documents only</td></tr>
 <tr><td>Issue-tracking matcher (<code>internal/server/tracking</code>)</td><td>Prototype: a pure library with unit tests and a replay on real git history (<code>spikes/tracking/</code>); no ingest worker calls it yet</td></tr>
 <tr><td>MSBuild analyzer injection spike (<code>spikes/msbuild/</code>)</td><td>Done on macOS with the .NET SDK; not tested on Windows or with <code>msbuild.exe</code></td></tr>
@@ -137,6 +137,6 @@ CI minutes, one server container and one PostgreSQL database.</p>
 </table>
 <p>The server logs structured lines (Go <code>slog</code>) to standard error.</p>
 
-<footer>Last updated: 2026-12-05</footer>
+<footer>Last updated: 2026-12-06</footer>
 </body>
 </html>

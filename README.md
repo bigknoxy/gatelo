@@ -18,7 +18,7 @@ store analysis results yet. The table lists only what has been built and verifie
 | PostgreSQL schema (migration `0001_init`: 29 tables, 48 partitions; applied on start) | Built |
 | Job queue library (leases, heartbeat, fencing token, backoff) | Built; no worker loop yet |
 | `gatelo` CLI: `gatelo version`, `gatelo scan --local` | Built. `gatelo scan --local` imports SARIF and coverage files that other tools produced, and can run Gitleaks with `--engine gitleaks`; it does not upload to a server |
-| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built; used by `gatelo scan --engine`; Gitleaks 8.30.1 is the only engine listed; no signature verification. It can also provision pinned runtimes and file-set engines (wheel and npm unpack), and `scan` can launch a script engine through its runtime; no runtime or script engine is pinned yet |
+| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built; used by `gatelo scan --engine`; Gitleaks 8.30.1 and Ruff 0.17.6 are listed (Ruff has no adapter yet, so only Gitleaks runs); no signature verification. It can also provision pinned runtimes and file-set engines (wheel and npm unpack), and `scan` can launch a script engine through its runtime; no runtime or script engine is pinned yet |
 | Tree-sitter spike (`spikes/treesitter/`) | Done: pure-Go runtime chosen, behind an interface |
 | Issue-tracking matcher (`internal/server/tracking`) | Prototype: a pure library with unit tests and a replay on real git history (`spikes/tracking/`); not connected to the server |
 | MSBuild analyzer injection spike (`spikes/msbuild/`) | Done on macOS with the .NET SDK; not tested on Windows or with `msbuild.exe` |

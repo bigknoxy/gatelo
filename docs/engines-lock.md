@@ -81,7 +81,7 @@ Schema 2 adds runtimes, `requires` and file-set artifacts. Everything above stil
 
 The repository-root `engines.lock` is embedded in the `gatelo` binary (`engineslock.go`, `go:embed`). `gatelo scan --engine` reads only that embedded copy; there is no option to use another file, so changing a pin means rebuilding. Checksums must come from real release artifacts, never be invented.
 
-It pins one engine, Gitleaks 8.30.1 (MIT), for `linux/amd64`, `linux/arm64`, `darwin/arm64`, `darwin/amd64` and `windows/amd64`. One artifact, as an example:
+It pins two engines, Gitleaks 8.30.1 (MIT) and Ruff 0.17.6 (MIT, Linux builds are the static musl ones), each for `linux/amd64`, `linux/arm64`, `darwin/arm64`, `darwin/amd64` and `windows/amd64`. One artifact, as an example:
 
 ```json
 {
@@ -107,7 +107,7 @@ It pins one engine, Gitleaks 8.30.1 (MIT), for `linux/amd64`, `linux/arm64`, `da
 }
 ```
 
-On a version bump, recompute every size and digest, compare with the release's checksums file, and recheck the flags in `internal/scanner/runner/gitleaks`.
+On a version bump, recompute every size and digest, compare with the release's checksums file, and recheck the flags in `internal/scanner/runner/gitleaks`. Ruff has no adapter yet, so `scan --engine` does not accept it.
 
 ## Verification steps (`Manager.Ensure`)
 

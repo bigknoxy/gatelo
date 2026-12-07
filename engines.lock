@@ -52,6 +52,58 @@
           "executable": "gitleaks.exe"
         }
       ]
+    },
+    {
+      "name": "ruff",
+      "version": "0.17.6",
+      "license": "MIT",
+      "artifacts": [
+        {
+          "os": "linux",
+          "arch": "amd64",
+          "url": "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-musl.tar.gz",
+          "sha256": "3c8d5a4264558df8b1587ce32409b658069b6a1ef5bfe4d279431eb1db62a183",
+          "size": 10371489,
+          "archive": "tar.gz",
+          "executable": "ruff-x86_64-unknown-linux-musl/ruff"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "url": "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-aarch64-unknown-linux-musl.tar.gz",
+          "sha256": "dc96feed20df78c9498106cd2483e710a4db8b00b13a75954b2a37bc9f61e65c",
+          "size": 9629408,
+          "archive": "tar.gz",
+          "executable": "ruff-aarch64-unknown-linux-musl/ruff"
+        },
+        {
+          "os": "darwin",
+          "arch": "arm64",
+          "url": "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-aarch64-apple-darwin.tar.gz",
+          "sha256": "72a886253072cd1bb6a5978a33a5a7add848ee315a8b0f1589f164a11c26328d",
+          "size": 9496139,
+          "archive": "tar.gz",
+          "executable": "ruff-aarch64-apple-darwin/ruff"
+        },
+        {
+          "os": "darwin",
+          "arch": "amd64",
+          "url": "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-apple-darwin.tar.gz",
+          "sha256": "5e554db9c2663e1b84911446cab0a9fd4aa6d9a14dc751a4869d2f92209dcb70",
+          "size": 10124482,
+          "archive": "tar.gz",
+          "executable": "ruff-x86_64-apple-darwin/ruff"
+        },
+        {
+          "os": "windows",
+          "arch": "amd64",
+          "url": "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-pc-windows-msvc.zip",
+          "sha256": "00c5d5793d308e8575b16b7303527110dd49bd02d46db0a8668b0eefdca14c2e",
+          "size": 10307801,
+          "archive": "zip",
+          "executable": "ruff.exe"
+        }
+      ]
     }
   ]
 }
