@@ -255,7 +255,7 @@ func TestEndToEnd(t *testing.T) {
 
 func groupsOf(t *testing.T, sarifPath string) []tracker.Group {
 	t.Helper()
-	fs, err := readSARIF(sarifPath)
+	fs, _, err := readSARIF(sarifPath)
 	if err != nil {
 		t.Fatal(err)
 	}

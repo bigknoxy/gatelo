@@ -179,9 +179,12 @@ func RunWith(args []string, stdout, stderr io.Writer, getenv func(string) string
 
 	var findings []model.Finding
 	for _, p := range sarifPaths {
-		fs, err := readSARIF(p)
+		fs, skipped, err := readSARIF(p)
 		if err != nil {
 			return fail("%v", err)
+		}
+		if len(skipped) > 0 {
+			fmt.Fprintf(stderr, "gatelo report: SARIF %q: skipped %d result(s), first: %s\n", p, len(skipped), skipped[0].Reason)
 		}
 		findings = append(findings, fs...)
 	}
@@ -261,20 +264,20 @@ func loadConfig(path string) (*config.Config, error) {
 	return config.Default(), nil
 }
 
-func readSARIF(p string) ([]model.Finding, error) {
+func readSARIF(p string) ([]model.Finding, []sarif.Skip, error) {
 	f, err := os.Open(p)
 	if err != nil {
-		return nil, fmt.Errorf("SARIF %q: %w", p, err)
+		return nil, nil, fmt.Errorf("SARIF %q: %w", p, err)
 	}
 	res, perr := sarif.Parse(f, sarif.Options{})
 	cerr := f.Close()
 	if perr != nil {
-		return nil, fmt.Errorf("SARIF %q: %w", p, perr)
+		return nil, nil, fmt.Errorf("SARIF %q: %w", p, perr)
 	}
 	if cerr != nil {
-		return nil, fmt.Errorf("SARIF %q: %w", p, cerr)
+		return nil, nil, fmt.Errorf("SARIF %q: %w", p, cerr)
 	}
-	return res.Findings, nil
+	return res.Findings, res.Skipped, nil
 }
 
 // paramsFromEnv reads credentials and coordinates; a missing variable is
