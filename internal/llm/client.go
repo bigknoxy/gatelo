@@ -120,6 +120,7 @@ func New(cfg Config) (*Client, error) {
 		MaxAttempts:       1, // no retries: every request counts against the cap
 		MaxCalls:          cfg.MaxRequests,
 		AllowInsecureHTTP: cfg.AllowInsecureHTTP,
+		RefuseRedirects:   true, // the request carries source and the key; never follow
 		Transport:         cfg.Transport,
 	}
 	var target string

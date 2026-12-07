@@ -72,6 +72,9 @@ type Config struct {
 	ExtraSecrets []string
 	// AllowInsecureHTTP permits http:// URLs (tests only).
 	AllowInsecureHTTP bool
+	// RefuseRedirects makes every 3xx response an error: nothing is followed
+	// and the credential is never resent.
+	RefuseRedirects bool
 
 	Timeout      time.Duration // per HTTP attempt, including body read
 	MaxBodyBytes int64
@@ -167,6 +170,9 @@ func (c *Client) allowed(u *url.URL) error {
 }
 
 func (c *Client) checkRedirect(req *http.Request, via []*http.Request) error {
+	if c.cfg.RefuseRedirects {
+		return fmt.Errorf("tracker: redirect refused (status %d); redirects are not followed", req.Response.StatusCode)
+	}
 	if len(via) >= maxRedirects {
 		return errors.New("tracker: too many redirects")
 	}

@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -175,5 +176,52 @@ func TestRedact(t *testing.T) {
 	}
 	if !strings.Contains(out, "compute_something_long_function_name") || !strings.Contains(out, "a = 1") || n < 7 {
 		t.Errorf("over-redacted or miscounted (%d):\n%s", n, out)
+	}
+}
+
+func TestRedirectsAllRefused(t *testing.T) {
+	var hits int32
+	var leaked int32
+	target := func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		if r.Header.Get("Authorization") != "" || r.Header.Get("api-key") != "" {
+			atomic.AddInt32(&leaked, 1)
+		}
+		w.Write([]byte(okReply))
+	}
+	other := httptest.NewTLSServer(http.HandlerFunc(target))
+	defer other.Close()
+	for name, code := range map[string]int{"same host 307": 307, "other host 302": 302} {
+		t.Run(name, func(t *testing.T) {
+			var a *httptest.Server
+			a = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/landing" {
+					target(w, r)
+					return
+				}
+				dst := a.URL + "/landing"
+				if code == 302 {
+					dst = other.URL + "/landing"
+				}
+				http.Redirect(w, r, dst, code)
+			}))
+			defer a.Close()
+			for _, style := range []string{StyleAzure, StyleOpenAI} {
+				c, err := New(cfgFor(a, style))
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = c.Complete(context.Background(), "s", "u")
+				if err == nil || !strings.Contains(err.Error(), "redirect refused") || !strings.Contains(err.Error(), fmt.Sprint(code)) {
+					t.Fatalf("%s: err %v", style, err)
+				}
+				if strings.Contains(err.Error(), testKey) {
+					t.Fatal("key in error")
+				}
+			}
+			if atomic.LoadInt32(&hits) != 0 || atomic.LoadInt32(&leaked) != 0 {
+				t.Fatalf("redirect target hit %d, leaked %d", hits, leaked)
+			}
+		})
 	}
 }
