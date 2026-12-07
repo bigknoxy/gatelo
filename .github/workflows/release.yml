@@ -1,0 +1,41 @@
+name: release
+# Builds the gatelo CLI for every supported platform when a v* tag is pushed and
+# attaches the binaries and SHA256SUMS to a GitHub release. A tag with a
+# pre-release suffix (v1.2.3-rc.1) makes a pre-release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go test -count=1 ./cmd/... ./internal/scanner/...
+      - name: Build
+        run: scripts/build-release.sh "$GITHUB_REF_NAME" dist
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          out="$(dist/gatelo-linux-amd64 version)"
+          echo "$out"
+          grep -qx "gatelo version $GITHUB_REF_NAME" <<<"$out"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          pre=()
+          case "$GITHUB_REF_NAME" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag "${pre[@]}" \
+            --title "gatelo $GITHUB_REF_NAME" \
+            --notes "Binaries are reproducible: run scripts/build-release.sh $GITHUB_REF_NAME on this tag with the Go version in go.mod and compare SHA256SUMS."
