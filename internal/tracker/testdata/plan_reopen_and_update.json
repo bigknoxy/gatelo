@@ -1,0 +1,32 @@
+[
+  {
+    "op": "reopen",
+    "key": "a",
+    "item_id": "1",
+    "group": {
+      "key": "a",
+      "title": "title a",
+      "kind": "rule",
+      "engine_id": "e",
+      "rule_id": "ra",
+      "count": 4,
+      "severity": "major"
+    },
+    "reason": "key returned"
+  },
+  {
+    "op": "update",
+    "key": "c",
+    "item_id": "3",
+    "group": {
+      "key": "c",
+      "title": "title c",
+      "kind": "rule",
+      "engine_id": "e",
+      "rule_id": "rc",
+      "count": 2,
+      "severity": "major"
+    },
+    "reason": "count changed"
+  }
+]
