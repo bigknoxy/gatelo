@@ -18,12 +18,37 @@ import (
 func TestRuffArgv(t *testing.T) {
 	got := Adapter{}.Argv("/x/ruff", "/repo", "/tmp/o.sarif")
 	want := []string{"/x/ruff", "check", "--no-cache", "--exit-zero", "--isolated", "--ignore-noqa", "--no-respect-gitignore",
-		"--config", "exclude = []", "--config", `include = ["*.py", "*.pyi"]`, "--output-format=sarif", "--output-file", "/tmp/o.sarif", "."}
+		"--config", "exclude = []", "--config", `include = ["*.py", "*.pyi"]`, "--output-format=sarif", "--output-file", "/tmp/o.sarif",
+		"--force-exclude", "--config", "extend-exclude = false", "."}
 	if !slices.Equal(got, want) {
 		t.Fatalf("%v", got)
 	}
 	if !(Adapter{}).Succeeded(0) || (Adapter{}).Succeeded(1) || (Adapter{}).Succeeded(2) {
 		t.Fatal("exit codes")
+	}
+}
+
+func TestRuffSymlinkExclusion(t *testing.T) {
+	got := tomlStrings([]string{"a.py", `q"x.py`, "b]r.py", "s*t?.py", "sp ace/{u}.py", "é.py", "c\x01.py"})
+	want := `["./a.py", "./q\"x.py", "./b[]]r.py", "./s[*]t[?].py", "./sp ace/[{]u[}].py", "./é.py", "./c\u0001.py"]`
+	if got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	if tomlStrings(nil) != "[]" {
+		t.Fatal("empty")
+	}
+}
+
+func TestRuffPrepareRefusesBackslashSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("backslash is a separator")
+	}
+	root := t.TempDir()
+	if err := os.Symlink("x", filepath.Join(root, `a\b.py`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (Adapter{}).Prepare(root, t.TempDir()); err == nil {
+		t.Fatal("prepared a backslash symlink")
 	}
 }
 
@@ -192,6 +217,14 @@ func TestRuffRealEngine(t *testing.T) {
 		"UPPER.PY":   "import os\n",
 		".gitignore": "lint.py\n",
 	})
+	outside := t.TempDir()
+	write(t, outside, map[string]string{"leak.py": "import os\n", "d/inner.py": "import os\n"})
+	if err := os.Symlink(filepath.Join(outside, "leak.py"), filepath.Join(root, "linked-file.py")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "d"), filepath.Join(root, "linked-dir")); err != nil {
+		t.Fatal(err)
+	}
 	r := runner.Run(context.Background(), Adapter{}, exe, root, runner.Options{Version: lock.Engine("ruff").Version})
 	if r.Status != runner.StatusOK {
 		t.Fatalf("status=%s reason=%s stderr=%s", r.Status, r.Reason, r.StderrTail)

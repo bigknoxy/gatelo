@@ -53,7 +53,7 @@ func (Adapter) Name() string { return "ruff" }
 // The include override leaves out notebooks (their line numbers do not map to
 // the file) and pyproject.toml, which Ruff would otherwise lint.
 func (Adapter) Argv(exe, _, out string) []string {
-	return []string{
+	return append([]string{
 		exe, "check",
 		"--no-cache",
 		"--exit-zero",
@@ -64,8 +64,76 @@ func (Adapter) Argv(exe, _, out string) []string {
 		"--config", `include = ["*.py", "*.pyi"]`,
 		"--output-format=sarif",
 		"--output-file", out,
-		".",
+		"--force-exclude",
+		"--config", symlinkExclusion(filepath.Join(filepath.Dir(out), inventoryName)),
+	}, ".")
+}
+
+// symlinkExclusion is the --config value that keeps Ruff off the symlinks
+// Prepare recorded. Ruff follows a symlinked file given by a directory walk,
+// even one pointing outside root, and the inventory never counts it.
+// If the inventory cannot be read, the value is a type error Ruff refuses, so
+// the run fails rather than reading through a link.
+func symlinkExclusion(inventoryPath string) string {
+	data, err := os.ReadFile(inventoryPath)
+	var inv inventory
+	if err == nil {
+		err = json.Unmarshal(data, &inv)
 	}
+	if err != nil {
+		return "extend-exclude = false"
+	}
+	return "extend-exclude = " + tomlStrings(inv.Symlinks)
+}
+
+// tomlStrings renders symlink paths as a TOML array of anchored, literal
+// Ruff globs.
+func tomlStrings(rels []string) string {
+	var b strings.Builder
+	b.WriteByte('[')
+	for i, rel := range rels {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(tomlQuote("./" + globEscape(rel)))
+	}
+	b.WriteByte(']')
+	return b.String()
+}
+
+// globEscape makes every glob metacharacter match itself. A backslash is not
+// escaped: Prepare refuses names containing one.
+func globEscape(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if strings.ContainsRune("[]*?{}", r) {
+			b.WriteByte('[')
+			b.WriteRune(r)
+			b.WriteByte(']')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// tomlQuote returns s as a TOML basic string.
+func tomlQuote(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch {
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r < 0x20 || r == 0x7f:
+			fmt.Fprintf(&b, "\\u%04X", r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 // Succeeded accepts only 0: with --exit-zero any other status is an error.
@@ -75,6 +143,8 @@ func (Adapter) Succeeded(code int) bool { return code == 0 }
 type inventory struct {
 	Analysed []string             `json:"analysed"`
 	Skipped  []runner.SkippedFile `json:"skipped"`
+	// Symlinks are excluded from the Ruff run; see symlinkExclusion.
+	Symlinks []string `json:"symlinks"`
 }
 
 func (i inventory) empty() bool { return len(i.Analysed) == 0 && len(i.Skipped) == 0 }
@@ -89,7 +159,7 @@ func scan(root string) (inventory, error) {
 		if err != nil {
 			return err
 		}
-		if !d.Type().IsRegular() {
+		if !d.Type().IsRegular() && d.Type()&fs.ModeSymlink == 0 {
 			return nil
 		}
 		rel, err := filepath.Rel(root, p)
@@ -97,6 +167,13 @@ func scan(root string) (inventory, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
+		if d.Type()&fs.ModeSymlink != 0 {
+			if strings.ContainsRune(rel, '\\') {
+				return fmt.Errorf("symlink %q: a backslash in its path cannot be excluded from Ruff", rel)
+			}
+			inv.Symlinks = append(inv.Symlinks, rel)
+			return nil
+		}
 		ext := filepath.Ext(d.Name())
 		switch {
 		case ext == ".py" || ext == ".pyi":

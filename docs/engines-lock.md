@@ -107,7 +107,7 @@ It pins two engines, Gitleaks 8.30.1 (MIT) and Ruff 0.17.6 (MIT, Linux builds ar
 }
 ```
 
-On a version bump, recompute every size and digest, compare with the release's checksums file, and recheck the flags in `internal/scanner/runner/gitleaks`. and those in `internal/scanner/runner/ruff`.
+On a version bump, recompute every size and digest, compare with the release's checksums file, and recheck the flags in `internal/scanner/runner/gitleaks` and those in `internal/scanner/runner/ruff`.
 
 ## Verification steps (`Manager.Ensure`)
 
