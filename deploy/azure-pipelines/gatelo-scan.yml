@@ -1,0 +1,46 @@
+# Azure Pipelines step template: build gatelo from source and run a local scan.
+# Usage (gatelo checked out as a second repository resource at $(Build.SourcesDirectory)/gatelo):
+#   steps:
+#     - checkout: self
+#     - checkout: gatelo
+#     - template: deploy/azure-pipelines/gatelo-scan.yml@gatelo
+#       parameters: { engines: [gitleaks], root: $(Build.SourcesDirectory)/<repo> }
+parameters:
+  - name: engines
+    type: object
+    default: [gitleaks]
+  - name: gateloSource
+    type: string
+    default: $(Build.SourcesDirectory)/gatelo
+  - name: root
+    type: string
+    default: $(Build.SourcesDirectory)
+  - name: args
+    type: string
+    default: ""
+  - name: goVersion
+    type: string
+    default: "1.26.2"
+
+steps:
+  - task: GoTool@0
+    inputs:
+      version: ${{ parameters.goVersion }}
+  - bash: go build -trimpath -o "$(Agent.TempDirectory)/gatelo-bin/gatelo" ./cmd/gatelo
+    displayName: Build gatelo
+    workingDirectory: ${{ parameters.gateloSource }}
+  - bash: |
+      set -uo pipefail
+      flags=()
+      for e in $GATELO_ENGINES; do flags+=(--engine "$e"); done
+      # shellcheck disable=SC2086 # GATELO_ARGS is intentionally word-split
+      "$(Agent.TempDirectory)/gatelo-bin/gatelo" scan --local --root "$GATELO_ROOT" "${flags[@]}" \
+        --out "$(Build.ArtifactStagingDirectory)/gatelo.sarif" $GATELO_ARGS
+    displayName: gatelo scan
+    env:
+      GATELO_ENGINES: ${{ join(' ', parameters.engines) }}
+      GATELO_ROOT: ${{ parameters.root }}
+      GATELO_ARGS: ${{ parameters.args }}
+  - publish: $(Build.ArtifactStagingDirectory)/gatelo.sarif
+    artifact: CodeAnalysisLogs
+    condition: succeededOrFailed()

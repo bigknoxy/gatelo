@@ -244,6 +244,14 @@ job summary. Its exit status is the scan's. Inputs: `engines` (space-separated, 
 environment variables, never by expression substitution. `.github/workflows/dogfood.yml` runs it on
 this repository for every pull request and uploads the SARIF as an artifact.
 
+### Azure Pipelines
+
+`deploy/azure-pipelines/gatelo-scan.yml` is a step template doing the same: it installs Go, builds
+`gatelo` from a checked-out copy of this repository, scans `root` with the given `engines` and
+publishes the SARIF as the `CodeAnalysisLogs` artifact (the name the SARIF SAST Scans Tab extension
+reads). Parameters reach the shell through environment variables. Not yet run on a real Azure
+DevOps organisation.
+
 ### Security
 
 The server sends a strict `Content-Security-Policy`, `X-Content-Type-Options: nosniff`,

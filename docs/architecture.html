@@ -64,7 +64,7 @@ flowchart LR
 <pre class="mermaid">
 flowchart LR
   subgraph CI["CI job: GitHub Actions / Azure Pipelines / local"]
-    action["action.yml (composite: go build, then scan)"] --> scan
+    action["action.yml / ADO step template (go build, then scan)"] --> scan
     scan["gatelo scan"] --> engines["Pinned engines (subprocesses, engines.lock)"]
     engines --> sarif["SARIF 2.1.0"] --> bundle["Analysis bundle (zstd tar)"]
   end
