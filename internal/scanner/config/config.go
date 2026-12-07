@@ -75,7 +75,8 @@ type Tracker struct {
 	GroupBy        string
 	MaxNewPerRun   int
 	MaxOpen        int
-	CloseMissing   bool // always false until phase 2
+	CloseMissing   bool // close items whose finding is gone, for engines that ran completely
+	MaxClosePerRun int  // closes per run; the rest wait for the next run
 	ExcludeEngines []string
 	ADO            TrackerADO
 	GitHub         TrackerGitHub
@@ -86,6 +87,7 @@ type TrackerADO struct {
 	AreaPath     string
 	WorkItemType string
 	Tags         []string
+	CloseState   string // state set when closing a work item
 }
 
 // TrackerGitHub holds GitHub settings.
@@ -97,12 +99,13 @@ type TrackerGitHub struct {
 // absent or a key is omitted. The tracker is disabled (dry run).
 func DefaultTracker() Tracker {
 	return Tracker{
-		Branches:     []string{"main"},
-		GroupBy:      GroupRootCause,
-		MaxNewPerRun: 10,
-		MaxOpen:      50,
-		ADO:          TrackerADO{WorkItemType: "Bug", Tags: []string{"gatelo"}},
-		GitHub:       TrackerGitHub{Labels: []string{"gatelo"}},
+		Branches:       []string{"main"},
+		GroupBy:        GroupRootCause,
+		MaxNewPerRun:   10,
+		MaxOpen:        50,
+		MaxClosePerRun: 10,
+		ADO:            TrackerADO{WorkItemType: "Bug", Tags: []string{"gatelo"}, CloseState: "Closed"},
+		GitHub:         TrackerGitHub{Labels: []string{"gatelo"}},
 	}
 }
 
@@ -138,11 +141,13 @@ type rawTracker struct {
 	MaxNewPerRun   *int      `yaml:"max_new_per_run"`
 	MaxOpen        *int      `yaml:"max_open"`
 	CloseMissing   bool      `yaml:"close_missing"`
+	MaxClosePerRun *int      `yaml:"max_close_per_run"`
 	ExcludeEngines []string  `yaml:"exclude_engines"`
 	ADO            struct {
 		AreaPath     string    `yaml:"area_path"`
 		WorkItemType string    `yaml:"work_item_type"`
 		Tags         *[]string `yaml:"tags"`
+		CloseState   string    `yaml:"close_state"`
 	} `yaml:"ado"`
 	GitHub struct {
 		Labels *[]string `yaml:"labels"`
@@ -347,9 +352,7 @@ func buildTracker(r *rawTracker) (Tracker, error) {
 	default:
 		return t, errors.New(`tracker.group_by: must be "root_cause" or "finding"`)
 	}
-	if r.CloseMissing {
-		return t, errors.New("tracker.close_missing: not supported yet (phase 2); remove it or set it to false")
-	}
+	t.CloseMissing = r.CloseMissing
 	caps := []struct {
 		field string
 		in    *int
@@ -357,6 +360,7 @@ func buildTracker(r *rawTracker) (Tracker, error) {
 	}{
 		{"tracker.max_new_per_run", r.MaxNewPerRun, &t.MaxNewPerRun},
 		{"tracker.max_open", r.MaxOpen, &t.MaxOpen},
+		{"tracker.max_close_per_run", r.MaxClosePerRun, &t.MaxClosePerRun},
 	}
 	for _, cp := range caps {
 		if cp.in == nil {
@@ -391,6 +395,12 @@ func buildTracker(r *rawTracker) (Tracker, error) {
 			return t, err
 		}
 		t.ADO.WorkItemType = r.ADO.WorkItemType
+	}
+	if r.ADO.CloseState != "" {
+		if err := checkLine("tracker.ado.close_state", r.ADO.CloseState); err != nil {
+			return t, err
+		}
+		t.ADO.CloseState = r.ADO.CloseState
 	}
 	if r.ADO.Tags != nil {
 		if err := checkStrings("tracker.ado.tags", *r.ADO.Tags, func(s string) error { return checkLine("", s) }); err != nil {

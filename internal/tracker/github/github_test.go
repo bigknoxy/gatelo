@@ -181,3 +181,59 @@ func TestWrites(t *testing.T) {
 		t.Errorf("reopen: %+v", r)
 	}
 }
+
+func TestListParsesEngineMarker(t *testing.T) {
+	b := newB(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `[{"number":1,"state":"open","body":%q,"user":{"login":"github-actions[bot]"}},
+{"number":2,"state":"open","body":%q,"user":{"login":"github-actions[bot]"}},
+{"number":3,"state":"open","body":%q,"user":{"login":"github-actions[bot]"}}]`,
+			marker(k1)+"\n<!-- gatelo-engine:semgrep -->", marker(k2), marker(k3)+"\n<!-- gatelo-engine:A B -->")
+	}))
+	items, err := b.List(context.Background())
+	if err != nil || len(items) != 3 {
+		t.Fatal(items, err)
+	}
+	if items[0].EngineID != "semgrep" || items[1].EngineID != "" || items[2].EngineID != "" {
+		t.Errorf("engines: %+v", items)
+	}
+}
+
+func TestClose(t *testing.T) {
+	var method, path string
+	var body map[string]any
+	status := 200
+	b := newB(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		method, path = r.Method, r.URL.Path
+		body = map[string]any{}
+		json.Unmarshal(raw, &body)
+		w.WriteHeader(status)
+		io.WriteString(w, `{"message":"x"}`)
+	}))
+	ctx := context.Background()
+	if err := b.Close(ctx, "42", "", "closed body"); err != nil {
+		t.Fatal(err)
+	}
+	if method != "PATCH" || path != "/repos/o/r/issues/42" || body["state"] != "closed" ||
+		body["state_reason"] != "completed" || body["body"] != "closed body" {
+		t.Errorf("%s %s %v", method, path, body)
+	}
+	if _, has := body["title"]; has {
+		t.Errorf("empty title must be omitted: %v", body)
+	}
+	if err := b.Close(ctx, "42", "T", "b"); err != nil || body["title"] != "T" {
+		t.Errorf("title: %v %v", body, err)
+	}
+	if err := b.Close(ctx, "../x", "t", "b"); err == nil {
+		t.Error("expected invalid id error")
+	}
+	status = 500
+	err := b.Close(ctx, "42", "", "b")
+	if err == nil || strings.Contains(err.Error(), tok) {
+		t.Errorf("server error: %v", err)
+	}
+	status = 404
+	if err := b.Close(ctx, "42", "", "b"); err == nil {
+		t.Error("expected 404 error")
+	}
+}

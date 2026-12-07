@@ -1,6 +1,6 @@
 # Plan: issue filing (`gatelo report`) and autofix (`gatelo fix`)
 
-Status: phase 1 done (issues #2-#15 closed). Next: #21, then phase 2 (#16-#20).
+Status: phase 1 done (issues #2-#15 closed). Phase 2: #16 (per-engine completeness, close/reopen) done. Next: #21, then #17-#20.
 its phase, dependencies and acceptance checks. An agent picking this up should read this file, then the open issues.
 
 ## Decisions taken
@@ -38,7 +38,8 @@ tracker:
   group_by: root_cause   # root_cause | finding
   max_new_per_run: 10
   max_open: 50
-  close_missing: false   # phase 2
+  close_missing: false   # closes only when the engine ran completely
+  max_close_per_run: 10
   exclude_engines: []
   ado: { area_path: "", work_item_type: Bug, tags: [gatelo] }
   github: { labels: [gatelo] }
@@ -57,7 +58,7 @@ Keys and grouping:
 - Root cause: dependency CVEs by ecosystem + package + fixed version; style rules by rule ID with a
   count and top locations; secrets by file, never including secret text.
 
-Lifecycle (`close_missing` stays off until phase 2 adds per-engine completeness to the SARIF):
+Lifecycle (`close_missing` is off by default and uses the per-engine completeness in the SARIF):
 create; update count and last-seen run; close only when the producing engine ran
 completely; reopen when a closed key returns. Over `max_new_per_run`, the rest go into one
 summary item. Back off on HTTP 429 / `Retry-After`, cap total API calls.

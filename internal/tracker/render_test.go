@@ -86,7 +86,7 @@ func TestEscapingMarkdown(t *testing.T) {
 	if k, ok := ParseMarker(b); !ok || k != testKey {
 		t.Fatalf("forged marker accepted: %q %v\n%s", k, ok, b)
 	}
-	if strings.Contains(b, "<!--") != true || strings.Count(b, "<!--") != 1 {
+	if strings.Count(b, "<!--") != 2 { // key marker + engine marker
 		t.Fatal("only the real comment may appear")
 	}
 	for _, bad := range []string{"@bob", "#12", "\x00", "\x07", "*x*", "[l](u)", "`c`", "a_b", "-->  "} {
@@ -160,8 +160,9 @@ func TestSecretGroup(t *testing.T) {
 	if strings.Contains(ti, "sk-live") || strings.Contains(b, "sk-live") {
 		t.Fatal("title text leaked")
 	}
+	vis := strings.Replace(b, "<!-- gatelo-engine:gitleaks -->", "", 1)
 	for _, bad := range []string{"other", "gitleaks", "high", "Top locations"} {
-		if strings.Contains(b, bad) {
+		if strings.Contains(vis, bad) {
 			t.Errorf("secret body contains %q:\n%s", bad, b)
 		}
 	}
@@ -265,6 +266,7 @@ func FuzzRender(f *testing.F) {
 				t.Fatalf("marker %q %v", k, ok)
 			}
 			rest := strings.Replace(b, "<!-- gatelo-key:"+testKey+" -->", "", 1)
+			rest = engineMarkerRe.ReplaceAllString(rest, "")
 			if mentionRe.MatchString(rest) {
 				t.Fatalf("raw mention in %q", rest)
 			}
@@ -276,4 +278,54 @@ func FuzzRender(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestEngineMarker(t *testing.T) {
+	g := testGroup()
+	g.EngineID = "semgrep"
+	_, b := mustRender(t, g, gh())
+	if id, ok := ParseEngineMarker(b); !ok || id != "semgrep" {
+		t.Fatalf("%q %v\n%s", id, ok, b)
+	}
+	if k, ok := ParseMarker(b); !ok || k != testKey {
+		t.Fatal("key marker broken by engine marker")
+	}
+	for _, bad := range []string{"A B", "x>y", "../x", "UP", ""} {
+		g.EngineID = bad
+		_, b := mustRender(t, g, gh())
+		if _, ok := ParseEngineMarker(b); ok {
+			t.Errorf("engine %q produced a marker:\n%s", bad, b)
+		}
+	}
+	for body, want := range map[string]bool{
+		"<!-- gatelo-engine:a -->":                          true,
+		"<!-- gatelo-engine:a --> <!-- gatelo-engine:a -->": true,
+		"<!-- gatelo-engine:a --> <!-- gatelo-engine:b -->": false,
+		"<!-- gatelo-engine:A -->":                          false,
+		"<!-- gatelo-engine:a b -->":                        false,
+		"none":                                              false,
+	} {
+		if _, ok := ParseEngineMarker(body); ok != want {
+			t.Errorf("%q: ok=%v want %v", body, ok, want)
+		}
+	}
+}
+
+func TestRenderClosed(t *testing.T) {
+	b, err := RenderClosed(testKey, "semgrep", "no longer detected <!-- gatelo-engine:evil --> @bob", gh())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k, ok := ParseMarker(b); !ok || k != testKey {
+		t.Errorf("key marker: %q %v", k, ok)
+	}
+	if id, ok := ParseEngineMarker(b); !ok || id != "semgrep" {
+		t.Errorf("engine marker: %q %v\n%s", id, ok, b)
+	}
+	if !strings.Contains(b, "Closed by gatelo run") || strings.Contains(b, "@bob") {
+		t.Errorf("body:\n%s", b)
+	}
+	if _, err := RenderClosed("bad", "e", "r", gh()); err == nil {
+		t.Error("bad key accepted")
+	}
 }

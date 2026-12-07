@@ -168,6 +168,12 @@ type Result struct {
 	// ExternalResults is true when a run refers to results held in an external
 	// property file. Those results are not read, so the findings are incomplete.
 	ExternalResults bool
+	// Engines is what runs written by gatelo itself (tool.driver.name
+	// "gatelo") record in the run property "gatelo/engines", keyed by engine
+	// ID. An engine in several runs is complete only if every run says so.
+	// Nil for foreign SARIF or when the property is absent or malformed: an
+	// engine that is not listed must be treated as incomplete.
+	Engines map[string]EngineRun
 }
 
 // --- SARIF wire types (only what we read) ---
@@ -192,6 +198,8 @@ type run struct {
 	Invocations skipJSON `json:"invocations"`
 
 	ExternalPropertyFileReferences externalRefs `json:"externalPropertyFileReferences"`
+
+	Properties map[string]json.RawMessage `json:"properties"`
 
 	overrides   overrides             // levels raised by rule configuration overrides
 	rawPaths    bool                  // copied from Options.RawPaths
@@ -644,6 +652,10 @@ func Parse(r io.Reader, opt Options) (*Result, error) {
 				return nil, fmt.Errorf("sarif: run %d: tool.driver.name is empty and no engine id was given", ri)
 			}
 		}
+		own := engineFromName(rn.Tool.Driver.Name) == "gatelo" && opt.EngineID == ""
+		if own {
+			readEngines(rn, res)
+		}
 		if err := checkValues(rn, root); err != nil {
 			return nil, fmt.Errorf("sarif: run %d: %w", ri, err)
 		}
@@ -661,7 +673,7 @@ func Parse(r io.Reader, opt Options) (*Result, error) {
 			res.ExternalResults = true
 		}
 		for i := range rn.Results {
-			f, rl, failure, reason, err := convert(rn, &rn.Results[i], engine, root, &res.DroppedSecondaryLocations)
+			f, rl, failure, reason, err := convert(rn, &rn.Results[i], resultEngine(rn, &rn.Results[i], engine, own), root, &res.DroppedSecondaryLocations)
 			if err != nil {
 				return nil, fmt.Errorf("sarif: run %d: result %d: %w", ri, i, err)
 			}
@@ -1952,4 +1964,50 @@ func makeRelative(p, root string, win bool) (string, error) {
 		return "", errors.New("path is not repo-relative")
 	}
 	return rel, nil
+}
+
+// readEngines merges the "gatelo/engines" property of a gatelo-written run
+// into res.Engines. An entry that is malformed, has a non-normalised key or a
+// complete value other than the JSON boolean true counts as incomplete.
+func readEngines(rn *run, res *Result) {
+	raw, ok := rn.Properties[propEngines]
+	if !ok {
+		return
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal(raw, &m) != nil {
+		return
+	}
+	for id, v := range m {
+		if !validEngineID(id) {
+			continue
+		}
+		var e struct {
+			Version  string `json:"version"`
+			Complete *bool  `json:"complete"`
+		}
+		complete := json.Unmarshal(v, &e) == nil && e.Complete != nil && *e.Complete
+		if res.Engines == nil {
+			res.Engines = map[string]EngineRun{}
+		}
+		prev, seen := res.Engines[id]
+		if seen {
+			prev.Complete = prev.Complete && complete
+			res.Engines[id] = prev
+			continue
+		}
+		res.Engines[id] = EngineRun{Version: strings.Clone(e.Version), Complete: complete}
+	}
+}
+
+// resultEngine returns the engine of a result: for a gatelo-written run the
+// "gatelo/engineId" property when it is a normalised ID, else engine.
+func resultEngine(rn *run, r *result, engine string, own bool) string {
+	if !own {
+		return engine
+	}
+	if id := stringProp(r.Properties, propEngineID); validEngineID(id) {
+		return id
+	}
+	return engine
 }

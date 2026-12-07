@@ -83,7 +83,7 @@ func DefaultFactory(p BackendParams) (tracker.Backend, error) {
 	case config.KindADO:
 		return ado.New(ado.Config{OrgURL: p.OrgURL, Project: p.Project, Token: p.Token,
 			BotIdentity: p.BotIdent, AreaPath: p.Tracker.ADO.AreaPath,
-			WorkItemType: p.Tracker.ADO.WorkItemType, Tags: p.Tracker.ADO.Tags, MaxCalls: p.MaxCalls})
+			WorkItemType: p.Tracker.ADO.WorkItemType, Tags: p.Tracker.ADO.Tags, CloseState: p.Tracker.ADO.CloseState, MaxCalls: p.MaxCalls})
 	}
 	return nil, fmt.Errorf("unknown tracker %q", p.Kind)
 }
@@ -178,21 +178,33 @@ func RunWith(args []string, stdout, stderr io.Writer, getenv func(string) string
 	}
 
 	var findings []model.Finding
+	var inputs []sarifInput
 	for _, p := range sarifPaths {
-		fs, skipped, err := readSARIF(p)
+		in, err := readSARIF(p)
 		if err != nil {
 			return fail("%v", err)
 		}
-		if len(skipped) > 0 {
-			fmt.Fprintf(stderr, "gatelo report: SARIF %q: skipped %d result(s), first: %s\n", p, len(skipped), skipped[0].Reason)
+		if len(in.skipped) > 0 {
+			fmt.Fprintf(stderr, "gatelo report: SARIF %q: skipped %d result(s), first: %s\n", p, len(in.skipped), in.skipped[0].Reason)
 		}
-		findings = append(findings, fs...)
+		findings = append(findings, in.findings...)
+		inputs = append(inputs, in)
 	}
 	groups := tracker.GroupFindings(findings, tcfg.GroupBy, tcfg.ExcludeEngines)
+	var complete tracker.CompleteEngines
+	if tcfg.CloseMissing {
+		complete = completeEngines(inputs, tcfg.ExcludeEngines)
+	}
 
 	if dry {
-		actions := tracker.Plan(groups, nil, tcfg)
-		return emit(stdout, stderr, map[string]any{"dry_run": true, "groups": len(groups), "actions": actions}, 0)
+		// There are no existing items to close in a dry run; complete_engines
+		// shows which engines a real run could close items for.
+		actions := tracker.PlanWith(groups, nil, tcfg, complete)
+		out := map[string]any{"dry_run": true, "groups": len(groups), "actions": actions}
+		if len(complete) > 0 {
+			out["complete_engines"] = complete
+		}
+		return emit(stdout, stderr, out, 0)
 	}
 
 	if kind == "" {
@@ -204,7 +216,7 @@ func RunWith(args []string, stdout, stderr io.Writer, getenv func(string) string
 	}
 	// Budget: list pages, then per action a patch plus a revision read (ADO),
 	// plus slack for retries on pagination.
-	params.MaxCalls = tracker.DefaultMaxCalls + 3*(tcfg.MaxOpen+tcfg.MaxNewPerRun+1)
+	params.MaxCalls = tracker.DefaultMaxCalls + 3*(tcfg.MaxOpen+tcfg.MaxNewPerRun+tcfg.MaxClosePerRun+2)
 	be, err := factory(params)
 	if err != nil {
 		return fail("%v", err)
@@ -215,7 +227,7 @@ func RunWith(args []string, stdout, stderr io.Writer, getenv func(string) string
 	if err != nil {
 		return fail("listing tracker items: %v", err)
 	}
-	actions := tracker.Plan(groups, existing, tcfg)
+	actions := tracker.PlanWith(groups, existing, tcfg, complete)
 	opts := renderOptions(kind, getenv)
 
 	done := []applied{}
@@ -264,20 +276,73 @@ func loadConfig(path string) (*config.Config, error) {
 	return config.Default(), nil
 }
 
-func readSARIF(p string) ([]model.Finding, []sarif.Skip, error) {
+// sarifInput is what one --sarif file contributes.
+type sarifInput struct {
+	findings []model.Finding
+	skipped  []sarif.Skip
+	engines  map[string]sarif.EngineRun // from the gatelo/engines run property
+	external bool                       // results held outside the file
+}
+
+func readSARIF(p string) (sarifInput, error) {
 	f, err := os.Open(p)
 	if err != nil {
-		return nil, nil, fmt.Errorf("SARIF %q: %w", p, err)
+		return sarifInput{}, fmt.Errorf("SARIF %q: %w", p, err)
 	}
 	res, perr := sarif.Parse(f, sarif.Options{})
 	cerr := f.Close()
 	if perr != nil {
-		return nil, nil, fmt.Errorf("SARIF %q: %w", p, perr)
+		return sarifInput{}, fmt.Errorf("SARIF %q: %w", p, perr)
 	}
 	if cerr != nil {
-		return nil, nil, fmt.Errorf("SARIF %q: %w", p, cerr)
+		return sarifInput{}, fmt.Errorf("SARIF %q: %w", p, cerr)
 	}
-	return res.Findings, res.Skipped, nil
+	return sarifInput{findings: res.Findings, skipped: res.Skipped, engines: res.Engines, external: res.ExternalResults}, nil
+}
+
+// completeEngines returns the engines whose findings are all in the inputs.
+// An engine is complete only if every input that mentions it, by a finding or
+// by a gatelo/engines entry, records it as complete, and that input skipped
+// no result and has no external results. An input that holds findings of an
+// engine without recording it (foreign SARIF) makes the engine incomplete.
+// Excluded engines are never complete: their findings are not tracked.
+func completeEngines(inputs []sarifInput, exclude []string) tracker.CompleteEngines {
+	ok := map[string]bool{}
+	version := map[string]string{}
+	mark := func(id string, good bool) {
+		prev, seen := ok[id]
+		ok[id] = (!seen || prev) && good
+	}
+	for _, in := range inputs {
+		clean := len(in.skipped) == 0 && !in.external
+		mentioned := map[string]bool{}
+		for _, f := range in.findings {
+			mentioned[f.EngineID] = true
+		}
+		for id := range in.engines {
+			mentioned[id] = true
+		}
+		for id := range mentioned {
+			e, recorded := in.engines[id]
+			mark(id, recorded && e.Complete && clean)
+			if recorded && version[id] == "" {
+				version[id] = e.Version
+			}
+		}
+	}
+	for _, id := range exclude {
+		delete(ok, id)
+	}
+	out := tracker.CompleteEngines{}
+	for id, good := range ok {
+		if good && tracker.ValidEngineID(id) {
+			out[id] = version[id]
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // paramsFromEnv reads credentials and coordinates; a missing variable is
@@ -342,6 +407,17 @@ func renderOptions(kind string, getenv func(string) string) tracker.RenderOption
 func apply(ctx context.Context, be tracker.Backend, a tracker.Action, existing []tracker.Item, opts tracker.RenderOptions) (key, id string, err error) {
 	key = a.Key
 	g := a.Group
+	if a.Op == tracker.OpClose {
+		it, ok := oldestBotItem(existing, a.Key)
+		if !ok || it.ID != a.ItemID {
+			return key, a.ItemID, errors.New("close target is not the trusted item")
+		}
+		body, err := tracker.RenderClosed(a.Key, it.EngineID, a.Reason, opts)
+		if err != nil {
+			return key, a.ItemID, err
+		}
+		return key, a.ItemID, be.Close(ctx, a.ItemID, "", body)
+	}
 	if a.Op == tracker.OpSummary {
 		key = tracker.SummaryKey
 		sg := tracker.Group{Key: tracker.SummaryKey, Kind: tracker.KindRule, EngineID: "gatelo",

@@ -65,6 +65,14 @@ func (f *fake) Reopen(_ context.Context, id, title, body string) error {
 	return nil
 }
 
+func (f *fake) Close(_ context.Context, id, title, body string) error {
+	if f.failKey["close:"+id] {
+		return errors.New("boom")
+	}
+	f.calls = append(f.calls, call{"close", id, "", title, body})
+	return nil
+}
+
 func factoryOf(f *fake, got *BackendParams) Factory {
 	return func(p BackendParams) (tracker.Backend, error) {
 		if got != nil {
@@ -255,11 +263,11 @@ func TestEndToEnd(t *testing.T) {
 
 func groupsOf(t *testing.T, sarifPath string) []tracker.Group {
 	t.Helper()
-	fs, _, err := readSARIF(sarifPath)
+	in, err := readSARIF(sarifPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := tracker.GroupFindings(fs, "root_cause", nil)
+	g := tracker.GroupFindings(in.findings, "root_cause", nil)
 	// Plan orders by severity; the test needs that order for existing items.
 	for i := 0; i < len(g); i++ {
 		for j := i + 1; j < len(g); j++ {

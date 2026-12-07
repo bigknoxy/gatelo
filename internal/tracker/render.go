@@ -39,7 +39,14 @@ const zwj = "\u200d"
 var (
 	keyRe    = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	markerRe = regexp.MustCompile(`<!-- gatelo-key:([0-9a-f]{64}) -->`)
+	// engineMarkerRe also matches a near-miss such as an upper-case ID so
+	// ParseEngineMarker can tell a malformed marker from an absent one.
+	engineMarkerRe = regexp.MustCompile(`<!-- gatelo-engine:([^ >]*) -->`)
+	engineIDRe     = regexp.MustCompile(`^[a-z0-9._-]{1,128}$`)
 )
+
+// ValidEngineID reports whether id may appear in an engine marker or tag.
+func ValidEngineID(id string) bool { return engineIDRe.MatchString(id) }
 
 // Render builds the tracker title and body for g. The title is plain text. The
 // body is markdown for GitHub and HTML for Azure DevOps. Every field of g is
@@ -132,6 +139,9 @@ func Render(g Group, opts RenderOptions) (title, body string, err error) {
 		sep = "\n"
 	}
 	marker := "<!-- gatelo-key:" + g.Key + " -->"
+	if ValidEngineID(g.EngineID) {
+		marker += "\n<!-- gatelo-engine:" + g.EngineID + " -->"
+	}
 	content := strings.Join(blocks, sep)
 	room := limit - len(marker) - len(sep)
 	content = cutLines(content, room)
@@ -151,6 +161,55 @@ func ParseMarker(body string) (key string, ok bool) {
 		key = m[1]
 	}
 	return key, key != ""
+}
+
+// ParseEngineMarker returns the engine ID of the gatelo-engine marker in
+// body. ok is false when there is no marker, when the ID is not a normalised
+// engine ID, or when two different IDs appear; such an item is never closed
+// for a missing key.
+func ParseEngineMarker(body string) (id string, ok bool) {
+	for _, m := range engineMarkerRe.FindAllStringSubmatch(body, -1) {
+		if !ValidEngineID(m[1]) || (id != "" && m[1] != id) {
+			return "", false
+		}
+		id = m[1]
+	}
+	return id, id != ""
+}
+
+// RenderClosed builds the body written when an item is closed because its
+// finding is no longer detected. It keeps both markers so the item is still
+// listed and can be reopened. reason is escaped. The title is left to the
+// backend (it is not changed).
+func RenderClosed(key, engineID, reason string, opts RenderOptions) (body string, err error) {
+	if !keyRe.MatchString(key) {
+		return "", errors.New("tracker: key must be 64 lowercase hex characters")
+	}
+	var ado bool
+	switch opts.Platform {
+	case PlatformGitHub:
+	case PlatformADO:
+		ado = true
+	default:
+		return "", fmt.Errorf("tracker: unknown platform %q", opts.Platform)
+	}
+	line := "Closed by gatelo run"
+	if run := renderRun(opts, ado); run != "" {
+		line += " " + run
+	}
+	line += ": no longer detected. " + escapeField(reason, ado)
+	if ado {
+		line = "<p>" + line + "</p>"
+	}
+	marker := "<!-- gatelo-key:" + key + " -->"
+	if ValidEngineID(engineID) {
+		marker += "\n<!-- gatelo-engine:" + engineID + " -->"
+	}
+	sep := "\n\n"
+	if ado {
+		sep = "\n"
+	}
+	return line + sep + marker, nil
 }
 
 // renderTitle makes plain single-line text of at most MaxTitleRunes runes.

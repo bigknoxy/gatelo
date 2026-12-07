@@ -18,6 +18,7 @@ const (
 	OpCreate  = "create"
 	OpUpdate  = "update"
 	OpReopen  = "reopen"
+	OpClose   = "close"
 	OpSummary = "summary"
 	OpSkip    = "skip"
 )
@@ -30,6 +31,10 @@ type Item struct {
 	CreatedByBot bool      `json:"created_by_bot"`
 	Created      time.Time `json:"created"`
 	Count        int       `json:"count"`
+	// EngineID is the engine named by the item's gatelo-engine marker; empty
+	// when the item has none or the marker is ambiguous. Such an item is never
+	// closed because its key is missing.
+	EngineID string `json:"engine_id,omitempty"`
 }
 
 // OverflowEntry names a group left out of a run by a cap.
@@ -50,7 +55,7 @@ type Action struct {
 	Overflow      []OverflowEntry `json:"overflow,omitempty"`
 }
 
-var opOrder = map[string]int{OpCreate: 0, OpReopen: 1, OpUpdate: 2, OpSummary: 3, OpSkip: 4}
+var opOrder = map[string]int{OpCreate: 0, OpReopen: 1, OpUpdate: 2, OpClose: 3, OpSummary: 4, OpSkip: 5}
 
 // Plan diffs the desired groups against the existing tracker items. It is
 // pure and deterministic: the result does not depend on input order.
@@ -67,11 +72,28 @@ var opOrder = map[string]int{OpCreate: 0, OpReopen: 1, OpUpdate: 2, OpSummary: 3
 //     MaxNewPerRun were created and open bot items stay below MaxOpen. A cap
 //     of zero or less allows no creates. The overflow becomes one summary
 //     action listing every overflow key and title.
-//   - Nothing is ever closed.
-//
-// TODO(#16): close items whose key is missing once close_missing exists
-// (phase 2, needs per-engine completeness). cfg.CloseMissing is ignored.
+//   - Nothing is closed; see PlanWith.
 func Plan(desired []Group, existing []Item, cfg config.Tracker) []Action {
+	return PlanWith(desired, existing, cfg, nil)
+}
+
+// CompleteEngines maps the ID of each engine that provably ran completely in
+// this run to its version. An engine that is absent is incomplete.
+type CompleteEngines map[string]string
+
+// PlanWith is Plan that can also close items. With cfg.CloseMissing set, the
+// trusted (oldest) item of a key is closed when all of these hold:
+//   - it is open and no desired group has its key;
+//   - it is not the summary item (handled below);
+//   - its EngineID is non-empty and in complete.
+//
+// At most cfg.MaxClosePerRun items are closed, in key order; the rest wait
+// for a later run. The summary item is closed when it is open and nothing
+// overflowed this run; it does not count against the cap. Duplicates of a
+// key, untrusted items and items without an engine marker are never closed.
+// Whether a closed item is reopened later is decided by the normal rule: a
+// desired key with a closed item is reopened.
+func PlanWith(desired []Group, existing []Item, cfg config.Tracker, complete CompleteEngines) []Action {
 	// Oldest trusted item per key.
 	byKey := map[string]Item{}
 	for _, it := range existing {
@@ -130,6 +152,9 @@ func Plan(desired []Group, existing []Item, cfg config.Tracker) []Action {
 	if len(over) > 0 {
 		out = append(out, Action{Op: OpSummary, Reason: "create cap reached", OverflowCount: len(over), Overflow: over})
 	}
+	if cfg.CloseMissing {
+		out = append(out, closeActions(byKey, seen, complete, cfg.MaxClosePerRun, len(over) > 0)...)
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if oi, oj := opOrder[out[i].Op], opOrder[out[j].Op]; oi != oj {
 			return oi < oj
@@ -144,4 +169,46 @@ func olderItem(a, b Item) bool {
 		return a.Created.Before(b.Created)
 	}
 	return a.ID < b.ID
+}
+
+// closeActions lists the close actions: items of byKey whose key is not in
+// desired and whose engine is complete, then the summary item.
+func closeActions(byKey map[string]Item, desired map[string]bool, complete CompleteEngines, limit int, overflow bool) []Action {
+	var out []Action
+	var keys []string
+	for k, it := range byKey {
+		if k == SummaryKey || it.State != StateOpen || desired[k] || it.EngineID == "" {
+			continue
+		}
+		if _, ok := complete[it.EngineID]; ok {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if len(out) >= limit {
+			break
+		}
+		it := byKey[k]
+		out = append(out, Action{Op: OpClose, Key: k, ItemID: it.ID,
+			Reason: "no longer detected; engine " + it.EngineID + " " + cleanVersion(complete[it.EngineID]) + " ran completely"})
+	}
+	if sm, ok := byKey[SummaryKey]; ok && sm.State == StateOpen && !overflow {
+		out = append(out, Action{Op: OpClose, Key: SummaryKey, ItemID: sm.ID, Reason: "no groups over the create cap"})
+	}
+	return out
+}
+
+// cleanVersion keeps a version that is short and made of safe characters and
+// returns "unknown" otherwise; it ends up in tracker text.
+func cleanVersion(v string) string {
+	if v == "" || len(v) > 64 {
+		return "unknown"
+	}
+	for _, r := range v {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '+' || r == '_') {
+			return "unknown"
+		}
+	}
+	return v
 }

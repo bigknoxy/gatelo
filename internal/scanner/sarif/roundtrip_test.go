@@ -77,3 +77,60 @@ func TestRoundTripLogicalLocation(t *testing.T) {
 		}
 	}
 }
+
+func TestRoundTripEnginesAndPerResultEngine(t *testing.T) {
+	in := []model.Finding{
+		{EngineID: "gitleaks", EngineRuleID: "r1", Message: "m", Severity: model.SeverityMajor,
+			Location: model.Location{Path: "a.go", StartLine: 1, EndLine: 1}},
+		{EngineID: "ruff", EngineRuleID: "E1", Message: "m", Severity: model.SeverityMajor,
+			Location: model.Location{Path: "b.py", StartLine: 1, EndLine: 1}},
+	}
+	engines := map[string]EngineRun{
+		"gitleaks": {Version: "8.1.0", Complete: true},
+		"ruff":     {Version: "0.4", Complete: false},
+		"Bad ID":   {Version: "x", Complete: true},
+	}
+	var buf bytes.Buffer
+	if err := WriteRun(&buf, Tool{Name: "gatelo"}, in, nil, engines); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Parse(&buf, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]EngineRun{"gitleaks": {Version: "8.1.0", Complete: true}, "ruff": {Version: "0.4"}}
+	if !reflect.DeepEqual(res.Engines, want) {
+		t.Errorf("Engines = %+v, want %+v", res.Engines, want)
+	}
+	got := map[string]string{}
+	for _, f := range res.Findings {
+		got[f.EngineRuleID] = f.EngineID
+	}
+	if got["r1"] != "gitleaks" || got["E1"] != "ruff" {
+		t.Errorf("engines of results = %v", got)
+	}
+}
+
+func TestEnginesIgnoredForForeignAndMalformed(t *testing.T) {
+	foreign := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"other"}},"properties":{"gatelo/engines":{"other":{"version":"1","complete":true}}},"results":[]}]}`
+	res, err := Parse(bytes.NewBufferString(foreign), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Engines != nil {
+		t.Errorf("foreign SARIF Engines = %+v, want nil", res.Engines)
+	}
+	own := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"gatelo"}},"properties":{"gatelo/engines":{"a":{"version":"1","complete":"true"},"b":{"version":"1"},"c":7}},"results":[]}]}`
+	res, err = Parse(bytes.NewBufferString(own), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, e := range res.Engines {
+		if e.Complete {
+			t.Errorf("engine %s with non-boolean-true complete reported complete", id)
+		}
+	}
+	if len(res.Engines) != 3 {
+		t.Errorf("Engines = %+v, want 3 incomplete entries", res.Engines)
+	}
+}

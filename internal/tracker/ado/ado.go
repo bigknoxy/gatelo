@@ -20,13 +20,15 @@ import (
 )
 
 const (
-	apiVersion     = "7.1"
-	batchSize      = 200
-	keyTagPrefix   = "gatelo-key:"
-	defaultType    = "Bug"
-	defaultTag     = "gatelo"
-	defaultReopen  = "New"
-	patchMediaType = "application/json-patch+json"
+	apiVersion      = "7.1"
+	batchSize       = 200
+	keyTagPrefix    = "gatelo-key:"
+	defaultType     = "Bug"
+	defaultTag      = "gatelo"
+	defaultReopen   = "New"
+	defaultClose    = "Closed"
+	engineTagPrefix = "gatelo-engine:"
+	patchMediaType  = "application/json-patch+json"
 )
 
 var (
@@ -50,6 +52,7 @@ type Config struct {
 	WorkItemType string   // default Bug
 	Tags         []string // first tag is the list filter; default [gatelo]
 	ReopenState  string   // state set on reopen; default New
+	CloseState   string   // state set on close; default Closed
 	MaxCalls     int      // total HTTP request cap; 0 selects tracker.DefaultMaxCalls
 
 	Transport         http.RoundTripper
@@ -94,6 +97,9 @@ func New(cfg Config) (*Backend, error) {
 	}
 	if cfg.ReopenState == "" {
 		cfg.ReopenState = defaultReopen
+	}
+	if cfg.CloseState == "" {
+		cfg.CloseState = defaultClose
 	}
 	if len(cfg.Tags) == 0 {
 		cfg.Tags = []string{defaultTag}
@@ -217,10 +223,19 @@ func (b *Backend) toItem(wi workItem, id string) (tracker.Item, bool) {
 		return tracker.Item{}, false
 	}
 	tagOK := false
+	engine, _ := tracker.ParseEngineMarker(wi.Fields.Description)
+	engineTag := false
 	for _, t := range strings.Split(wi.Fields.Tags, ";") {
-		if strings.TrimSpace(t) == keyTagPrefix+key {
+		t = strings.TrimSpace(t)
+		if t == keyTagPrefix+key {
 			tagOK = true
 		}
+		if engine != "" && t == engineTagPrefix+engine {
+			engineTag = true
+		}
+	}
+	if !engineTag {
+		engine = "" // marker and tag must agree, as for the key
 	}
 	if !tagOK {
 		return tracker.Item{}, false
@@ -234,7 +249,7 @@ func (b *Backend) toItem(wi workItem, id string) (tracker.Item, bool) {
 	bot := b.cfg.BotIdentity
 	isBot := (cb.UniqueName != "" && strings.EqualFold(cb.UniqueName, bot)) ||
 		(cb.ID != "" && strings.EqualFold(cb.ID, bot))
-	return tracker.Item{ID: id, Key: key, State: state, CreatedByBot: isBot, Created: created}, true
+	return tracker.Item{ID: id, Key: key, State: state, CreatedByBot: isBot, Created: created, EngineID: engine}, true
 }
 
 type patchOp struct {
@@ -248,7 +263,11 @@ func (b *Backend) Create(ctx context.Context, key, title, body string) (string, 
 	if !keyRe.MatchString(key) {
 		return "", errors.New("ado: key must be 64 lowercase hex characters")
 	}
-	tags := strings.Join(append(append([]string{}, b.cfg.Tags...), keyTagPrefix+key), "; ")
+	all := append(append([]string{}, b.cfg.Tags...), keyTagPrefix+key)
+	if engine, ok := tracker.ParseEngineMarker(body); ok {
+		all = append(all, engineTagPrefix+engine)
+	}
+	tags := strings.Join(all, "; ")
 	ops := []patchOp{
 		{"add", "/fields/System.Title", title},
 		{"add", "/fields/System.Description", body},
@@ -281,6 +300,12 @@ func (b *Backend) Reopen(ctx context.Context, id, title, body string) error {
 	return b.patch(ctx, id, title, body, b.cfg.ReopenState)
 }
 
+// Close sets the configured close state and replaces the description, guarded
+// by the rev seen at List. An empty title leaves the title unchanged.
+func (b *Backend) Close(ctx context.Context, id, title, body string) error {
+	return b.patch(ctx, id, title, body, b.cfg.CloseState)
+}
+
 func (b *Backend) patch(ctx context.Context, id, title, body, state string) error {
 	if _, err := strconv.Atoi(id); err != nil {
 		return errors.New("ado: invalid work item id")
@@ -292,11 +317,11 @@ func (b *Backend) patch(ctx context.Context, id, title, body, state string) erro
 			return err
 		}
 	}
-	ops := []patchOp{
-		{"test", "/rev", rev},
-		{"replace", "/fields/System.Title", title},
-		{"replace", "/fields/System.Description", body},
+	ops := []patchOp{{"test", "/rev", rev}}
+	if title != "" {
+		ops = append(ops, patchOp{"replace", "/fields/System.Title", title})
 	}
+	ops = append(ops, patchOp{"replace", "/fields/System.Description", body})
 	if state != "" {
 		ops = append(ops, patchOp{"replace", "/fields/System.State", state})
 	}

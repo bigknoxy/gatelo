@@ -157,9 +157,11 @@ func (b *Backend) List(ctx context.Context) ([]Item, error) {
 			if is.State == "closed" {
 				st = tracker.StateClosed
 			}
+			engine, _ := tracker.ParseEngineMarker(is.Body)
 			out = append(out, Item{
 				ID:           strconv.Itoa(is.Number),
 				Key:          key,
+				EngineID:     engine,
 				State:        st,
 				CreatedByBot: is.User.Login == b.cfg.BotLogin,
 				Created:      is.CreatedAt,
@@ -219,4 +221,14 @@ func (b *Backend) Update(ctx context.Context, id, title, body string) error {
 // Reopen reopens a closed issue and rewrites its title and body.
 func (b *Backend) Reopen(ctx context.Context, id, title, body string) error {
 	return b.patch(ctx, id, map[string]any{"state": "open", "title": title, "body": body})
+}
+
+// Close closes an issue as completed and replaces its body. An empty title
+// leaves the title unchanged.
+func (b *Backend) Close(ctx context.Context, id, title, body string) error {
+	p := map[string]any{"state": "closed", "state_reason": "completed", "body": body}
+	if title != "" {
+		p["title"] = title
+	}
+	return b.patch(ctx, id, p)
 }

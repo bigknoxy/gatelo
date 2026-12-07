@@ -275,7 +275,9 @@ tracker:
   max_new_per_run: 0
   max_open: 200
   exclude_engines: [trivy, "semgrep"]
-  ado: { area_path: 'Proj\Team', work_item_type: Task, tags: [a, b] }
+  close_missing: true
+  max_close_per_run: 3
+  ado: { area_path: 'Proj\Team', work_item_type: Task, tags: [a, b], close_state: Done }
   github: { labels: [sec] }
 `
 	c, err := Parse([]byte(src))
@@ -285,7 +287,8 @@ tracker:
 	want := Tracker{
 		Enabled: true, Kind: "github", Branches: []string{"main", "release/1.0"}, GroupBy: "finding",
 		MaxNewPerRun: 0, MaxOpen: 200, ExcludeEngines: []string{"trivy", "semgrep"},
-		ADO:    TrackerADO{AreaPath: `Proj\Team`, WorkItemType: "Task", Tags: []string{"a", "b"}},
+		CloseMissing: true, MaxClosePerRun: 3,
+		ADO:    TrackerADO{AreaPath: `Proj\Team`, WorkItemType: "Task", Tags: []string{"a", "b"}, CloseState: "Done"},
 		GitHub: TrackerGitHub{Labels: []string{"sec"}},
 	}
 	if !reflect.DeepEqual(c.Tracker, want) {
@@ -306,7 +309,10 @@ func TestTrackerErrors(t *testing.T) {
 		{"negative max_open", tr("max_open: -5"), "tracker.max_open"},
 		{"huge max_open", tr("max_open: 100000"), "tracker.max_open"},
 		{"max_new string", tr("max_new_per_run: many"), "invalid YAML"},
-		{"close_missing true", tr("close_missing: true"), "close_missing: not supported"},
+		{"close_missing string", tr("close_missing: maybe"), "invalid YAML"},
+		{"negative max_close", tr("max_close_per_run: -1"), "tracker.max_close_per_run"},
+		{"huge max_close", tr("max_close_per_run: 100000"), "tracker.max_close_per_run"},
+		{"control in close_state", tr(`ado: {close_state: "a\nb"}`), "tracker.ado.close_state"},
 		{"empty branch", tr(`branches: [""]`), "tracker.branches[0]"},
 		{"branch dash", tr("branches: [-x]"), "tracker.branches[0]"},
 		{"bad engine", tr("exclude_engines: [Trivy]"), "tracker.exclude_engines[0]"},
@@ -321,5 +327,18 @@ func TestTrackerErrors(t *testing.T) {
 				t.Errorf("err = %v, want containing %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestTrackerCloseDefaults(t *testing.T) {
+	c, err := Parse([]byte("version: 1\ntracker:\n  close_missing: true\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Tracker.CloseMissing || c.Tracker.MaxClosePerRun != 10 || c.Tracker.ADO.CloseState != "Closed" {
+		t.Errorf("tracker = %+v", c.Tracker)
+	}
+	if Default().Tracker.CloseMissing {
+		t.Error("close_missing must default to false")
 	}
 }

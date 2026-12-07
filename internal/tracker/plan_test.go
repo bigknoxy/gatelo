@@ -55,9 +55,14 @@ func planCases() []planCase {
 }
 
 func TestPlanGolden(t *testing.T) {
+	var all []goldenCase
 	for _, c := range planCases() {
+		all = append(all, goldenCase{planCase: c})
+	}
+	all = append(all, closeCases()...)
+	for _, c := range all {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := json.MarshalIndent(Plan(c.desired, c.existing, c.cfg), "", "  ")
+			got, err := json.MarshalIndent(PlanWith(c.desired, c.existing, c.cfg, c.complete), "", "  ")
 			if err != nil {
 				t.Fatal(err)
 			}

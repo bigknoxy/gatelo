@@ -16,4 +16,7 @@ type Backend interface {
 	Create(ctx context.Context, key, title, body string) (id string, err error)
 	Update(ctx context.Context, id, title, body string) error
 	Reopen(ctx context.Context, id, title, body string) error
+	// Close closes an item and replaces its body. An empty title leaves the
+	// title unchanged.
+	Close(ctx context.Context, id, title, body string) error
 }

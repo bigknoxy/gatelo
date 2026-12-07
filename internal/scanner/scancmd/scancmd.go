@@ -132,6 +132,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "gatelo scan: SARIF %q: skipped %d item(s)\n", sarifPaths[i], n)
 		}
 	}
+	importedEngines := map[string]bool{}
+	for i := range findings {
+		importedEngines[findings[i].EngineID] = true
+	}
 	engineFindings, engineResults, ok := runEngines(selected, absRoot, stderr)
 	if !ok {
 		return 2 // an engine that did not complete must never reach the gate
@@ -179,7 +183,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "gatelo scan: output: %v\n", err)
 			return 2
 		}
-		err = sarif.WriteWithCoverage(f, sarif.Tool{Name: "gatelo"}, findings, sarifCoverage(engineResults))
+		err = sarif.WriteRun(f, sarif.Tool{Name: "gatelo"}, findings, sarifCoverage(engineResults), sarifEngines(engineResults, dropped, importedEngines))
 		closeErr := f.Close()
 		if err == nil {
 			err = closeErr
@@ -363,6 +367,35 @@ func sarifCoverage(engines []runner.Result) map[string]sarif.Coverage {
 			Analysed:        len(r.Coverage.Analysed),
 			Skipped:         len(r.Coverage.Skipped),
 			SkippedByReason: runner.SkippedByReason(r.Coverage.Skipped),
+		}
+	}
+	return out
+}
+
+// sarifEngines records the version and completeness of each engine this scan
+// ran. An engine is complete only when it finished with status ok, skipped no
+// file, and none of its findings was dropped by deduplication, so the SARIF
+// holds every finding it produced. --base does not matter: new-code filtering
+// only marks findings (IsNewCode) and never removes them from the output.
+// An engine that shares its ID with findings imported from a SARIF file is
+// incomplete, since the import's completeness is unknown. Engines that were
+// not applicable are not listed, so a reader treats them as incomplete.
+func sarifEngines(engines []runner.Result, dropped []model.Finding, imported map[string]bool) map[string]sarif.EngineRun {
+	lost := map[string]bool{}
+	for _, f := range dropped {
+		lost[f.EngineID] = true
+	}
+	var out map[string]sarif.EngineRun
+	for _, r := range engines {
+		if r.Status != runner.StatusOK {
+			continue
+		}
+		if out == nil {
+			out = map[string]sarif.EngineRun{}
+		}
+		out[r.Engine] = sarif.EngineRun{
+			Version:  r.Version,
+			Complete: !r.Partial && !lost[r.Engine] && !imported[r.Engine],
 		}
 	}
 	return out

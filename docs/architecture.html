@@ -99,8 +99,10 @@ flowchart LR
   group --> dry{"tracker.enabled?"}
   dry -- "no, or --dry-run" --> json["Planned actions as JSON (no network, no token)"]
   dry -- yes --> list["List existing items by label or tag; trust only items created by the bot identity"]
-  list --> plan["Plan: create, update, reopen, summary; caps max_new_per_run and max_open"]
-  plan --> render["Render escaped title and body with hidden key marker"]
+  list --> plan["Plan: create, update, reopen, summary, close; caps max_new_per_run, max_open, max_close_per_run"]
+  sarifeng["SARIF gatelo/engines: per-engine complete flag"] --> plan
+  plan -. "close_missing and engine complete and item has engine marker and bot-created" .-> closeop["Close: GitHub state=closed, ADO close_state"]
+  plan --> render["Render escaped title and body with hidden key and engine markers"]
   render --> http["Hardened HTTP client: host allowlist, call, size and redirect caps, token never logged"]
   subgraph Boundary["Trust boundary"]
     api["GitHub issues API or Azure DevOps work item API"]

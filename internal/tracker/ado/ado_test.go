@@ -273,3 +273,112 @@ func TestNewValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestEngineTagAndMarker(t *testing.T) {
+	b, f := newBackend(t, func(w http.ResponseWriter, r *http.Request, body []byte) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/wiql"):
+			fmt.Fprint(w, `{"workItems":[{"id":1},{"id":2},{"id":3}]}`)
+		case strings.HasSuffix(r.URL.Path, "/workitemsbatch"):
+			ok := wi(1, key1, "gatelo; gatelo-key:"+key1+"; gatelo-engine:semgrep", "Active", bot)
+			ok["fields"].(map[string]any)["System.Description"] = "x<!-- gatelo-key:" + key1 + " -->\n<!-- gatelo-engine:semgrep -->"
+			notag := wi(2, key2, "gatelo; gatelo-key:"+key2, "Active", bot)
+			notag["fields"].(map[string]any)["System.Description"] = "x<!-- gatelo-key:" + key2 + " -->\n<!-- gatelo-engine:semgrep -->"
+			nomark := wi(3, key1, "gatelo; gatelo-key:"+key1+"; gatelo-engine:semgrep", "Active", bot)
+			json.NewEncoder(w).Encode(map[string]any{"value": []any{ok, notag, nomark}})
+		default:
+			fmt.Fprint(w, `{"id":77,"rev":1}`)
+		}
+	}, nil)
+	ctx := context.Background()
+	items, err := b.List(ctx)
+	if err != nil || len(items) != 3 {
+		t.Fatal(items, err)
+	}
+	if items[0].EngineID != "semgrep" || items[1].EngineID != "" || items[2].EngineID != "" {
+		t.Errorf("engines %+v", items)
+	}
+	n := len(f.reqs)
+	if _, err := b.Create(ctx, key1, "T", "<p>B</p>\n<!-- gatelo-engine:semgrep -->"); err != nil {
+		t.Fatal(err)
+	}
+	var ops []patchOp
+	json.Unmarshal(f.reqs[n].body, &ops)
+	found := false
+	for _, o := range ops {
+		if o.Path == "/fields/System.Tags" && strings.Contains(o.Value.(string), "gatelo-engine:semgrep") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("engine tag missing: %+v", ops)
+	}
+}
+
+func TestClose(t *testing.T) {
+	b, f := newBackend(t, func(w http.ResponseWriter, r *http.Request, body []byte) {
+		if r.Method == "GET" {
+			fmt.Fprint(w, `{"id":5,"rev":42}`)
+			return
+		}
+		fmt.Fprint(w, `{"id":5,"rev":43}`)
+	}, nil)
+	ctx := context.Background()
+	if err := b.Close(ctx, "5", "", "B"); err != nil {
+		t.Fatal(err)
+	}
+	var ops []patchOp
+	json.Unmarshal(f.reqs[1].body, &ops)
+	if f.reqs[1].method != "PATCH" || len(ops) != 3 || ops[0].Op != "test" || ops[0].Path != "/rev" || ops[0].Value != float64(42) {
+		t.Fatalf("%+v %+v", f.reqs[1], ops)
+	}
+	var state any
+	for _, o := range ops {
+		if o.Path == "/fields/System.Title" {
+			t.Errorf("empty title must be skipped: %+v", ops)
+		}
+		if o.Path == "/fields/System.State" {
+			state = o.Value
+		}
+	}
+	if state != "Closed" {
+		t.Errorf("state %v", state)
+	}
+	if err := b.Close(ctx, "x", "", "B"); err == nil {
+		t.Error("invalid id accepted")
+	}
+
+	// custom close state
+	b2, f2 := newBackend(t, func(w http.ResponseWriter, r *http.Request, body []byte) {
+		fmt.Fprint(w, `{"id":5,"rev":1}`)
+	}, func(c *Config) { c.CloseState = "Done" })
+	if err := b2.Close(ctx, "5", "T", "B"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(f2.reqs[len(f2.reqs)-1].body), `"Done"`) {
+		t.Errorf("%s", f2.reqs[len(f2.reqs)-1].body)
+	}
+}
+
+func TestCloseErrors(t *testing.T) {
+	for _, code := range []int{412, 409} {
+		b, _ := newBackend(t, func(w http.ResponseWriter, r *http.Request, body []byte) {
+			if r.Method == "GET" {
+				fmt.Fprint(w, `{"id":1,"rev":3}`)
+				return
+			}
+			w.WriteHeader(code)
+		}, nil)
+		err := b.Close(context.Background(), "1", "", "b")
+		var ce *ConflictError
+		if !errors.As(err, &ce) {
+			t.Errorf("%d: %v", code, err)
+		}
+	}
+	b, _ := newBackend(t, func(w http.ResponseWriter, r *http.Request, body []byte) {
+		w.WriteHeader(500)
+	}, nil)
+	if err := b.Close(context.Background(), "1", "", "b"); err == nil || strings.Contains(err.Error(), "s3cret") {
+		t.Errorf("err %v", err)
+	}
+}

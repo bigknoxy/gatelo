@@ -135,7 +135,8 @@ func TestScanReportsCoverage(t *testing.T) {
 
 func TestScanWithoutCoverageHasNoRunProperties(t *testing.T) {
 	out, props := scanCoverage(t, skippingAdapter{})
-	if props != nil || coverageLines(out) != nil {
+	delete(props, "gatelo/engines") // completeness is recorded independently of coverage
+	if len(props) != 0 || coverageLines(out) != nil {
 		t.Fatal(props, out)
 	}
 }

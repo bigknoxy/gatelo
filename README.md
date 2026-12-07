@@ -24,7 +24,7 @@ store analysis results yet. The table lists only what has been built and verifie
 | MSBuild analyzer injection spike (`spikes/msbuild/`) | Done on macOS with the .NET SDK; not tested on Windows or with `msbuild.exe` |
 | Scanner libraries (`internal/scanner/`): finding model, SARIF 2.1.0 import and export, changed-line (new code) set from `git diff`, coverage import (LCOV, Cobertura, OpenCover, Go cover), `gatelo.yml` parsing, local quality gate, cross-engine deduplication | Built with unit and fuzz tests; called by `gatelo scan --local`. SARIF and coverage test fixtures are hand-written, not captured engine output. Deduplication merges findings from different engines when they share a canonical rule ID; the rule map and engine precedence come from the `dedup:` section of `gatelo.yml`. No built-in rule map ships yet |
 | Engine adapters (`internal/scanner/runner`) | Gitleaks (directory tree, not git history) and Ruff. Tested with fake engines; Ruff 0.17.6 also against the real binary (opt-in test); the real Gitleaks binary has not yet been run through it |
-| `gatelo report`: files SARIF findings as GitHub issues or Azure DevOps work items (`internal/tracker`, `internal/scanner/reportcmd`) | Built. Dry run by default; creates, updates and reopens items, never closes them (`close_missing` is not supported yet). Tested against fake backends only; not yet run against a live GitHub or Azure DevOps. Needs a release newer than `v0.1.0-rc.1` |
+| `gatelo report`: files SARIF findings as GitHub issues or Azure DevOps work items (`internal/tracker`, `internal/scanner/reportcmd`) | Built. Dry run by default; creates, updates and reopens items, and with `close_missing: true` closes items whose finding is gone, but only when the producing engine ran completely. Tested against fake backends only; not yet run against a live GitHub or Azure DevOps. Needs a release newer than `v0.1.0-rc.1` |
 | Server upload from `gatelo scan`, ingest | Not started |
 | GitHub integration | Not started |
 | Azure DevOps integration | Not started |
@@ -310,7 +310,9 @@ outside its limit is a configuration error (exit `2`).
 | `max_new_per_run` | `10` | New items created in one run, highest severity first. The rest go into one summary item. `0` creates none. At most 10000. |
 | `max_open` | `50` | New items are not created while this many gatelo items are open. At most 10000. |
 | `exclude_engines` | none | Engine IDs whose findings are not filed. At most 50 entries. |
-| `close_missing` | `false` | Not supported yet. `true` is a configuration error. Gatelo never closes items. |
+| `close_missing` | `false` | `true` closes an open, bot-created item when its finding is gone and the engine that produced it ran completely over the whole scan root (recorded by `gatelo scan` in the SARIF `gatelo/engines` run property). Items without an engine marker (older items, the summary item's engine) and items from incomplete, partial, imported or foreign-SARIF engines are never closed. |
+| `max_close_per_run` | `10` | Items closed in one run, sorted by key. The rest wait for the next run. At most 10000. |
+| `ado.close_state` | `Closed` | Work item state set when closing. |
 | `github.labels` | `[gatelo]` | Labels put on created issues. Gatelo lists issues by these labels. |
 | `ado.area_path` | project default | Area path for created work items. |
 | `ado.work_item_type` | `Bug` | Work item type. |
@@ -320,6 +322,16 @@ Each item carries a hidden key. A group whose key already has an item is updated
 finding count changed, and a closed item is reopened when its key comes back. Only items created
 by the configured bot identity count: an item the bot did not create is ignored, even if it has
 the label or tag and a forged key.
+
+Closing: each item also carries a hidden `gatelo-engine:<id>` marker (Azure DevOps also tags it).
+With `close_missing: true`, an item is closed only when all hold: it is open and created by the
+bot, its key is not in this run, and its engine is recorded complete in every SARIF given to
+`--sarif`. The closing comment says which engine and version ran. A closed item whose key returns
+is reopened. When no group overflowed the create cap, an open summary item is closed too. Items
+created before this feature have no engine marker and are never closed. Changing `group_by`, or
+rule or file changes that alter keys, can make old keys disappear and close those items (capped
+by `max_close_per_run`). Scan SARIF now records the engine ID per result, so keys of items filed
+from older scan SARIF (engine shown as `gatelo`) change once; the old items are left open.
 
 Environment variables:
 

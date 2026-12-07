@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -23,7 +24,12 @@ const (
 	propCanonicalRuleID = "gatelo/canonicalRuleId"
 	propLineHash        = "gatelo/lineHash"
 	propBlockHash       = "gatelo/blockHash"
+	propEngineID        = "gatelo/engineId"
 )
+
+// propEngines is the run property that records, per engine, its version and
+// whether it ran completely.
+const propEngines = "gatelo/engines"
 
 const sarifSchema = "https://json.schemastore.org/sarif-2.1.0.json"
 
@@ -40,7 +46,17 @@ type outRun struct {
 }
 
 type outRunProperties struct {
-	Coverage map[string]Coverage `json:"gatelo/coverage"`
+	Coverage map[string]Coverage  `json:"gatelo/coverage,omitempty"`
+	Engines  map[string]EngineRun `json:"gatelo/engines,omitempty"`
+}
+
+// EngineRun records what is known about one engine's run. Complete is true
+// only when the engine ran without error over the whole scan root and the
+// SARIF holds every one of its findings, not only those in new code. A
+// consumer that closes tracker items for findings that are gone relies on it.
+type EngineRun struct {
+	Version  string `json:"version"`
+	Complete bool   `json:"complete"`
 }
 
 // Coverage is what one engine reports about the files it analysed.
@@ -121,6 +137,15 @@ func Write(w io.Writer, tool Tool, findings []model.Finding) error {
 // in the run property "gatelo/coverage". With no coverage the run has no
 // properties and the output is that of Write.
 func WriteWithCoverage(w io.Writer, tool Tool, findings []model.Finding, coverage map[string]Coverage) error {
+	return WriteRun(w, tool, findings, coverage, nil)
+}
+
+// WriteRun is WriteWithCoverage that also records, in the run property
+// "gatelo/engines", the version and completeness of each engine, keyed by
+// engine ID. Keys that are not normalised engine IDs are dropped. A finding
+// whose engine differs from the tool name carries it in the result property
+// "gatelo/engineId" so Parse can restore it.
+func WriteRun(w io.Writer, tool Tool, findings []model.Finding, coverage map[string]Coverage, engines map[string]EngineRun) error {
 	if strings.TrimSpace(tool.Name) == "" {
 		return errors.New("sarif: tool name is required")
 	}
@@ -146,6 +171,7 @@ func WriteWithCoverage(w io.Writer, tool Tool, findings []model.Finding, coverag
 			r.Properties = map[string]string{"security-severity": "8.0"}
 		}
 		for k, v := range map[string]string{
+			propEngineID:        engineProp(tool.Name, f.EngineID),
 			propCanonicalRuleID: f.CanonicalRuleID,
 			propLineHash:        f.LineHash,
 			propBlockHash:       f.BlockHash,
@@ -198,8 +224,18 @@ func WriteWithCoverage(w io.Writer, tool Tool, findings []model.Finding, coverag
 			Results: results,
 		}},
 	}
-	if len(coverage) > 0 {
-		log.Runs[0].Properties = &outRunProperties{Coverage: coverage}
+	valid := map[string]EngineRun{}
+	for id, e := range engines {
+		if validEngineID(id) {
+			valid[id] = e
+		}
+	}
+	if len(coverage) > 0 || len(valid) > 0 {
+		props := &outRunProperties{Coverage: coverage}
+		if len(valid) > 0 {
+			props.Engines = valid
+		}
+		log.Runs[0].Properties = props
 	}
 	b, err := json.MarshalIndent(log, "", "  ")
 	if err != nil {
@@ -245,4 +281,17 @@ func toOutLocation(l model.Location, msg string) outLocation {
 		}
 	}
 	return out
+}
+
+var engineIDRe = regexp.MustCompile(`^[a-z0-9._-]+$`)
+
+func validEngineID(id string) bool { return engineIDRe.MatchString(id) }
+
+// engineProp returns the engine ID to store on a result, or "" when Parse
+// derives it from the tool name anyway or the ID is not a normalised one.
+func engineProp(toolName, engine string) string {
+	if engine == "" || engine == engineFromName(toolName) || !validEngineID(engine) {
+		return ""
+	}
+	return engine
 }
