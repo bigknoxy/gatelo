@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"gatelo/internal/scanner/config"
@@ -176,14 +178,18 @@ func (s *prSettings) authValue() string {
 
 // gitAuthEnv returns the environment entries that give git the credential.
 // The credential never appears in argv: git reads GIT_CONFIG_COUNT/KEY/VALUE
-// from the environment. The first entry clears any extraheader already set
-// (for example by an earlier checkout step) so only one Authorization header
-// is sent.
-func (s *prSettings) gitAuthEnv() []string {
+// from the environment. The header is scoped to the push host and redirects
+// are refused, so it is never sent anywhere else. System and global config
+// are ignored by the caller, so no other extraheader is added.
+func (s *prSettings) gitAuthEnv(remoteURL string) []string {
+	scope := "http.extraheader"
+	if u, err := url.Parse(remoteURL); err == nil && u.Host != "" {
+		scope = "http." + u.Scheme + "://" + u.Host + "/.extraheader"
+	}
 	return []string{
 		"GIT_CONFIG_COUNT=2",
-		"GIT_CONFIG_KEY_0=http.extraheader", "GIT_CONFIG_VALUE_0=",
-		"GIT_CONFIG_KEY_1=http.extraheader", "GIT_CONFIG_VALUE_1=Authorization: " + s.authValue(),
+		"GIT_CONFIG_KEY_0=http.followRedirects", "GIT_CONFIG_VALUE_0=false",
+		"GIT_CONFIG_KEY_1=" + scope, "GIT_CONFIG_VALUE_1=Authorization: " + s.authValue(),
 	}
 }
 
@@ -248,11 +254,10 @@ func (r *runner) publish1(ctx context.Context, wt *worktree, c Class, t Target, 
 	if cr.Stats != nil {
 		rec.Stats = *cr.Stats
 	}
-	sha, err := wt.g.run(ctx, wt.Top, "rev-parse", "HEAD")
-	if err != nil {
-		return fail("%v", err)
+	if wt.Base == "" || wt.Tree == "" {
+		return fail("no verified tree recorded")
 	}
-	rec.BaseSHA = strings.TrimSpace(sha)
+	rec.BaseSHA = wt.Base
 	title, body, err := renderPR(rec)
 	if err != nil {
 		return fail("%v", err)
@@ -286,11 +291,27 @@ func (r *runner) publish1(ctx context.Context, wt *worktree, c Class, t Target, 
 	if err != nil {
 		return fail("%v", err)
 	}
-	netg := git{x: r.d.Exec, env: ScrubEnv(r.d.Environ())}
-	if !local {
-		netg.env = ScrubEnv(r.d.Environ(), s.gitAuthEnv()...)
+	// Every call that carries the credential runs in a fresh bare repository
+	// with system and global git config ignored. The checked-out repository's
+	// config (shared with the worktree, and writable by the test command) is
+	// never read while the credential is present, so an injected
+	// url.<x>.insteadOf, credential helper or proxy cannot redirect it.
+	pushDir, err := os.MkdirTemp("", "gatelo-push-")
+	if err != nil {
+		return fail("push directory: %v", err)
 	}
-	out, err := netg.run(ctx, wt.Top, "ls-remote", "--heads", remoteURL, "refs/heads/"+branch)
+	defer os.RemoveAll(pushDir)
+	bare := filepath.Join(pushDir, "repo.git")
+	clean := []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "HOME=" + pushDir, "XDG_CONFIG_HOME=" + pushDir}
+	plain := git{x: r.d.Exec, env: ScrubEnv(r.d.Environ(), clean...)}
+	if _, err := plain.run(ctx, pushDir, "init", "--bare", "--quiet", bare); err != nil {
+		return fail("push repository: %v", err)
+	}
+	netg := plain
+	if !local {
+		netg.env = ScrubEnv(r.d.Environ(), append(clean, s.gitAuthEnv(remoteURL)...)...)
+	}
+	out, err := netg.run(ctx, bare, "ls-remote", "--heads", remoteURL, "refs/heads/"+branch)
 	if err != nil {
 		return fail("checking the remote branch: %v", err)
 	}
@@ -298,18 +319,33 @@ func (r *runner) publish1(ctx context.Context, wt *worktree, c Class, t Target, 
 		return PRResult{Status: PRSkipped, Branch: branch, Reason: "branch exists"}
 	}
 
-	// Commit on the detached HEAD: no local branch, so the source repo's refs
-	// (shared with the worktree) are left untouched.
+	// The commit is built from the tree recorded when the path guard ran, on
+	// the commit the fix was verified against. Nothing written later (by the
+	// re-scan or the test command), and no HEAD move, reaches the PR.
 	msg := fmt.Sprintf("gatelo: fix %d %s finding(s)", len(t.Keys), name)
-	if _, err := wt.g.run(ctx, wt.Top, "-c", "user.name="+s.gitName, "-c", "user.email="+s.gitEmail,
-		"-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", msg, "-m", "Opened by gatelo fix. Finding set "+hash+"."); err != nil {
+	cg := wt.g
+	cg.env = append(append([]string{}, cg.env...),
+		"GIT_AUTHOR_NAME="+s.gitName, "GIT_AUTHOR_EMAIL="+s.gitEmail,
+		"GIT_COMMITTER_NAME="+s.gitName, "GIT_COMMITTER_EMAIL="+s.gitEmail)
+	commit, err := cg.run(ctx, wt.Top, "-c", "commit.gpgsign=false", "commit-tree", wt.Tree, "-p", wt.Base,
+		"-m", msg, "-m", "Opened by gatelo fix. Finding set "+hash+".")
+	if err != nil {
 		return fail("committing: %v", err)
 	}
-	parent, err := wt.g.run(ctx, wt.Top, "rev-parse", "HEAD^")
-	if err != nil || strings.TrimSpace(parent) != rec.BaseSHA {
+	commit = strings.TrimSpace(commit)
+	// Hand the objects to the bare repository with no credential involved.
+	if _, err := wt.g.run(ctx, wt.Top, "push", "--quiet", "--no-verify", bare, commit+":refs/heads/"+branch); err != nil {
+		return fail("staging the commit: %v", err)
+	}
+	got, err := plain.run(ctx, bare, "rev-parse", "--verify", "refs/heads/"+branch)
+	if err != nil || strings.TrimSpace(got) != commit {
+		return fail("the staged commit does not match the verified fix")
+	}
+	parent, err := plain.run(ctx, bare, "rev-parse", "--verify", commit+"^")
+	if err != nil || strings.TrimSpace(parent) != wt.Base {
 		return fail("the fix commit is not based on the verified commit")
 	}
-	if _, err := netg.run(ctx, wt.Top, "push", "--no-verify", remoteURL, "HEAD:refs/heads/"+branch); err != nil {
+	if _, err := netg.run(ctx, bare, "push", "--no-verify", remoteURL, "refs/heads/"+branch+":refs/heads/"+branch); err != nil {
 		return fail("push: %v", err)
 	}
 	pr, err := s.api.Create(ctx, branch, base, title, body)

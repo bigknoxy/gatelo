@@ -150,7 +150,7 @@ func DefaultPRFactory(p PRParams) (prAPI, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &ghPR{c: c, base: strings.TrimRight(p.APIURL, "/") + "/repos/" + p.Owner + "/" + p.Repo, owner: p.Owner}, nil
+		return &ghPR{c: c, base: strings.TrimRight(p.APIURL, "/") + "/repos/" + p.Owner + "/" + p.Repo, owner: p.Owner, full: p.Owner + "/" + p.Repo}, nil
 	case config.KindADO:
 		u, err := url.Parse(p.OrgURL)
 		if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && p.AllowInsecureHTTP)) {
@@ -179,6 +179,7 @@ type ghPR struct {
 	c     *prClient
 	base  string // https://api/repos/o/r
 	owner string
+	full  string // o/r
 }
 
 type ghPull struct {
@@ -186,7 +187,10 @@ type ghPull struct {
 	HTMLURL string `json:"html_url"`
 	Body    string `json:"body"`
 	Head    struct {
-		Ref string `json:"ref"`
+		Ref  string `json:"ref"`
+		Repo *struct {
+			FullName string `json:"full_name"`
+		} `json:"repo"`
 	} `json:"head"`
 }
 
@@ -215,7 +219,9 @@ func (g *ghPR) FindOpen(ctx context.Context, head string) (*prInfo, error) {
 		return nil, errors.New("github: unreadable pull request list")
 	}
 	for _, p := range ps {
-		if p.Head.Ref == head {
+		// Only a PR whose head is a branch of this repository counts: a fork
+		// with the same owner and branch name is never refreshed.
+		if p.Head.Ref == head && p.Head.Repo != nil && strings.EqualFold(p.Head.Repo.FullName, g.full) {
 			return &prInfo{ID: strconv.Itoa(p.Number), URL: p.HTMLURL, Body: p.Body}, nil
 		}
 	}
@@ -273,6 +279,9 @@ type adoPull struct {
 	ID          int    `json:"pullRequestId"`
 	Description string `json:"description"`
 	Source      string `json:"sourceRefName"`
+	ForkSource  *struct {
+		Name string `json:"name"`
+	} `json:"forkSource"`
 }
 
 func (a *adoPR) FindOpen(ctx context.Context, head string) (*prInfo, error) {
@@ -288,7 +297,7 @@ func (a *adoPR) FindOpen(ctx context.Context, head string) (*prInfo, error) {
 		return nil, errors.New("ado: unreadable pull request list")
 	}
 	for _, p := range v.Value {
-		if p.Source == "refs/heads/"+head && p.ID > 0 {
+		if p.Source == "refs/heads/"+head && p.ID > 0 && p.ForkSource == nil {
 			id := strconv.Itoa(p.ID)
 			return &prInfo{ID: id, URL: a.web + "/pullrequest/" + id, Body: p.Description}, nil
 		}

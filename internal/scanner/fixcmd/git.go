@@ -2,6 +2,7 @@ package fixcmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -53,6 +54,13 @@ type worktree struct {
 	Top    string // checkout top level
 	Dir    string // checkout directory matching the scan root
 	prefix string // scan root relative to the repo top level, "" or "sub/"
+	// Base is the commit checked out, recorded at creation. Tree is the
+	// tree of the staged fix, recorded when the path guard reads it. Patch
+	// and the PR commit use these, so a later step (the re-scan or the test
+	// command) that moves HEAD or rewrites files cannot change what is
+	// published.
+	Base string
+	Tree string
 }
 
 // addWorktree creates a worktree of HEAD for the repo containing root. The
@@ -78,6 +86,12 @@ func addWorktree(ctx context.Context, g git, root string) (*worktree, error) {
 		os.RemoveAll(tmp)
 		return nil, err
 	}
+	base, err := g.run(ctx, w.Top, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		w.Remove()
+		return nil, err
+	}
+	w.Base = strings.TrimSpace(base)
 	return w, nil
 }
 
@@ -114,7 +128,12 @@ func (w *worktree) Changes(ctx context.Context) ([]Change, error) {
 	if _, err := w.g.run(ctx, w.Top, "add", "-A", "--force"); err != nil {
 		return nil, err
 	}
-	raw, err := w.g.run(ctx, w.Top, "diff", "--cached", "--no-renames", "--no-ext-diff", "--raw", "-z", "--no-abbrev")
+	tree, err := w.g.run(ctx, w.Top, "write-tree")
+	if err != nil {
+		return nil, err
+	}
+	w.Tree = strings.TrimSpace(tree)
+	raw, err := w.g.run(ctx, w.Top, "diff-tree", "-r", "--no-renames", "--no-ext-diff", "--raw", "-z", "--no-abbrev", w.Base, w.Tree)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +148,7 @@ func (w *worktree) Changes(ctx context.Context) ([]Change, error) {
 		idx[parts[i+1]] = len(out)
 		out = append(out, Change{Status: meta[4][:1], Path: parts[i+1], OldMode: meta[0], NewMode: meta[1]})
 	}
-	num, err := w.g.run(ctx, w.Top, "diff", "--cached", "--no-renames", "--no-ext-diff", "--numstat", "-z")
+	num, err := w.g.run(ctx, w.Top, "diff-tree", "-r", "--no-renames", "--no-ext-diff", "--numstat", "-z", w.Base, w.Tree)
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +180,10 @@ func (w *worktree) Changes(ctx context.Context) ([]Change, error) {
 
 // Patch returns the staged diff as a unified diff.
 func (w *worktree) Patch(ctx context.Context) (string, error) {
-	return w.g.run(ctx, w.Top, "diff", "--cached", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color")
+	if w.Base == "" || w.Tree == "" {
+		return "", errors.New("no verified tree recorded")
+	}
+	return w.g.run(ctx, w.Top, "diff-tree", "-p", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", w.Base, w.Tree)
 }
 
 // Rel converts a scan-root relative path to a repo-top relative one.
