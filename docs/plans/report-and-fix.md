@@ -1,7 +1,7 @@
 # Plan: issue filing (`gatelo report`) and autofix (`gatelo fix`)
 
 Status: phase 1 in progress. Backlog: GitHub issues #2-#20 (label `report-fix`); each issue lists
-names its phase. An agent picking this up should read this file, then the open issues.
+its phase, dependencies and acceptance checks. An agent picking this up should read this file, then the open issues.
 
 ## Decisions taken
 
@@ -38,7 +38,7 @@ tracker:
   group_by: root_cause   # root_cause | finding
   max_new_per_run: 10
   max_open: 50
-  close_missing: true
+  close_missing: false   # phase 2
   exclude_engines: []
   ado: { area_path: "", work_item_type: Bug, tags: [gatelo] }
   github: { labels: [gatelo] }
