@@ -53,10 +53,12 @@ type Group struct {
 // or config.GroupFinding; exclude lists engine IDs to drop. The result is
 // sorted by Key and does not depend on the input order.
 //
-// Known gap: model.Finding has no ecosystem, package or fixed-version field
-// and no engine yet emits dependency findings. A finding whose rule ID starts
-// with "CVE-" or "GHSA-" is treated as a dependency CVE and grouped by engine,
-// rule and manifest path, the best stand-in available.
+// A finding whose rule ID starts with "CVE-" or "GHSA-" is treated as a
+// dependency CVE and grouped by engine, rule and manifest path. When the path
+// is empty (a foreign SARIF finding with only a logical location) the logical
+// location, package@version, stands in for the path in the key and title.
+// Known gap: model.Finding has no separate ecosystem, package or
+// fixed-version field; the logical name is the only package identity.
 func GroupFindings(findings []model.Finding, by string, exclude []string) []Group {
 	skip := make(map[string]bool, len(exclude))
 	for _, e := range exclude {
@@ -92,9 +94,13 @@ func GroupFindings(findings []model.Finding, by string, exclude []string) []Grou
 				g.Title += ":" + strconv.Itoa(f.Location.StartLine)
 			}
 		case isCVE(f.EngineRuleID) || isCVE(rule):
-			key = groupKey(KindCVE, f.EngineID, rule, p)
-			g = Group{Kind: KindCVE, EngineID: f.EngineID, RuleID: rule, Path: p,
-				Title: rule + " in " + p}
+			where := p
+			if where == "" {
+				where = f.Location.Logical
+			}
+			key = groupKey(KindCVE, f.EngineID, rule, where)
+			g = Group{Kind: KindCVE, EngineID: f.EngineID, RuleID: rule, Path: where,
+				Title: rule + " in " + where}
 		default:
 			key = groupKey(KindRule, f.EngineID, rule)
 			g = Group{Kind: KindRule, EngineID: f.EngineID, RuleID: rule, Title: f.EngineID + ": " + rule}

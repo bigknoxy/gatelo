@@ -963,3 +963,25 @@ func TestRawPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestParseLogicalLocation(t *testing.T) {
+	const doc = `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"trivy"}},"results":[
+{"ruleId":"CVE-1","message":{"text":"a"},"locations":[{"logicalLocations":[{"fullyQualifiedName":"lodash@4.17.20","name":"lodash"}]}]},
+{"ruleId":"CVE-2","message":{"text":"b"},"locations":[{"logicalLocations":[{"name":"express"}]}]},
+{"ruleId":"CVE-3","message":{"text":"c"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"go.sum"}},"logicalLocations":[{"fullyQualifiedName":7}]}]}
+]}]}`
+	r := parseStr(t, doc, Options{})
+	if len(r.Findings) != 3 {
+		t.Fatalf("got %d findings: %+v", len(r.Findings), r.Findings)
+	}
+	want := map[string]model.Location{
+		"CVE-1": {Logical: "lodash@4.17.20"},
+		"CVE-2": {Logical: "express"},
+		"CVE-3": {Path: "go.sum"},
+	}
+	for _, f := range r.Findings {
+		if f.Location != want[f.EngineRuleID] {
+			t.Errorf("%s: location = %+v, want %+v", f.EngineRuleID, f.Location, want[f.EngineRuleID])
+		}
+	}
+}

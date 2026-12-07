@@ -48,3 +48,32 @@ func TestRoundTripEngineAndHashProperties(t *testing.T) {
 		t.Errorf("Fingerprints = %v, want %v", got.Fingerprints, in.Fingerprints)
 	}
 }
+
+func TestRoundTripLogicalLocation(t *testing.T) {
+	in := []model.Finding{
+		{EngineID: "trivy", EngineRuleID: "CVE-2024-0001", Message: "m", Severity: model.SeverityMajor,
+			Location: model.Location{Logical: "lodash@4.17.20"}},
+		{EngineID: "trivy", EngineRuleID: "CVE-2024-0002", Message: "m", Severity: model.SeverityMajor,
+			Location: model.Location{Path: "package-lock.json", StartLine: 3, EndLine: 3, Logical: "express@4.17.1"}},
+	}
+	var buf bytes.Buffer
+	if err := Write(&buf, Tool{Name: "trivy"}, in); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Parse(&buf, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Findings) != 2 {
+		t.Fatalf("got %d findings, want 2", len(res.Findings))
+	}
+	got := map[string]model.Location{}
+	for _, f := range res.Findings {
+		got[f.EngineRuleID] = f.Location
+	}
+	for _, f := range in {
+		if got[f.EngineRuleID] != f.Location {
+			t.Errorf("%s: location = %+v, want %+v", f.EngineRuleID, got[f.EngineRuleID], f.Location)
+		}
+	}
+}

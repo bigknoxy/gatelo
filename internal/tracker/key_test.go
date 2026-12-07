@@ -117,3 +117,24 @@ func TestKeyFieldBoundaries(t *testing.T) {
 		t.Error("path/identity boundary ambiguity")
 	}
 }
+
+func TestKeyLogicalLocation(t *testing.T) {
+	trivy := func(logical string) model.Finding {
+		return model.Finding{EngineID: "trivy", EngineRuleID: "CVE-2024-0001",
+			Location: model.Location{Logical: logical}}
+	}
+	a, b := trivy("lodash@4.17.20"), trivy("express@4.17.1")
+	if Key(a) == Key(b) {
+		t.Fatal("different logical locations share a key")
+	}
+	if Key(a) != Key(trivy("lodash@4.17.20")) {
+		t.Fatal("key not stable")
+	}
+	if Key(trivy("")) == Key(a) {
+		t.Fatal("logical location did not change the key")
+	}
+	// Existing keys are untouched: the golden value of TestKeyGolden still holds.
+	if got := Key(base()); got != "462b0f5f58d6f2bc4fa3eafd0c86b9bfe8c3dd40db52071d8b1dcebb390ea608" {
+		t.Fatalf("file-based key changed: %s", got)
+	}
+}

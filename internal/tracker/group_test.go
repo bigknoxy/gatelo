@@ -181,3 +181,22 @@ func TestGroupFindingModeKeepsSecretRules(t *testing.T) {
 		t.Fatalf("secret leaked into finding-mode group: %+v", g)
 	}
 }
+
+func TestGroupCVELogicalLocation(t *testing.T) {
+	mk := func(logical string) model.Finding {
+		return model.Finding{EngineID: "trivy", EngineRuleID: "CVE-2024-0001", Severity: model.SeverityMajor,
+			Location: model.Location{Logical: logical}}
+	}
+	gs := GroupFindings([]model.Finding{mk("lodash@4.17.20"), mk("express@4.17.1"), mk("lodash@4.17.20")}, config.GroupRootCause, nil)
+	cves := byKind(gs, KindCVE)
+	if len(cves) != 2 {
+		t.Fatalf("cve groups = %+v", cves)
+	}
+	titles := map[string]int{}
+	for _, g := range cves {
+		titles[g.Title] = g.Count
+	}
+	if titles["CVE-2024-0001 in lodash@4.17.20"] != 2 || titles["CVE-2024-0001 in express@4.17.1"] != 1 {
+		t.Fatalf("titles = %v", titles)
+	}
+}

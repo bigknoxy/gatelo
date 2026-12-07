@@ -301,7 +301,7 @@ flowchart LR
 | TR9 | Tampering through a concurrent edit: a human edits a work item between `List` and `Update`, and `report` overwrites it. | Work item editor | ADO updates send a JSON Patch `test` on `/rev`; a mismatch returns `ConflictError` and the next run converges. GitHub has no equivalent guard (last write wins; see residual risks). | `TestUpdateAndReopen` (rev `test` op), `TestConflict` (412 and 409). GitHub: no test | Built (ADO only) |
 | TR10 | DoS or runaway: a slow, huge or hostile tracker response, or an endless retry loop, hangs or floods the CI job. | Tracker, network, rate limiter | Per-request timeout, response body cap, bounded retries, a cap on `Retry-After` waits, and the total call cap (TR4). | `TestTimeout`, `TestBodySizeCap`, `TestRetryAttemptsBounded`, `TestRetryAfterSeconds`, `TestRetryAfterHTTPDateAndClamp`, `TestCallCap` | Built |
 | TR11 | Repudiation: nobody can tell what `report` changed or what failed, so a partial run is silent. | Pipeline editor, operator | `report` prints JSON of `applied` and `failed` actions (with key and error) and exits 2 on any failure. Items are created by the bot identity, so the tracker's own history attributes the change. | `TestEndToEnd`, `TestPartialFailure` | Built |
-| TR12 | Foreign SARIF with no file location (for example a dependency scanner) produces a key or issue with no stable identity or a misleading one. | Third-party SARIF producer | Planned: key on rule plus logical location (package@version). Not yet built, tracked in #21. | no test (gap, #21) | Gap |
+| TR12 | Foreign SARIF with no file location (for example a dependency scanner) produces a key or issue with no stable identity or a misleading one. | Third-party SARIF producer | The SARIF parser reads the first `logicalLocations` entry (package@version) into `model.Location.Logical`. `Key` adds it as a tagged field only when set, and CVE groups use it in place of an empty path. A finding with no path, logical location, fingerprint or hash still shares one key per rule. | `TestKeyLogicalLocation`, `TestGroupCVELogicalLocation`, `TestParseLogicalLocation`, `TestRoundTripLogicalLocation` | Built |
 
 ---
 
@@ -405,7 +405,7 @@ These remain after every planned mitigation and every gap above is closed.
 9. **Issue filing is advisory and outside the gate.** `gatelo report` never changes the gate result, and its trust rests on the CI condition and token scope (TR8), not on the binary.
 10. **GitHub `Count` is always 0 on `List`.** Issues carry no count, so every run plans an update for every open issue. This is extra API traffic and edit noise, not a security gap (TR4's call cap bounds it).
 11. **GitHub secondary rate limits are not retried.** A 403 secondary limit is reported as access denied and the run fails with exit 2; the next run converges. Only 429 and `Retry-After` are honoured.
-12. **Foreign SARIF without a logical location** cannot be keyed reliably (TR12, #21).
+12. **Foreign SARIF with no path, logical location, fingerprint or hash** still shares one key per rule (TR12, addressed for findings with a logical location in #21).
 13. **No `close_missing` yet (#16).** Fixed findings leave their issues open until a human closes them, and `max_open` can fill with stale items, which pushes new findings into the summary item.
 
 ---

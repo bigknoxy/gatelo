@@ -502,7 +502,39 @@ type suppression struct {
 
 type location struct {
 	PhysicalLocation *physicalLocation `json:"physicalLocation"`
+	LogicalLocations []logicalLocation `json:"logicalLocations"`
 	Message          mString           `json:"message"`
+}
+
+// logicalLocation reads only names. A name of the wrong type reads as empty.
+type logicalLocation struct {
+	FullyQualifiedName lenientStr `json:"fullyQualifiedName"`
+	Name               lenientStr `json:"name"`
+}
+
+// lenientStr decodes any JSON value without failing; a non-string is "".
+type lenientStr string
+
+func (s *lenientStr) UnmarshalJSON(b []byte) error {
+	var v string
+	if json.Unmarshal(b, &v) == nil {
+		*s = lenientStr(v)
+	}
+	return nil
+}
+
+// logicalName returns the first logical location's fully qualified name, else
+// its name, else "". Run-level logicalLocations referenced by index are not
+// read.
+func logicalName(l *location) string {
+	if len(l.LogicalLocations) == 0 {
+		return ""
+	}
+	ll := l.LogicalLocations[0]
+	if ll.FullyQualifiedName != "" {
+		return truncate(strings.TrimSpace(string(ll.FullyQualifiedName)))
+	}
+	return truncate(strings.TrimSpace(string(ll.Name)))
 }
 
 type physicalLocation struct {
@@ -1610,7 +1642,11 @@ func clipBytes(s string, max int) string {
 
 func convertLocation(rn *run, l *location, root string) (model.Location, error) {
 	var out model.Location
+	out.Logical = logicalName(l)
 	if l.PhysicalLocation == nil {
+		if out.Logical != "" {
+			return out, nil
+		}
 		return out, errors.New("no physicalLocation")
 	}
 	p, err := resolveURI(rn, l.PhysicalLocation.ArtifactLocation, root)

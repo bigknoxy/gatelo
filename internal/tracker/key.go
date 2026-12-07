@@ -19,10 +19,14 @@ import (
 // so a finding that moves within a file keeps its key. Every field is length
 // prefixed, so no two different field splits encode alike.
 //
-// Known gap: model.Finding has no logical location (package@version) field.
-// A foreign SARIF finding with no file in the checkout therefore keys on
-// engine, rule, empty path and whatever fingerprints or hashes it carries.
-// Without any of those, all such findings of one rule share one key.
+// A finding with a logical location (package@version, from a dependency
+// scanner) adds one extra tagged field after the identity, so two such
+// findings of one rule with no path and no fingerprints get different keys.
+// The field is added only when the logical location is non-empty, so the key
+// of every file-based finding is unchanged. It is added whenever it is set,
+// not only for an empty path, so a finding keeps one key whether or not its
+// manifest path resolves. A finding with neither a path, a logical location,
+// fingerprints nor hashes still shares one key per rule.
 func Key(f model.Finding) string {
 	rule := f.CanonicalRuleID
 	if rule == "" {
@@ -58,6 +62,10 @@ func Key(f model.Finding) string {
 		put(f.BlockHash)
 	default:
 		put("none")
+	}
+	if f.Location.Logical != "" {
+		put("logical")
+		put(f.Location.Logical)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

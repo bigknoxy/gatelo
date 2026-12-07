@@ -78,8 +78,13 @@ type outResult struct {
 }
 
 type outLocation struct {
-	PhysicalLocation outPhysical `json:"physicalLocation"`
-	Message          *mString    `json:"message,omitempty"`
+	PhysicalLocation *outPhysical     `json:"physicalLocation,omitempty"`
+	LogicalLocations []outLogicalName `json:"logicalLocations,omitempty"`
+	Message          *mString         `json:"message,omitempty"`
+}
+
+type outLogicalName struct {
+	FullyQualifiedName string `json:"fullyQualifiedName"`
 }
 
 type outPhysical struct {
@@ -153,7 +158,7 @@ func WriteWithCoverage(w io.Writer, tool Tool, findings []model.Finding, coverag
 			}
 			r.Properties[k] = v
 		}
-		if f.Location.Path != "" {
+		if f.Location.Path != "" || f.Location.Logical != "" {
 			r.Locations = []outLocation{toOutLocation(f.Location, "")}
 		}
 		for _, s := range f.SecondaryLocations {
@@ -216,21 +221,28 @@ func levelOf(s model.Severity) string {
 }
 
 func toOutLocation(l model.Location, msg string) outLocation {
+	var out outLocation
+	if l.Logical != "" {
+		out.LogicalLocations = []outLogicalName{{FullyQualifiedName: l.Logical}}
+	}
+	if msg != "" {
+		out.Message = &mString{Text: msg}
+	}
+	if l.Path == "" {
+		return out
+	}
 	segs := strings.Split(l.Path, "/")
 	for i, s := range segs {
 		segs[i] = url.PathEscape(s)
 	}
-	out := outLocation{PhysicalLocation: outPhysical{
+	out.PhysicalLocation = &outPhysical{
 		ArtifactLocation: outArtifact{URI: strings.Join(segs, "/"), URIBaseID: "%SRCROOT%"},
-	}}
+	}
 	if l.StartLine > 0 {
 		out.PhysicalLocation.Region = &outRegion{
 			StartLine: l.StartLine, StartColumn: l.StartColumn,
 			EndLine: l.EndLine, EndColumn: l.EndColumn,
 		}
-	}
-	if msg != "" {
-		out.Message = &mString{Text: msg}
 	}
 	return out
 }

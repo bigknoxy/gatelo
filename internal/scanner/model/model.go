@@ -49,6 +49,10 @@ type Location struct {
 	StartColumn int    `json:"start_column,omitempty"`
 	EndLine     int    `json:"end_line,omitempty"`
 	EndColumn   int    `json:"end_column,omitempty"`
+	// Logical is a fully qualified logical name such as "pkg@1.2.3" for a
+	// finding with no file in the checkout (a dependency scanner). Empty for
+	// file findings.
+	Logical string `json:"logical,omitempty"`
 }
 
 // SecondaryLocation is a related location with its own message.
