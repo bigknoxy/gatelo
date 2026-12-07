@@ -84,6 +84,12 @@ steps:
 ```
 
 3. Tag the template repository (for example `v0.1.0-rc.1`).
+4. Protect it. The digest pin lives in the template, so whoever can move a tag can change which
+   binary is trusted. Azure Repos tags are mutable and repository resources cannot pin a commit, so
+   limit Contribute, Force push and Create tag on the template repository to its maintainers, add
+   branch policies to its main branch, and add an approval check on the repository resource.
+5. Grant each consuming project's build service Reader on the feed. Without it, the download step
+   fails with "lacks permission ... You need to have 'Reader'".
 
 Per pipeline:
 

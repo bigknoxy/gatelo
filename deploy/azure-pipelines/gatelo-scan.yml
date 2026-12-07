@@ -41,6 +41,10 @@ parameters:
     default: true
 
 steps:
+  # Created first so the SARIF publish step never adds a second, misleading error when an
+  # earlier step fails.
+  - bash: mkdir -p "$(Build.ArtifactStagingDirectory)/gatelo"
+    displayName: Prepare gatelo output
   - task: UniversalPackages@0
     displayName: Download gatelo ${{ parameters.version }}
     inputs:
