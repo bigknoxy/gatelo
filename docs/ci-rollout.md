@@ -59,8 +59,8 @@ the job in a reusable workflow and require it with an organisation ruleset.
 `gatelo report` can file the scan's findings as issues. It is a dry run until `tracker.enabled: true`
 is set in `gatelo.yml`, and it must run on the default branch or a schedule, never in a pull request
 build. The action takes `report` (set to `true` to run it after the scan), `report-tracker`
-(`github`), `report-dry-run` (default `true`) and `report-token` (default `github.token`). The job
-needs `issues: write`. See "Filing issues (`gatelo report`)" in the [README](../README.md) for
+(`github`), `report-dry-run` (default `true`) and `report-token` (no default; pass
+`${{ github.token }}`). A dry run needs no token; filing needs `issues: write` on the job. See "Filing issues (`gatelo report`)" in the [README](../README.md) for
 configuration and exit codes.
 
 ```yaml
@@ -68,7 +68,8 @@ on: { push: { branches: [main] } }
 permissions: { contents: read, issues: write }
 # ...
 - uses: bigknoxy/gatelo@<tag or sha>
-  with: { engines: gitleaks ruff, report: true, report-tracker: github, report-dry-run: false }
+  with: { engines: gitleaks ruff, report: true, report-dry-run: false,
+          report-token: "${{ github.token }}" }
 ```
 
 The pinned release `v0.1.0-rc.1` predates `report`. Until a newer release is pinned in
