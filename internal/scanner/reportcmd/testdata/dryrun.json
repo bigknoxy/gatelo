@@ -2,9 +2,9 @@
   "actions": [
     {
       "op": "create",
-      "key": "e53908c1de612d19eec5a0765685d0d2388e59f8086c38d68eb4e48a5824b5b8",
+      "key": "KEY-1",
       "group": {
-        "key": "e53908c1de612d19eec5a0765685d0d2388e59f8086c38d68eb4e48a5824b5b8",
+        "key": "KEY-1",
         "title": "ruff: F401",
         "kind": "rule",
         "engine_id": "ruff",
@@ -22,9 +22,9 @@
     },
     {
       "op": "create",
-      "key": "f09675a56af0136ae2e9f5dfe7f2ab81a49cb39f4f2e48a3a8c16b61494830cb",
+      "key": "KEY-2",
       "group": {
-        "key": "f09675a56af0136ae2e9f5dfe7f2ab81a49cb39f4f2e48a3a8c16b61494830cb",
+        "key": "KEY-2",
         "title": "ruff: E501",
         "kind": "rule",
         "engine_id": "ruff",
@@ -46,7 +46,7 @@
       "overflow_count": 1,
       "overflow": [
         {
-          "key": "c78ca9188cc9deb1b74b480a022dd0935b02888b970522e8244d89718f58ca69",
+          "key": "KEY-3",
           "title": "ruff: W291"
         }
       ]

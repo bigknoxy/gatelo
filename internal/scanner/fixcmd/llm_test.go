@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	llmKey    = "llmkey-canary-9f8e7d6c5b4a"
+	llmKey    = "llmkey-canary-" + "9f8e7d6c5b4a"
 	envCanary = "envcanary-Zx81QpLm20"
 	srcCanary = "AKIAIOSFODNN7EXAMPLE"
 	goodDiff  = "--- a/app.py\n+++ b/app.py\n@@ -1,2 +1,1 @@\n-import os\n x = 1\n"

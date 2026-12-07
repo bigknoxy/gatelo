@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const testKey = "k-canary-0123456789abcdef"
+const testKey = "k-canary-" + "0123456789abcdef"
 
 type seen struct {
 	path, query, apiKey, auth, body string
@@ -161,11 +161,14 @@ func TestBadStatusAndKeyNotInErrors(t *testing.T) {
 	}
 }
 
+// fakeAWS is split so the source holds no AWS-key-shaped literal.
+const fakeAWS = "AKIA" + "ABCDEFGHIJKLMNOP"
+
 func TestRedact(t *testing.T) {
 	in := "a = 1\napi_key = \"abcdEFGH12345678\"\npw: hunter2secret\nurl = \"https://bob:s3cretpw@host.example/x\"\n" +
-		"k = AKIAABCDEFGHIJKLMNOP\nblob = Zm9vYmFyQmF6UXV4MTIzNDU2Nzg5MEFCQ0RFRg\n-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----\nenvv = literal-env-secret-77\nx = compute_something_long_function_name\n"
+		"k = " + fakeAWS + "\nblob = Zm9vYmFyQmF6UXV4MTIzNDU2Nzg5MEFCQ0RFRg\n-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----\nenvv = literal-env-secret-77\nx = compute_something_long_function_name\n"
 	out, n := Redact(in, "literal-env-secret-77")
-	for _, bad := range []string{"abcdEFGH12345678", "hunter2secret", "s3cretpw", "AKIAABCDEFGHIJKLMNOP", "Zm9vYmFyQmF6UXV4MTIzNDU2Nzg5MEFCQ0RFRg", "MIIE", "literal-env-secret-77"} {
+	for _, bad := range []string{"abcdEFGH12345678", "hunter2secret", "s3cretpw", fakeAWS, "Zm9vYmFyQmF6UXV4MTIzNDU2Nzg5MEFCQ0RFRg", "MIIE", "literal-env-secret-77"} {
 		if strings.Contains(out, bad) {
 			t.Errorf("%q survived:\n%s", bad, out)
 		}

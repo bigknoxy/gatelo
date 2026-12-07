@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -152,6 +154,7 @@ func TestDryRunGolden(t *testing.T) {
 		t.Fatalf("code=%d err=%q", code, errs)
 	}
 	golden := filepath.Join("testdata", "dryrun.json")
+	out = placeholderKeys(t, out)
 	if *update {
 		if err := os.WriteFile(golden, []byte(out), 0o644); err != nil {
 			t.Fatal(err)
@@ -171,6 +174,31 @@ func TestDryRunGolden(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &v); err != nil || !v.DryRun || v.Groups != 3 {
 		t.Errorf("bad summary: %+v %v", v, err)
 	}
+}
+
+// placeholderKeys swaps each 64-hex tracker key for an ordinal placeholder, so
+// the golden file holds no high-entropy "key" values that secret scanners
+// (gatelo's own dogfood gate included) report. Key derivation is covered by
+// the tracker key tests; here every "key" must still be 64 lowercase hex.
+func placeholderKeys(t *testing.T, out string) string {
+	t.Helper()
+	if bad := regexp.MustCompile(`"key": "(?:[^"]{0,63}|[^"]{65,})"`).FindString(out); bad != "" {
+		t.Fatalf("tracker key not 64 characters: %s", bad)
+	}
+	keys := regexp.MustCompile(`"key": "([0-9a-f]{64})"`).FindAllStringSubmatch(out, -1)
+	if len(keys) == 0 {
+		t.Fatal("no tracker keys in dry-run output")
+	}
+	seen := map[string]bool{}
+	n := 0
+	for _, k := range keys {
+		if !seen[k[1]] {
+			seen[k[1]] = true
+			n++
+			out = strings.ReplaceAll(out, k[1], fmt.Sprintf("KEY-%d", n))
+		}
+	}
+	return out
 }
 
 func TestMissingEnv(t *testing.T) {

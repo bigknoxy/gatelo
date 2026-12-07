@@ -16,7 +16,7 @@ import (
 	"gatelo/internal/scanner/config"
 )
 
-const testToken = "tok-SECRET-0123456789"
+const testToken = "tok-SECRET-" + "0123456789"
 
 var forbiddenRe = regexp.MustCompile(`(?i)merge|review|approve|graphql|auto.?complete|vote|reviewers|ready_for`)
 
