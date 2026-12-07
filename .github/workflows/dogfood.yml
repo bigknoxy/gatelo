@@ -43,14 +43,13 @@ jobs:
           engines: gitleaks ruff
           args: --base origin/${{ github.base_ref || 'main' }}
 
-  # Reporting dogfood: plan-only, so no issue is created. Job-level
-  # permissions grant issues: write to this job alone.
+  # Reporting dogfood: plan-only on main, so no issue is created.
   gatelo-report:
-    if: github.event_name != 'pull_request'
+    # Dry run needs no token: add issues: write and report-token only when filing for real.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      issues: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -66,4 +65,3 @@ jobs:
           out: gatelo-report.sarif
           report: "true"
           report-dry-run: "true"
-          report-token: ${{ github.token }}
