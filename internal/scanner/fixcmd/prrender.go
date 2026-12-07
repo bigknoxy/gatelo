@@ -63,6 +63,8 @@ type prRecord struct {
 	RunURL   string
 	RunID    string
 	Platform string
+	LLM      []LLMAttempt
+	LLMHost  string
 }
 
 // renderPR builds the PR title and markdown body. Every value is escaped
@@ -81,6 +83,18 @@ func renderPR(rec prRecord) (title, body string, err error) {
 	var b []string
 	add := func(s string) { b = append(b, s) }
 	add("Automated fix opened by gatelo as a draft. It does not merge, approve or enable auto-merge; a human reviews and merges.")
+	if len(rec.LLM) > 0 {
+		add("**LLM-GENERATED PATCH: needs human review.** A language model wrote this change; passing verification does not mean it is correct or safe. Review every line before merging.")
+		for _, a := range rec.LLM {
+			line := "**LLM request**: file " + esc(a.File) + ", model " + esc(a.Model) + ", deployment " + esc(a.Deployment) +
+				", endpoint " + esc(rec.LLMHost) + ", outcome " + esc(a.Outcome) + ", prompt sha256 `" + hexOnly(a.PromptSHA256) +
+				"`, response sha256 `" + hexOnly(a.ResponseSHA256) + "`"
+			if a.Usage != nil {
+				line += fmt.Sprintf(", tokens %d prompt + %d completion", a.Usage.PromptTokens, a.Usage.CompletionTokens)
+			}
+			add(line)
+		}
+	}
 	add("**Class**: " + esc(rec.Class))
 	add("**Fixer**: " + esc(rec.Class) + engineVersions(rec.Engines, esc))
 	if rec.BaseSHA != "" {
@@ -145,4 +159,14 @@ func engineVersions(m map[string]string, esc func(string) string) string {
 		parts = append(parts, esc(id)+" "+esc(v))
 	}
 	return "; engines: " + strings.Join(parts, ", ")
+}
+
+// hexOnly keeps a hash printable in code spans: anything but hex is dropped.
+func hexOnly(s string) string {
+	return strings.Map(func(r rune) rune {
+		if (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') {
+			return r
+		}
+		return -1
+	}, s)
 }

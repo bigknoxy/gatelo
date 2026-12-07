@@ -370,8 +370,8 @@ token.
 
 ### Autofix (`gatelo fix`)
 
-Deterministic fixers only (no LLM yet). `fix` reads a SARIF file, and for each class in `--classes`
-(`ruff`, `npm-audit`) tries to fix the findings of that class in a throwaway `git worktree` of HEAD.
+`fix` reads a SARIF file, and for each class in `--classes`
+(`ruff`, `npm-audit`, and the opt-in `llm` fallback) tries to fix the findings of that class in a throwaway `git worktree` of HEAD.
 It never touches your checkout or branches. Without `--open-pr` it does not commit or open a PR; see below for `--open-pr`.
 
 ```
@@ -400,6 +400,48 @@ test command run with a minimal environment: `GITHUB_TOKEN`, `SYSTEM_ACCESSTOKEN
 `*_KEY`, `*_SECRET` variable are removed. The test command is your own code, so keep it on trusted refs.
 Uncommitted changes in the source tree are not included (the worktree is HEAD). Output is JSON on stdout and in
 `--out`. Exit `0` when the command ran, even if every class was rejected, `2` on an error.
+
+### LLM fallback (`--classes llm`, opt-in)
+
+Off by default. For findings no deterministic class fixed (not handled, or rejected), `fix` can ask an
+OpenAI-compatible chat endpoint for a one-file unified diff. The diff goes through the same worktree, path guard,
+limits, re-scan, new-key check and `fix.test_command` as any other fix, and is labelled LLM-generated and
+needing human review. `llm` always runs after the deterministic classes, and only when it is named in
+`--classes` and `fix.llm.enabled` is true.
+
+```yaml
+fix:
+  classes: [ruff, npm-audit, llm]
+  llm:
+    enabled: true
+    endpoint: https://my-resource.openai.azure.com   # https only; this exact host is the only one contacted
+    deployment: my-gpt-deployment                    # Azure deployment name, or the model name for openai style
+    api_style: azure                                 # azure (api-key header) or openai (Authorization: Bearer)
+    api_version: 2024-10-21                          # azure only
+    max_requests_per_run: 5
+    max_prompt_tokens: 6000                          # estimated as characters / 4
+    max_completion_tokens: 2000
+    timeout: 60s
+```
+
+Azure AI Foundry setup: deploy a chat model in your Azure OpenAI or AI Foundry resource, set `endpoint` to
+the resource URL and `deployment` to the deployment name, then export the resource key as
+`GATELO_LLM_API_KEY` in the trusted job (a masked CI secret). The job must also set `GATELO_LLM_ENDPOINT` to the
+same resource URL: a pull request can edit `gatelo.yml`, so the endpoint is pinned by the pipeline and a mismatch
+refuses to send the key. The key variable name is fixed; `api_key_env` is rejected if it names anything else. The key is read only from that environment
+variable; there is no config field for it, and it is never logged, put in argv or written to JSON.
+
+What is sent: the rule id, the finding message, the file path and a bounded excerpt of about 15 lines around each finding,
+after redaction of private keys, well-known token shapes, `user:pass@` URLs, credential-looking assignments,
+high-entropy strings and the value of every credential-named environment variable. Temperature is 0. A file
+that has any secret-engine finding (gitleaks, and similar) is never sent, and secret findings are never selected.
+Exceeding a cap (requests, prompt size, completion size) is a hard error, never a truncation.
+
+The reply must be one unified diff for the finding's file. It is rejected if it touches another file, a protected
+path (CI files, `gatelo.*`, `engines.lock`), a traversal, absolute or symlinked path, a binary, a mode change,
+a rename or a new or deleted file. Each accepted or rejected request is audited in the JSON output
+(`llm`: model, deployment, prompt and response sha256, token usage, outcome, reason); prompt and response
+bodies are never recorded. With `--open-pr` the PR body leads with an LLM-generated notice and the same audit.
 
 ### Open a draft PR (`gatelo fix --open-pr`)
 

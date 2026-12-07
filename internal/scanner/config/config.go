@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -66,7 +67,38 @@ type Fix struct {
 	MaxLines    int           // added plus removed lines one patch may have
 	TestCommand []string      // argv run in the worktree after the engines; empty skips
 	TestTimeout time.Duration // limit for TestCommand
+	LLM         LLM           // fix.llm: the opt-in LLM patch fallback
 }
+
+// LLM is the validated fix.llm block. The API key is never part of it: it is
+// read from the environment variable named by APIKeyEnv.
+type LLM struct {
+	Enabled             bool
+	Endpoint            string // https URL; its host is the only host contacted
+	Deployment          string // Azure deployment name, or the model for the openai style
+	APIStyle            string // LLMStyleAzure or LLMStyleOpenAI
+	APIVersion          string // Azure api-version query value
+	APIKeyEnv           string // name of the environment variable holding the key
+	MaxRequests         int    // requests per run
+	MaxPromptTokens     int    // estimated (chars/4) prompt tokens per request
+	MaxCompletionTokens int
+	Timeout             time.Duration
+}
+
+// LLM API styles and defaults.
+const (
+	LLMStyleAzure           = "azure"
+	LLMStyleOpenAI          = "openai"
+	DefaultLLMKeyEnv        = "GATELO_LLM_API_KEY"
+	DefaultLLMAPIVersion    = "2024-10-21"
+	DefaultLLMMaxRequests   = 5
+	DefaultLLMMaxPrompt     = 6000
+	DefaultLLMMaxCompletion = 2000
+	DefaultLLMTimeout       = 60 * time.Second
+	MaxLLMRequests          = 100
+	MaxLLMTokens            = 200000
+	MaxLLMTimeout           = 10 * time.Minute
+)
 
 // Fix limits and the classes gatelo knows.
 const (
@@ -78,11 +110,13 @@ const (
 )
 
 // FixClasses are the fix classes `gatelo fix` implements.
-var FixClasses = []string{"ruff", "npm-audit"}
+var FixClasses = []string{"ruff", "npm-audit", "llm"}
 
 // DefaultFix returns the fix settings that apply when the block is absent.
 func DefaultFix() Fix {
-	return Fix{MaxFiles: DefaultFixMaxFiles, MaxLines: DefaultFixMaxLines, TestTimeout: DefaultFixTestTimeout}
+	return Fix{MaxFiles: DefaultFixMaxFiles, MaxLines: DefaultFixMaxLines, TestTimeout: DefaultFixTestTimeout,
+		LLM: LLM{APIStyle: LLMStyleAzure, APIVersion: DefaultLLMAPIVersion, APIKeyEnv: DefaultLLMKeyEnv, MaxRequests: DefaultLLMMaxRequests,
+			MaxPromptTokens: DefaultLLMMaxPrompt, MaxCompletionTokens: DefaultLLMMaxCompletion, Timeout: DefaultLLMTimeout}}
 }
 
 // Tracker kinds and grouping modes.
@@ -212,6 +246,7 @@ type rawConfig struct {
 		MaxLines    *int     `yaml:"max_lines"`
 		TestCommand []string `yaml:"test_command"`
 		TestTimeout string   `yaml:"test_timeout"`
+		LLM         rawLLM   `yaml:"llm"`
 	} `yaml:"fix"`
 }
 
@@ -380,6 +415,7 @@ func buildFix(r *struct {
 	MaxLines    *int     `yaml:"max_lines"`
 	TestCommand []string `yaml:"test_command"`
 	TestTimeout string   `yaml:"test_timeout"`
+	LLM         rawLLM   `yaml:"llm"`
 }) (Fix, error) {
 	f := DefaultFix()
 	seen := map[string]bool{}
@@ -425,7 +461,107 @@ func buildFix(r *struct {
 		}
 		f.TestTimeout = d
 	}
+	l, err := buildLLM(&r.LLM, f.LLM)
+	if err != nil {
+		return f, err
+	}
+	f.LLM = l
 	return f, nil
+}
+
+type rawLLM struct {
+	Enabled             bool   `yaml:"enabled"`
+	Endpoint            string `yaml:"endpoint"`
+	Deployment          string `yaml:"deployment"`
+	Model               string `yaml:"model"`
+	APIStyle            string `yaml:"api_style"`
+	APIVersion          string `yaml:"api_version"`
+	APIKeyEnv           string `yaml:"api_key_env"`
+	MaxRequests         *int   `yaml:"max_requests_per_run"`
+	MaxPromptTokens     *int   `yaml:"max_prompt_tokens"`
+	MaxCompletionTokens *int   `yaml:"max_completion_tokens"`
+	Timeout             string `yaml:"timeout"`
+}
+
+var (
+	llmNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$`)
+	llmVerRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$`)
+	llmEnvRe  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,99}$`)
+)
+
+// buildLLM validates fix.llm. Nothing is required while it is disabled, but a
+// present endpoint must still be https so a typo cannot hide until enabling.
+func buildLLM(r *rawLLM, d LLM) (LLM, error) {
+	l := d
+	l.Enabled = r.Enabled
+	if r.Endpoint != "" {
+		u, err := url.Parse(r.Endpoint)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+			(u.Path != "" && u.Path != "/") || strings.ContainsAny(r.Endpoint, " \t\r\n") {
+			return l, errors.New("fix.llm.endpoint: must be an https URL with a host and no credentials, path or query, such as https://myres.openai.azure.com")
+		}
+		l.Endpoint = "https://" + strings.ToLower(u.Host)
+	}
+	switch r.APIStyle {
+	case "":
+	case LLMStyleAzure, LLMStyleOpenAI:
+		l.APIStyle = r.APIStyle
+	default:
+		return l, errors.New(`fix.llm.api_style: must be "azure" or "openai"`)
+	}
+	l.Deployment = r.Deployment
+	if r.Deployment == "" {
+		l.Deployment = r.Model
+	} else if r.Model != "" && r.Model != r.Deployment {
+		return l, errors.New("fix.llm: set deployment or model, not both with different values")
+	}
+	if l.Deployment != "" && !llmNameRe.MatchString(l.Deployment) {
+		return l, errors.New("fix.llm.deployment: letters, digits and . _ : / - only, at most 80 characters")
+	}
+	if r.APIVersion != "" {
+		if !llmVerRe.MatchString(r.APIVersion) {
+			return l, errors.New("fix.llm.api_version: letters, digits and . _ - only")
+		}
+		l.APIVersion = r.APIVersion
+	}
+	// The repository config cannot choose which environment variable is sent
+	// as the key: naming SYSTEM_ACCESSTOKEN or GITHUB_TOKEN would send that
+	// credential to the endpoint.
+	if r.APIKeyEnv != "" && r.APIKeyEnv != DefaultLLMKeyEnv {
+		return l, fmt.Errorf("fix.llm.api_key_env: the key is always read from %s; remove this field", DefaultLLMKeyEnv)
+	}
+	for _, cp := range []struct {
+		field string
+		in    *int
+		out   *int
+		max   int
+	}{{"fix.llm.max_requests_per_run", r.MaxRequests, &l.MaxRequests, MaxLLMRequests},
+		{"fix.llm.max_prompt_tokens", r.MaxPromptTokens, &l.MaxPromptTokens, MaxLLMTokens},
+		{"fix.llm.max_completion_tokens", r.MaxCompletionTokens, &l.MaxCompletionTokens, MaxLLMTokens}} {
+		if cp.in == nil {
+			continue
+		}
+		if *cp.in < 1 || *cp.in > cp.max {
+			return l, fmt.Errorf("%s: must be between 1 and %d", cp.field, cp.max)
+		}
+		*cp.out = *cp.in
+	}
+	if r.Timeout != "" {
+		t, err := time.ParseDuration(r.Timeout)
+		if err != nil || t <= 0 || t > MaxLLMTimeout {
+			return l, fmt.Errorf("fix.llm.timeout: must be a duration above 0 and at most %s, such as 60s", MaxLLMTimeout)
+		}
+		l.Timeout = t
+	}
+	if l.Enabled {
+		if l.Endpoint == "" {
+			return l, errors.New("fix.llm.endpoint: required when fix.llm.enabled is true")
+		}
+		if l.Deployment == "" {
+			return l, errors.New("fix.llm.deployment (or model): required when fix.llm.enabled is true")
+		}
+	}
+	return l, nil
 }
 
 func buildTracker(r *rawTracker) (Tracker, error) {

@@ -114,14 +114,16 @@ flowchart LR
 created it and its marker is unambiguous. The tracker API is the only network peer.</p>
 
 <h2>Autofix: <code>gatelo fix</code></h2>
-<p>Deterministic fixers only. Refuses pull request builds. Never commits to the source repo; accepted
-fixes are written as patch files. With <code>--open-pr</code> each accepted class is also committed in its worktree, pushed and opened as a draft PR (never merged).</p>
+<p>Deterministic fixers first, then an opt-in LLM fallback (<code>--classes llm</code>, <code>fix.llm.enabled</code>). Refuses pull request builds. Never commits to the source repo; accepted
+fixes are written as patch files. With <code>--open-pr</code> each accepted class is also committed in its worktree, pushed and opened as a draft PR (never merged). LLM patches are labelled LLM-generated in the PR and audited by hash only.</p>
 <pre class="mermaid">
 flowchart TD
   sarif["SARIF"] --> sel["Per class: select target findings, compute tracker keys (none: skip)"]
   sel --> wt["git worktree add --detach HEAD in a temp dir (always removed)"]
   wt --> base["Baseline scan: every target present, else reject as stale"]
   base --> fixer["Fixer via injectable Exec: no shell, timeout, scrubbed env (ruff --fix --select targets; npm audit fix --ignore-scripts)"]
+  fixer -. "llm class, last, opt-in" .-> llm["Redacted excerpt to the pinned https endpoint (key from env only, hard caps); one-file unified diff only; git apply --check then apply"]
+  llm --> guard
   fixer --> guard{"Path guard on diff: target files only, no CI, config or engines.lock"}
   guard -- violation --> rej(["Rejected: reason, no patch"])
   guard --> lim{"fix.max_files and fix.max_lines"}

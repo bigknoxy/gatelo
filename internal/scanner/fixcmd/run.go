@@ -21,7 +21,8 @@ type runner struct {
 	stderr   io.Writer
 	patchDir string
 	engines  []string
-	pr       *prSettings // non-nil with --open-pr
+	pr       *prSettings     // non-nil with --open-pr
+	fixed    map[string]bool // keys accepted by earlier classes
 }
 
 func (r *runner) env() Env {
@@ -49,6 +50,7 @@ func failed(cr ClassResult, format string, a ...any) ClassResult {
 // fixClass runs the whole loop for one class.
 func (r *runner) fixClass(ctx context.Context, c Class, findings []model.Finding, dry bool) (cr ClassResult) {
 	cr = ClassResult{Class: c.Name()}
+	defer func() { cr.LLM = auditOf(c) }()
 	t, ok := c.Select(findings)
 	if !ok {
 		cr.Status, cr.Reason = StatusSkipped, "no findings of this class in the SARIF"
@@ -189,6 +191,10 @@ func (r *runner) fixClass(ctx context.Context, c Class, findings []model.Finding
 	}
 	cr.Fixed = t.Keys
 	cr.Status = StatusAccepted
+	for _, k := range t.Keys {
+		r.fixed[k] = true
+	}
+	cr.LLM = auditOf(c)
 	if r.pr != nil {
 		r.publish(ctx, wt, c, t, &cr)
 	}

@@ -14,10 +14,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 
 	"gatelo/internal/scanner/config"
@@ -58,9 +60,10 @@ type Deps struct {
 	RuffExe func(ctx context.Context) (string, error)
 	Classes []Class // default: ruff and npm-audit
 
-	PR                PRFactory // default: the real GitHub or Azure DevOps client
-	AllowInsecureHTTP bool      // tests only: http:// API URLs
-	AllowLocalRemote  bool      // tests only: file:// and path remotes, sent no credential
+	PR                PRFactory         // default: the real GitHub or Azure DevOps client
+	AllowInsecureHTTP bool              // tests only: http:// API URLs
+	AllowLocalRemote  bool              // tests only: file:// and path remotes, sent no credential
+	LLMTransport      http.RoundTripper // tests only: trust a fake TLS endpoint
 }
 
 // Run is the command entry point.
@@ -86,17 +89,18 @@ type Stats struct {
 
 // ClassResult is the outcome for one fix class.
 type ClassResult struct {
-	Class   string    `json:"class"`
-	Status  string    `json:"status"`
-	Reason  string    `json:"reason,omitempty"`
-	Keys    []string  `json:"keys,omitempty"`  // finding keys targeted
-	Fixed   []string  `json:"fixed,omitempty"` // keys confirmed gone (accepted only)
-	Files   []string  `json:"files,omitempty"`
-	Stats   *Stats    `json:"stats,omitempty"`
-	Patch   string    `json:"patch,omitempty"`
-	Tests   string    `json:"tests,omitempty"` // passed, skipped: no fix.test_command
-	NewKeys []string  `json:"new_keys,omitempty"`
-	PR      *PRResult `json:"pr,omitempty"` // with --open-pr, for accepted classes
+	Class   string       `json:"class"`
+	Status  string       `json:"status"`
+	Reason  string       `json:"reason,omitempty"`
+	Keys    []string     `json:"keys,omitempty"`  // finding keys targeted
+	Fixed   []string     `json:"fixed,omitempty"` // keys confirmed gone (accepted only)
+	Files   []string     `json:"files,omitempty"`
+	Stats   *Stats       `json:"stats,omitempty"`
+	Patch   string       `json:"patch,omitempty"`
+	Tests   string       `json:"tests,omitempty"` // passed, skipped: no fix.test_command
+	NewKeys []string     `json:"new_keys,omitempty"`
+	PR      *PRResult    `json:"pr,omitempty"`  // with --open-pr, for accepted classes
+	LLM     []LLMAttempt `json:"llm,omitempty"` // audit of each llm request
 }
 
 // Output is the JSON the command prints.
@@ -185,11 +189,19 @@ func RunWith(args []string, stdout, stderr io.Writer, d Deps) int {
 	if err != nil {
 		return fail("config: %v", err)
 	}
-	classes, err := pickClasses(classesArg, cfg.Fix.Classes, d.Classes)
+	findings, engines, err := readSARIF(sarifPath, cfg)
 	if err != nil {
 		return fail("%v", err)
 	}
-	findings, engines, err := readSARIF(sarifPath, cfg)
+	fixed := map[string]bool{}
+	if wantsClass(classesArg, "llm") && !slices.ContainsFunc(d.Classes, func(c Class) bool { return c.Name() == "llm" }) {
+		lc, err := newLLMClass(cfg, d, cfgRel, scanEngines(engines), fixed, dry)
+		if err != nil {
+			return fail("%v", err)
+		}
+		d.Classes = append(append([]Class{}, d.Classes...), lc)
+	}
+	classes, err := pickClasses(classesArg, cfg.Fix.Classes, d.Classes)
 	if err != nil {
 		return fail("%v", err)
 	}
@@ -216,7 +228,7 @@ func RunWith(args []string, stdout, stderr io.Writer, d Deps) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	r := &runner{d: d, cfg: cfg, root: absRoot, cfgRel: cfgRel, stderr: stderr,
-		patchDir: filepath.Dir(out), engines: scanEngines(engines), pr: prs}
+		patchDir: filepath.Dir(out), engines: scanEngines(engines), pr: prs, fixed: fixed}
 	res := Output{DryRun: dry, Classes: []ClassResult{}}
 	code := 0
 	for _, c := range classes {
@@ -295,7 +307,18 @@ func pickClasses(arg string, allowed []string, known []Class) ([]Class, error) {
 	if len(out) == 0 {
 		return nil, errors.New("--classes names no class")
 	}
+	// llm is the fallback: it runs after every deterministic class.
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name() != "llm" && out[j].Name() == "llm" })
 	return out, nil
+}
+
+func wantsClass(arg, name string) bool {
+	for _, n := range strings.Split(arg, ",") {
+		if strings.TrimSpace(n) == name {
+			return true
+		}
+	}
+	return false
 }
 
 func readSARIF(p string, cfg *config.Config) ([]model.Finding, map[string]sarif.EngineRun, error) {

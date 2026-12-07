@@ -259,6 +259,7 @@ func (r *runner) publish1(ctx context.Context, wt *worktree, c Class, t Target, 
 	if cr.Stats != nil {
 		rec.Stats = *cr.Stats
 	}
+	rec.LLM, rec.LLMHost = cr.LLM, strings.TrimPrefix(r.cfg.Fix.LLM.Endpoint, "https://")
 	if wt.Base == "" || wt.Tree == "" {
 		return fail("no verified tree recorded")
 	}
@@ -368,7 +369,7 @@ func (r *runner) publish1(ctx context.Context, wt *worktree, c Class, t Target, 
 	if !cfgSame() {
 		return fail("the push repository's config changed; refusing to use the credential")
 	}
-	if _, err := netg.run(ctx, bare, "push", "--no-verify", remoteURL, "refs/heads/"+branch+":refs/heads/"+branch); err != nil {
+	if _, err := netg.run(ctx, bare, "push", "--no-verify", remoteURL, commit+":refs/heads/"+branch); err != nil {
 		return fail("push: %v", err)
 	}
 	pr, err := s.api.Create(ctx, branch, base, title, body)

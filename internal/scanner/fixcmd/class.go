@@ -23,6 +23,8 @@ type Target struct {
 	Files []string        // scan-root relative files the fixer may touch
 	Dirs  []string        // scan-root relative directories (npm packages)
 	Rules []string        // engine rule codes (ruff)
+
+	Findings []model.Finding // the selected findings (llm)
 }
 
 // Env is what a class needs to do its work.
