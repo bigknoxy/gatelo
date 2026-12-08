@@ -547,6 +547,11 @@ The server sends a strict `Content-Security-Policy`, `X-Content-Type-Options: no
 as a non-root user in the container. There is no authentication yet, because there is no data API
 yet. See [SECURITY.md](SECURITY.md) and [docs/threat-model.md](docs/threat-model.md).
 
+gatelo refuses to run a `git` binary whose path has a directory that is not owned by root or
+the current user, or that is group- or world-writable. On macOS, Homebrew's `/opt/homebrew/Cellar`
+is often group-writable by `admin`, so that git is refused. Put Apple's `/usr/bin/git` first on
+`PATH`, or remove group write from the Homebrew tree (`chmod -R g-w /opt/homebrew`).
+
 ### Excluding files (`sources.exclude`)
 
 `sources.exclude` in `gatelo.yml` is a list of globs for repo-relative, `/`-separated paths (at most 100).

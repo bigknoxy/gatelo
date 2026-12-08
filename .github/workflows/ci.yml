@@ -84,6 +84,11 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
+      # Homebrew's Cellar on hosted macOS runners is group-writable (admin), so gatelo's
+      # git trust check rightly refuses that git. Use Apple's root-owned /usr/bin/git.
+      - name: Prefer Apple git on macOS
+        if: runner.os == 'macOS'
+        run: echo /usr/bin >> "$GITHUB_PATH"
       # No GATELO_TEST_DATABASE_URL here: the store tests skip; the go job runs them on postgres.
       - run: go test -race -count=1 ./...
 
