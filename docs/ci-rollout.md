@@ -115,7 +115,7 @@ steps:
     parameters:
       feed: <project>/gatelo
       version: 0.1.0
-      sha256sums: 500ba4dd18c09cb7151ca37fc22de768d842f7702440221e82607d496028c28c
+      sha256sums: bc136698dc158f1108f562f6a9c218250ad016d82b24abfdb5230b1d1dda5953
       engines: ${{ parameters.engines }}
       root: ${{ parameters.root }}
       args: ${{ parameters.args }}
