@@ -1,0 +1,44 @@
+[
+  {
+    "op": "create",
+    "key": "c",
+    "group": {
+      "key": "c",
+      "title": "title c",
+      "kind": "rule",
+      "engine_id": "e",
+      "rule_id": "rc",
+      "count": 3,
+      "severity": "critical"
+    },
+    "reason": "new key"
+  },
+  {
+    "op": "create",
+    "key": "a",
+    "group": {
+      "key": "a",
+      "title": "title a",
+      "kind": "rule",
+      "engine_id": "e",
+      "rule_id": "ra",
+      "count": 1,
+      "severity": "major"
+    },
+    "reason": "new key"
+  },
+  {
+    "op": "create",
+    "key": "b",
+    "group": {
+      "key": "b",
+      "title": "title b",
+      "kind": "rule",
+      "engine_id": "e",
+      "rule_id": "rb",
+      "count": 2,
+      "severity": "major"
+    },
+    "reason": "new key"
+  }
+]

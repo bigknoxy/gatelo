@@ -1,0 +1,66 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "guid": "8b518d5f-906d-39f9-894b-d327b1a421c5",
+          "name": "gosec",
+          "version": "2.19.0",
+          "semanticVersion": "2.19.0",
+          "informationUri": "https://github.com/securego/gosec/",
+          "rules": [
+            {
+              "id": "G104",
+              "name": "Errors unhandled",
+              "shortDescription": {"text": "Errors unhandled"},
+              "fullDescription": {"text": "Errors unhandled"},
+              "help": {"text": "Errors unhandled"},
+              "properties": {"tags": ["security", "LOW"], "precision": "high"},
+              "defaultConfiguration": {"level": "warning"}
+            },
+            {
+              "id": "G401",
+              "name": "Use of weak cryptographic primitive",
+              "shortDescription": {"text": "Detect the usage of DES, RC4, MD5 or SHA1"},
+              "properties": {"tags": ["security", "MEDIUM"], "precision": "high"},
+              "defaultConfiguration": {"level": "error"}
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "G104",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {"text": "Errors unhandled"},
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {"uri": "internal/io/copy.go"},
+                "region": {"startLine": 27, "endLine": 27, "startColumn": 2, "endColumn": 30,
+                           "snippet": {"text": "io.Copy(dst, src)"}}
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "G401",
+          "ruleIndex": 1,
+          "level": "error",
+          "message": {"text": "Use of weak cryptographic primitive"},
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {"uri": "internal/crypto/hash.go"},
+                "region": {"startLine": 14, "endLine": 14, "startColumn": 9, "endColumn": 22}
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

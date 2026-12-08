@@ -1,0 +1,7 @@
+mode: set
+example.com/app/main.go:3.13,5.2 1 1
+example.com/app/main.go:5.2,7.3 1 0
+example.com/app/main.go:7.3,7.20 1 0
+example.com/app/sub/util.go:10.1,12.2 2 3
+example.com/app/../../escape.go:1.1,2.2 1 1
+other.org/lib/x.go:1.1,2.2 1 1

@@ -1,0 +1,164 @@
+# Azure Pipelines step template: install a pinned gatelo release and run a local scan.
+#
+# The binary comes from a Universal Package in an Azure Artifacts feed, published
+# from a GitHub release. It is trusted only after two checks: the package's
+# SHA256SUMS must hash to the pinned `sha256sums`, and the binary for this agent
+# must match its line in SHA256SUMS. No Go toolchain or source checkout is needed.
+#
+# Organisations normally wrap this template in one of their own that fixes `feed`,
+# `version` and `sha256sums`, so each pipeline adds only the scan (docs/ci-rollout.md).
+#
+# Requirements on the calling job:
+#   - `checkout: self` with `fetchDepth: 0`, so new code can be computed against the
+#     pull request's target branch.
+#   - a Linux or macOS agent (x64 or arm64) with bash.
+#
+# Issue filing (`report: true`) runs `gatelo report` after the scan and files or updates
+# Azure Boards work items from the SARIF. It is a dry run unless `reportDryRun: false`
+# AND the repository's gatelo config sets `tracker.enabled: true`. Requirements:
+#   - the packaged gatelo version must contain the `report` command; releases cut
+#     before it was merged do not, so pin one that does.
+#   - the build service identity needs "Edit work items in this node" on the area path
+#     the work items go to, and the job must be allowed to use System.AccessToken (it is
+#     passed to the report step through the environment only).
+#   - `botIdentity` is that identity's unique name, so gatelo can tell its own work items
+#     from human edits.
+# The report step runs only for non-PR builds of a branch in `reportBranches`, when the
+# scan exited 0 or 1 (not 2: scan errors). The branch test is done in bash against the
+# space-joined list, not in the step condition, because conditions cannot loop over an
+# object. Report failures log a warning and never change the gate result.
+#
+# New code: in a pull request build the base is the PR's target branch, so only
+# findings on changed lines can fail the gate. Elsewhere (for example a push to main)
+# every finding counts as new; set `gateOutsidePullRequests: false` to report the
+# gate there as a warning instead of a failure. Scan errors always fail the step.
+parameters:
+  - name: feed
+    type: string # "<project>/<feed>" for a project-scoped feed, or "<feed>" for an organisation feed
+  - name: version
+    type: string # package version, without a leading v (for example 1.2.3)
+  - name: sha256sums
+    type: string # SHA-256 of the release's SHA256SUMS file
+  - name: engines
+    type: object
+    default: [gitleaks]
+  - name: root
+    type: string
+    default: $(Build.SourcesDirectory)
+  - name: base
+    type: string
+    default: "" # empty: the PR target branch in PR builds, none otherwise
+  - name: args
+    type: string
+    default: ""
+  - name: gateOutsidePullRequests
+    type: boolean
+    default: true
+  - name: report
+    type: boolean
+    default: false
+  - name: reportDryRun
+    type: boolean
+    default: true
+  - name: reportBranches
+    type: object
+    default: [main]
+  - name: botIdentity
+    type: string
+    default: "" # unique name of the build service identity that files work items
+
+steps:
+  # Created first so the SARIF publish step never adds a second, misleading error when an
+  # earlier step fails.
+  - bash: mkdir -p "$(Build.ArtifactStagingDirectory)/gatelo"
+    displayName: Prepare gatelo output
+  - task: UniversalPackages@0
+    displayName: Download gatelo ${{ parameters.version }}
+    inputs:
+      command: download
+      downloadDirectory: $(Agent.TempDirectory)/gatelo-pkg
+      vstsFeed: ${{ parameters.feed }}
+      vstsFeedPackage: gatelo
+      vstsPackageVersion: ${{ parameters.version }}
+  - bash: |
+      set -euo pipefail
+      cd "$(Agent.TempDirectory)/gatelo-pkg"
+      sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+      echo "${GATELO_SUMS}  SHA256SUMS" | sha256 -c -
+      case "$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) echo "unsupported agent OS: $(uname -s)" >&2; exit 1 ;; esac
+      case "$(uname -m)" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) echo "unsupported agent architecture: $(uname -m)" >&2; exit 1 ;; esac
+      bin="gatelo-${os}-${arch}"
+      line="$(grep -E "^[0-9a-f]{64}  ${bin}\$" SHA256SUMS)" || { echo "no ${bin} in SHA256SUMS" >&2; exit 1; }
+      echo "$line" | sha256 -c -
+      mkdir -p "$(Agent.TempDirectory)/gatelo-bin"
+      install -m 0755 "$bin" "$(Agent.TempDirectory)/gatelo-bin/gatelo"
+      "$(Agent.TempDirectory)/gatelo-bin/gatelo" version
+    displayName: Verify gatelo
+    env:
+      GATELO_SUMS: ${{ parameters.sha256sums }}
+  - bash: |
+      set -uo pipefail
+      if [ -z "$GATELO_BASE" ] && [ -n "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}" ]; then
+        GATELO_BASE="origin/${SYSTEM_PULLREQUEST_TARGETBRANCH#refs/heads/}"
+      fi
+      flags=()
+      for e in $GATELO_ENGINES; do flags+=(--engine "$e"); done
+      if [ -n "$GATELO_BASE" ]; then
+        if [ "$(git -C "$GATELO_ROOT" rev-parse --is-shallow-repository)" = true ]; then
+          echo "##vso[task.logissue type=error]gatelo needs full history to compute new code: set fetchDepth: 0 on the checkout step."
+          echo "##vso[task.setvariable variable=GateloScanStatus]2"
+          exit 2
+        fi
+        flags+=(--base "$GATELO_BASE")
+      fi
+      mkdir -p "$(Build.ArtifactStagingDirectory)/gatelo"
+      # shellcheck disable=SC2086 # GATELO_ARGS is intentionally word-split
+      "$(Agent.TempDirectory)/gatelo-bin/gatelo" scan --local --root "$GATELO_ROOT" "${flags[@]}" \
+        --out "$(Build.ArtifactStagingDirectory)/gatelo/gatelo.sarif" $GATELO_ARGS
+      status=$?
+      echo "##vso[task.setvariable variable=GateloScanStatus]$status"
+      if [ "$status" -eq 1 ] && [ -z "$GATELO_BASE" ] && [ "$(echo "$GATELO_GATE_OUTSIDE_PR" | tr "[:upper:]" "[:lower:]")" != true ]; then
+        echo "##vso[task.logissue type=warning]gatelo quality gate failed (reported only: not a pull request build)."
+        exit 0
+      fi
+      exit "$status"
+    displayName: gatelo scan
+    env:
+      GATELO_ENGINES: ${{ join(' ', parameters.engines) }}
+      GATELO_ROOT: ${{ parameters.root }}
+      GATELO_BASE: ${{ parameters.base }}
+      GATELO_ARGS: ${{ parameters.args }}
+      GATELO_GATE_OUTSIDE_PR: ${{ parameters.gateOutsidePullRequests }}
+  - ${{ if eq(parameters.report, true) }}:
+      - bash: |
+          set -uo pipefail
+          branch="${BUILD_SOURCEBRANCH#refs/heads/}"
+          allowed=false
+          for b in $GATELO_REPORT_BRANCHES; do [ "$b" = "$branch" ] && allowed=true; done
+          if [ "$allowed" != true ]; then
+            echo "gatelo report skipped: branch '$branch' is not in reportBranches."
+            exit 0
+          fi
+          out="$(Build.ArtifactStagingDirectory)/gatelo"
+          flags=()
+          if [ "$(echo "$GATELO_REPORT_DRY_RUN" | tr "[:upper:]" "[:lower:]")" = true ]; then flags+=(--dry-run); fi
+          "$(Agent.TempDirectory)/gatelo-bin/gatelo" report --tracker ado \
+            --sarif "$out/gatelo.sarif" "${flags[@]}" > "$out/gatelo-report.json"
+          status=$?
+          # Neutralise logging commands: the JSON carries rule IDs and paths from the SARIF.
+          sed 's/##vso\[/##vso_[/g; s/##\[/##_[/g' "$out/gatelo-report.json"
+          if [ "$status" -eq 2 ]; then
+            echo "##vso[task.logissue type=warning]gatelo report failed (exit 2); the gate result is unchanged."
+          fi
+          exit 0
+        displayName: gatelo report
+        condition: and(succeededOrFailed(), ne(variables['Build.Reason'], 'PullRequest'), or(eq(variables['GateloScanStatus'], '0'), eq(variables['GateloScanStatus'], '1')))
+        env:
+          SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+          GATELO_ADO_BOT_IDENTITY: ${{ parameters.botIdentity }}
+          GATELO_REPORT_BRANCHES: ${{ join(' ', parameters.reportBranches) }}
+          GATELO_REPORT_DRY_RUN: ${{ parameters.reportDryRun }}
+  - publish: $(Build.ArtifactStagingDirectory)/gatelo
+    artifact: CodeAnalysisLogs
+    displayName: Publish gatelo SARIF
+    condition: succeededOrFailed()

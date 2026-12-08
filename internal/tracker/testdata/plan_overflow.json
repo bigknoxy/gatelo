@@ -1,0 +1,45 @@
+[
+  {
+    "op": "create",
+    "key": "b",
+    "group": {
+      "key": "b",
+      "title": "title b",
+      "kind": "rule",
+      "engine_id": "e",
+      "rule_id": "rb",
+      "count": 1,
+      "severity": "blocker"
+    },
+    "reason": "new key"
+  },
+  {
+    "op": "create",
+    "key": "c",
+    "group": {
+      "key": "c",
+      "title": "title c",
+      "kind": "rule",
+      "engine_id": "e",
+      "rule_id": "rc",
+      "count": 1,
+      "severity": "major"
+    },
+    "reason": "new key"
+  },
+  {
+    "op": "summary",
+    "reason": "create cap reached",
+    "overflow_count": 2,
+    "overflow": [
+      {
+        "key": "d",
+        "title": "title d"
+      },
+      {
+        "key": "a",
+        "title": "title a"
+      }
+    ]
+  }
+]

@@ -1,0 +1,10 @@
+.git
+.github
+.archon
+**/node_modules
+web/dist/assets
+web/dist/index.html
+bin
+docs
+*.md
+.env*

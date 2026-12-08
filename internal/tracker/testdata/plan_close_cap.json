@@ -1,0 +1,14 @@
+[
+  {
+    "op": "close",
+    "key": "k1",
+    "item_id": "2",
+    "reason": "no longer detected; engine e 1.2.3 ran completely"
+  },
+  {
+    "op": "close",
+    "key": "k2",
+    "item_id": "3",
+    "reason": "no longer detected; engine e 1.2.3 ran completely"
+  }
+]

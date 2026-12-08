@@ -1,0 +1,26 @@
+<Project>
+  <!-- Imported at the end of Microsoft.Common.targets (CustomAfterMicrosoftCommonTargets): runs AFTER the project
+       body and Directory.Build.props, so these values WIN. Properties are fully evaluated before any target runs,
+       so setting ErrorLog here still feeds CoreCompile. -->
+  <PropertyGroup>
+    <!-- Outer multi-target build has no TargetFramework; it never compiles, so no ErrorLog is needed there. -->
+    <_GateloTfm>$(TargetFramework)</_GateloTfm>
+    <_GateloTfm Condition="'$(_GateloTfm)' == ''">notfm</_GateloTfm>
+    <GateloOriginalErrorLog>$(ErrorLog)</GateloOriginalErrorLog>
+    <ErrorLog Condition="'$(GateloOutDir)' != '' and '$(TargetFramework)' != ''">$(GateloOutDir)/$(MSBuildProjectName)__$(_GateloTfm).sarif,version=2.1</ErrorLog>
+    <!-- Belt and braces: TWAE off for the injected analysis (compile errors still fail the build). -->
+    <TreatWarningsAsErrors Condition="'$(GateloDisableTwae)' == 'true'">false</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- Optional third-party analyzers: GateloExtraAnalyzerDir = folder containing *.dll analyzers. -->
+  <ItemGroup Condition="'$(GateloExtraAnalyzerDir)' != ''">
+    <Analyzer Include="$(GateloExtraAnalyzerDir)/*.dll" />
+  </ItemGroup>
+
+  <!-- Force compile: deletes obj/ intermediate assembly so CoreCompile's Inputs/Outputs check is out of date.
+       Touches only obj/, never repo sources. Enabled with GateloForceCompile=true. -->
+  <Target Name="GateloForceCompile" BeforeTargets="CoreCompile" Condition="'$(GateloForceCompile)' == 'true' and '$(TargetFramework)' != ''">
+    <Delete Files="@(IntermediateAssembly->'%(FullPath)')" />
+    <Message Importance="high" Text="[gatelo] forcing CoreCompile for $(MSBuildProjectName)/$(TargetFramework); ErrorLog=$(ErrorLog); original ErrorLog='$(GateloOriginalErrorLog)'" />
+  </Target>
+</Project>

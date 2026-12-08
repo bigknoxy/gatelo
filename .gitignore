@@ -1,9 +1,11 @@
 /bin/
 /dist/
 node_modules/
-web/dist/
+web/dist/*
+!web/dist/.gitkeep
 *.test
 coverage.out
 .env
 .DS_Store
 .archon/runs/
+.gstack/

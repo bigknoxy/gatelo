@@ -1,0 +1,15 @@
+<Project>
+  <!-- Imported by Microsoft.Common.props (CustomBeforeMicrosoftCommonProps): runs BEFORE the project body,
+       so project / Directory.Build.props values can still override these. Only "default-ish" switches here. -->
+  <PropertyGroup>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel Condition="'$(AnalysisLevel)' == ''">latest</AnalysisLevel>
+    <AnalysisMode Condition="'$(AnalysisMode)' == ''">All</AnalysisMode>
+    <RunAnalyzers>true</RunAnalyzers>
+    <RunAnalyzersDuringBuild>true</RunAnalyzersDuringBuild>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- Do not let analyzer warnings fail the repo's build (see README). -->
+    <CodeAnalysisTreatWarningsAsErrors>false</CodeAnalysisTreatWarningsAsErrors>
+    <UseSharedCompilation Condition="'$(GateloNoSharedCompilation)' == 'true'">false</UseSharedCompilation>
+  </PropertyGroup>
+</Project>
