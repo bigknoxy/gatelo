@@ -1,15 +1,16 @@
 # syntax=docker/dockerfile:1.7
 # Build context: repository root.
 
-FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS web
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS web
 WORKDIR /src/web
 # pnpm version comes from "packageManager" in web/package.json (corepack).
 # Node 25+ no longer bundles corepack, so install a pinned copy.
-RUN npm install -g corepack@0.37.0 && corepack enable
+RUN rm -f /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+ && npm install -g corepack@0.37.0 && corepack enable
 COPY web/ ./
 RUN pnpm install --frozen-lockfile && pnpm build
 
-FROM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
+FROM golang:1.27.0-alpine@sha256:4c9fe60190a2a3350ddc51de80d0224b8a6698d12bdfc999fee45ea9d6c46dbc AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
