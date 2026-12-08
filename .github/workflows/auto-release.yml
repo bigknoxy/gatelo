@@ -53,8 +53,9 @@ jobs:
     outputs:
       tag: ${{ steps.next.outputs.tag }}
       notes: ${{ steps.next.outputs.notes }}
+    # GH_TOKEN is set only on steps that call gh, never on steps that run
+    # repository scripts, so project code never sees a write token.
     env:
-      GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
@@ -63,6 +64,8 @@ jobs:
           egress-policy: audit
       - name: Wait for both ci and dogfood
         id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           ok=true
@@ -78,6 +81,10 @@ jobs:
             ok=false
           fi
           echo "ok=$ok" >> "$GITHUB_OUTPUT"
+          if [ "$ok" = true ]; then
+            gh api "repos/$REPO/commits/$SHA/pulls" \
+              --jq '[.[] | select(.merged_at != null)] | first // empty' > "$RUNNER_TEMP/pr.json"
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: steps.gate.outputs.ok == 'true'
         with:
@@ -105,7 +112,7 @@ jobs:
               echo "only docs changed since $latest; nothing to release"; exit 0
             fi
           fi
-          pr="$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.merged_at != null)] | first // empty')"
+          pr="$(cat "$RUNNER_TEMP/pr.json")"
           labels="$(jq -r '[.labels[]?.name] | join(",")' <<<"${pr:-null}")"
           tag="$(scripts/next-version.sh "$latest" "$labels" <<<"$msg")"
           if [ -z "$tag" ]; then echo "release skipped by label or message"; exit 0; fi
@@ -130,6 +137,7 @@ jobs:
       - name: Create the tag
         if: steps.next.outputs.tag != ''
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.next.outputs.tag }}
         run: |
           set -euo pipefail
@@ -157,8 +165,8 @@ jobs:
     permissions:
       contents: write # push the pins commit to main
     env:
-      GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
       TAG: ${{ needs.tag.outputs.tag }}
       SUMS: ${{ needs.release.outputs.sha256sums }}
     steps:
@@ -167,9 +175,13 @@ jobs:
           egress-policy: audit
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: main
+          # The released commit, not main: the push below is a fast-forward
+          # from this exact SHA, so it is rejected if main moved meanwhile.
+          ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
       - name: Check the published SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh release download "$TAG" --repo "$REPO" -p SHA256SUMS -D "$RUNNER_TEMP/rel"
@@ -183,6 +195,8 @@ jobs:
       # Pushed with GITHUB_TOKEN, so it starts no ci, dogfood or auto-release run
       # (loop guard 1). A rejected push fails the job; it is never forced.
       - name: Commit and push
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git add deploy/gatelo-release.lock docs/ci-rollout.md docs/architecture.html
