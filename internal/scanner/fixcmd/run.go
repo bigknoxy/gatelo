@@ -63,7 +63,7 @@ func (r *runner) fixClass(ctx context.Context, c Class, findings []model.Finding
 	}
 	env := r.env()
 	g := exec2(r.d)
-	wt, err := addWorktree(ctx, g, r.root)
+	wt, err := addWorktree(ctx, g, r.root, r.d.TempDir)
 	if err != nil {
 		return failed(cr, "creating worktree: %v", err)
 	}

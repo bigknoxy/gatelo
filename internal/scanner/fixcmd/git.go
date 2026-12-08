@@ -67,7 +67,7 @@ type worktree struct {
 
 // addWorktree creates a worktree of HEAD for the repo containing root. The
 // caller must call Remove.
-func addWorktree(ctx context.Context, g git, root string) (*worktree, error) {
+func addWorktree(ctx context.Context, g git, root, tmpRoot string) (*worktree, error) {
 	top, err := g.run(ctx, root, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return nil, err
@@ -78,7 +78,7 @@ func addWorktree(ctx context.Context, g git, root string) (*worktree, error) {
 		return nil, err
 	}
 	pre = strings.TrimSpace(pre)
-	tmp, err := os.MkdirTemp("", "gatelo-fix-")
+	tmp, err := os.MkdirTemp(tmpRoot, "gatelo-fix-")
 	if err != nil {
 		return nil, err
 	}

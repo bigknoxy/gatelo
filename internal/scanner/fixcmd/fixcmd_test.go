@@ -22,9 +22,10 @@ func ruffDeps(t *testing.T) (Deps, *recExec) {
 func TestFakeFixerAccepted(t *testing.T) {
 	repo := newRepo(t, pyRepo)
 	head := gitIn(t, repo, "rev-parse", "HEAD")
-	temps := globTemp()
+	tmpRoot := t.TempDir()
 	sarifPath := writeSARIF(t, repo, fakeScan)
 	d, x := ruffDeps(t)
+	d.TempDir = tmpRoot
 	o := runFix(t, repo, sarifPath, "ruff", d)
 	if o.code != 0 || len(o.out.Classes) != 1 {
 		t.Fatalf("%d %s %+v", o.code, o.err, o.out)
@@ -64,7 +65,7 @@ func TestFakeFixerAccepted(t *testing.T) {
 	if strings.TrimSpace(gitIn(t, repo, "branch", "--list")) != "* main" {
 		t.Fatal("branches changed")
 	}
-	noLeftoverTemp(t, temps)
+	noLeftoverTemp(t, tmpRoot)
 	gitIn(t, repo, "apply", "--check", c.Patch)
 	// The result file matches stdout.
 	if _, err := os.Stat(filepath.Join(o.dir, "fix.json")); err != nil {
@@ -122,9 +123,10 @@ func TestPathGuardRejects(t *testing.T) {
 	for name, fix := range cases {
 		t.Run(name, func(t *testing.T) {
 			repo := newRepo(t, map[string]string{"a.py": "import os\n", "ok.py": "z = 3\n", "engines.lock": "{}"})
-			temps := globTemp()
+			tmpRoot := t.TempDir()
 			sarifPath := writeSARIF(t, repo, fakeScan)
 			d, _ := ruffDeps(t)
+			d.TempDir = tmpRoot
 			d.Classes = []Class{guardClass{fix: fix}}
 			o := runFix(t, repo, sarifPath, "ruff", d)
 			c := o.out.Classes[0]
@@ -134,7 +136,7 @@ func TestPathGuardRejects(t *testing.T) {
 			if worktreeCount(t, repo) != 1 {
 				t.Fatal("worktree left")
 			}
-			noLeftoverTemp(t, temps)
+			noLeftoverTemp(t, tmpRoot)
 		})
 	}
 }
@@ -320,9 +322,10 @@ func TestScrubEnvUnit(t *testing.T) {
 
 func TestWorktreeRemovedOnError(t *testing.T) {
 	repo := newRepo(t, pyRepo)
-	temps := globTemp()
+	tmpRoot := t.TempDir()
 	sarifPath := writeSARIF(t, repo, fakeScan)
 	d, _ := ruffDeps(t)
+	d.TempDir = tmpRoot
 	calls := 0
 	d.Scan = func(ctx context.Context, e []string, root string) ([]model.Finding, error) {
 		calls++
@@ -338,16 +341,16 @@ func TestWorktreeRemovedOnError(t *testing.T) {
 	if worktreeCount(t, repo) != 1 {
 		t.Fatal("worktree registered")
 	}
-	noLeftoverTemp(t, temps)
+	noLeftoverTemp(t, tmpRoot)
 	// Same when the fixer itself cannot be located.
-	d2 := Deps{RuffExe: func(context.Context) (string, error) { return "", errors.New("no ruff") }}
+	d2 := Deps{TempDir: tmpRoot, RuffExe: func(context.Context) (string, error) { return "", errors.New("no ruff") }}
 	if o := runFix(t, repo, sarifPath, "ruff", d2); o.out.Classes[0].Status != StatusRejected {
 		t.Fatalf("%+v", o.out)
 	}
 	if worktreeCount(t, repo) != 1 {
 		t.Fatal("worktree registered after fixer error")
 	}
-	noLeftoverTemp(t, temps)
+	noLeftoverTemp(t, tmpRoot)
 }
 
 func TestDryRun(t *testing.T) {

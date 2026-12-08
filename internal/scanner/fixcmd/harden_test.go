@@ -33,7 +33,7 @@ func TestOSExecKillsBackgroundChildren(t *testing.T) {
 // patch: git runs with --no-replace-objects.
 func TestPatchIgnoresReplaceRefs(t *testing.T) {
 	repo := newRepo(t, map[string]string{"a.py": "import os\nx = 1\n"})
-	wt, err := addWorktree(context.Background(), git{x: OSExec{}, env: ScrubEnv(os.Environ())}, repo)
+	wt, err := addWorktree(context.Background(), git{x: OSExec{}, env: ScrubEnv(os.Environ())}, repo, "")
 	if err != nil {
 		t.Fatal(err)
 	}

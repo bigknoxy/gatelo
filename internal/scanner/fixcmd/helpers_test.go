@@ -186,15 +186,12 @@ func worktreeCount(t *testing.T, repo string) int {
 	return len(strings.Split(strings.TrimSpace(gitIn(t, repo, "worktree", "list")), "\n"))
 }
 
-func noLeftoverTemp(t *testing.T, before []string) {
+// noLeftoverTemp fails if the private temp root given to the run under test
+// holds anything after it finished.
+func noLeftoverTemp(t *testing.T, root string) {
 	t.Helper()
-	after, _ := filepath.Glob(filepath.Join(os.TempDir(), "gatelo-fix-*"))
-	if len(after) > len(before) {
-		t.Fatalf("temp dirs left behind: %v", after)
+	left, _ := os.ReadDir(root)
+	if len(left) > 0 {
+		t.Fatalf("temp dirs left behind in %s: %v", root, left)
 	}
-}
-
-func globTemp() []string {
-	m, _ := filepath.Glob(filepath.Join(os.TempDir(), "gatelo-fix-*"))
-	return m
 }

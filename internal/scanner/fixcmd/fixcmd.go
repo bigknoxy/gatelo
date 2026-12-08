@@ -64,6 +64,7 @@ type Deps struct {
 	AllowInsecureHTTP bool              // tests only: http:// API URLs
 	AllowLocalRemote  bool              // tests only: file:// and path remotes, sent no credential
 	LLMTransport      http.RoundTripper // tests only: trust a fake TLS endpoint
+	TempDir           string            // tests only: parent of the worktree temp dir; default os.TempDir()
 }
 
 // Run is the command entry point.
