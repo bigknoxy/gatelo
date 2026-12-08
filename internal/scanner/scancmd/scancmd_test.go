@@ -125,14 +125,14 @@ func TestReportsSkippedLines(t *testing.T) {
 }
 
 func TestSubdirectoryRootNewCodeFindingAndCoverage(t *testing.T) {
-	root, base := testRepo(t)
+	root, _ := testRepo(t)
 	if err := os.Mkdir(filepath.Join(root, "sub"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	write(t, root, "sub/src.go", "package demo\n")
 	git(t, root, "add", ".")
 	git(t, root, "commit", "-m", "sub base")
-	base = strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	base := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
 	write(t, root, "sub/src.go", "package demo\nfunc changed() {}\n")
 	write(t, root, "sub/r.sarif", fixtureSARIFResults("tool", findingSpec{"R1", 2, false}))
 	write(t, root, "sub/c.info", "SF:src.go\nDA:2,1\nend_of_record\n")

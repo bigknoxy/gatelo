@@ -493,7 +493,6 @@ type rawLLM struct {
 var (
 	llmNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$`)
 	llmVerRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$`)
-	llmEnvRe  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,99}$`)
 )
 
 // buildLLM validates fix.llm. Nothing is required while it is disabled, but a

@@ -12,7 +12,7 @@ import (
 // checkCacheDir refuses a cache directory that is a symlink, is not a
 // directory, is not owned by the effective uid, or is group/world-writable.
 func checkCacheDir(path string) error {
-	return checkCacheDirAs(path, uint32(os.Geteuid()))
+	return checkCacheDirAs(path, uint32(os.Geteuid())) // #nosec G115 -- euid is non-negative and fits uint32 on unix
 }
 
 func checkCacheDirAs(path string, euid uint32) error {

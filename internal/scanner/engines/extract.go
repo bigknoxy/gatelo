@@ -417,7 +417,7 @@ func extractZip(r io.ReaderAt, size int64, x *extractor) error {
 		case mode.IsRegular():
 			var rc io.ReadCloser
 			if rc, err = zf.Open(); err == nil {
-				err = x.file(rel, mode&0o111 != 0, int64(zf.UncompressedSize64), rc)
+				err = x.file(rel, mode&0o111 != 0, int64(zf.UncompressedSize64), rc) // #nosec G115 -- a size past MaxInt64 wraps negative and file() rejects it
 				rc.Close()
 			}
 		case mode&fs.ModeSymlink != 0:

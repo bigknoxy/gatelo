@@ -3,7 +3,7 @@ package newcode
 import (
 	"bytes"
 	"context"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- needed to match git SHA-1 object IDs
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -665,7 +665,7 @@ func matchesBlob(ctx context.Context, root *os.Root, name string, info os.FileIn
 	var digest hash.Hash
 	switch len(oid) {
 	case sha1.Size * 2:
-		digest = sha1.New()
+		digest = sha1.New() // #nosec G401 -- git object IDs in SHA-1 repositories, not a security hash
 	case sha256.Size * 2:
 		digest = sha256.New()
 	default:

@@ -78,7 +78,7 @@ func TestCrit3FixSuccessfulInvocationUnaffected(t *testing.T) {
 
 func TestCrit3FixFormatCharactersStripped(t *testing.T) {
 	root, _ := testRepo(t)
-	inv := `{"executionSuccessful":true,"toolExecutionNotifications":[{"level":"error","message":{"text":"alpha‮beta⁦gamma⁩ x"}}]}`
+	inv := `{"executionSuccessful":true,"toolExecutionNotifications":[{"level":"error","message":{"text":"alpha\u202ebeta\u2066gamma\u2069 x"}}]}`
 	write(t, root, "format.sarif", crit3fixDoc(inv, ""))
 	var out, stderr bytes.Buffer
 	code := Run([]string{"--local", "--root", root, "--sarif", "format.sarif"}, &out, &stderr)

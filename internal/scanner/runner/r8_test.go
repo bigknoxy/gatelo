@@ -212,7 +212,7 @@ func TestR8RunEnvironmentFailures(t *testing.T) {
 		"denied key":              {env: []string{"LD_PRELOAD=x"}, reason: "environment: environment key LD_PRELOAD is not allowed"},
 		"outside PATH":            {env: []string{"PATH=/usr/bin"}, reason: "outside the runtime and engine directories"},
 		"malformed":               {env: []string{"A"}, reason: "has no"},
-		"control characters PATH": {env: []string{"PATH=/x\x1b‮"}, reason: "PATH element"},
+		"control characters PATH": {env: []string{"PATH=/x\x1b\u202e"}, reason: "PATH element"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := r8root(t)
@@ -222,7 +222,7 @@ func TestR8RunEnvironmentFailures(t *testing.T) {
 			if r.Status != StatusFailed || r.Findings != nil || !strings.Contains(r.Reason, tc.reason) {
 				t.Fatalf("%+v", r)
 			}
-			if strings.ContainsAny(r.Reason, "\x1b‮") {
+			if strings.ContainsAny(r.Reason, "\x1b\u202e") {
 				t.Errorf("unsanitized reason %q", r.Reason)
 			}
 			if _, err := os.Stat(filepath.Join(root, "ran")); !os.IsNotExist(err) {

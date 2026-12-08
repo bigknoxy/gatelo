@@ -165,7 +165,7 @@ func TestParseLockValidation(t *testing.T) {
 			t.Errorf("%s: %v", n, err)
 		}
 	}
-	dup := fmt.Sprintf(`{"schema_version":1,"engines":[{"name":"e","version":"1","license":"MIT","artifacts":[]},{"name":"e","version":"1","license":"MIT","artifacts":[]}]}`)
+	dup := `{"schema_version":1,"engines":[{"name":"e","version":"1","license":"MIT","artifacts":[]},{"name":"e","version":"1","license":"MIT","artifacts":[]}]}`
 	if _, err := ParseLock([]byte(dup), ParseOptions{}); !errors.Is(err, ErrInvalidLock) {
 		t.Errorf("duplicate engine: %v", err)
 	}
@@ -399,8 +399,7 @@ func TestRedirectDowngradeRefused(t *testing.T) {
 func TestHTTPSRedirectFollowed(t *testing.T) {
 	b := goodTar(t)
 	var tlsHits atomic.Int32
-	var srv *httptest.Server
-	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tlsHits.Add(1)
 		if r.URL.Path == "/a" {
 			http.Redirect(w, r, "/b", http.StatusFound)

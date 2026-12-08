@@ -112,9 +112,9 @@ func TestValidatorRunsBeforeSuppressionsAreCleared(t *testing.T) {
 }
 
 func TestIgnoredSuppressionReasonIsSanitized(t *testing.T) {
-	r := runSuppressed(t, fake{}, suppressedSARIF(t, map[string]string{"kind": "inSource", "justification": "a‮b\x1bc\nd"}))
+	r := runSuppressed(t, fake{}, suppressedSARIF(t, map[string]string{"kind": "inSource", "justification": "a\u202eb\x1bc\nd"}))
 	got := r.Findings[0].Message
-	if strings.ContainsAny(got, "‮\x1b\n") || got != "m [suppression ignored: inline: ab?cd]" {
+	if strings.ContainsAny(got, "\u202e\x1b\n") || got != "m [suppression ignored: inline: ab?cd]" {
 		t.Errorf("message %q", got)
 	}
 }

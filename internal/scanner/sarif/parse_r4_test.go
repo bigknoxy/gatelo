@@ -14,7 +14,7 @@ func TestOtherNotificationsKept(t *testing.T) {
 	opt := Options{Root: "/repo", Invocations: true}
 	outside := `"locations":[{"physicalLocation":{"artifactLocation":{"uri":"file:///outside/a.go"}}}]`
 	doc := r4NoteDoc(
-		`{"message":{"text":"  one\u001b[31m‮ \nx\ty  "},"descriptor":{"id":"D\n\u00001"},`+outside+`},`+
+		`{"message":{"text":"  one\u001b[31m\u202e \nx\ty  "},"descriptor":{"id":"D\n\u00001"},`+outside+`},`+
 			`{"level":"error","message":{"text":"bad"},"descriptor":{"id":"E"}},`+
 			`{"level":"note","message":{"text":"two"}}`,
 		`{"level":"none","descriptor":{"id":"D3"}}`)

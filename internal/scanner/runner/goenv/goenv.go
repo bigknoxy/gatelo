@@ -19,20 +19,20 @@ func hasUnsafePathChars(p string) bool {
 // Env returns the allow-listed environment for a Go toolchain.
 func Env(in runner.EnvInput, modMode string) ([]string, error) {
 	if in.Dir == "" || !filepath.IsAbs(in.Dir) {
-		return nil, fmt.Errorf("Go environment directory must be absolute")
+		return nil, fmt.Errorf("goenv: Go environment directory must be absolute")
 	}
 	if hasUnsafePathChars(in.Dir) {
-		return nil, fmt.Errorf("Go environment directory contains a list separator, NUL or newline")
+		return nil, fmt.Errorf("goenv: Go environment directory contains a list separator, NUL or newline")
 	}
 	goRoot, ok := in.Runtimes["go"]
 	if !ok || goRoot == "" || !filepath.IsAbs(goRoot) {
-		return nil, fmt.Errorf("Go runtime directory must be present and absolute")
+		return nil, fmt.Errorf("goenv: Go runtime directory must be present and absolute")
 	}
 	if hasUnsafePathChars(goRoot) {
-		return nil, fmt.Errorf("Go runtime directory contains a list separator, NUL or newline")
+		return nil, fmt.Errorf("goenv: Go runtime directory contains a list separator, NUL or newline")
 	}
 	if filepath.Clean(goRoot) != goRoot {
-		return nil, fmt.Errorf("Go runtime directory must be clean")
+		return nil, fmt.Errorf("goenv: Go runtime directory must be clean")
 	}
 	if modMode != "readonly" && modMode != "vendor" {
 		return nil, fmt.Errorf("invalid Go module mode %q", modMode)

@@ -133,8 +133,8 @@ func TestCoverageSkippedPathIsSanitized(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("control characters in file names")
 	}
-	name := "a\x1bb‮c\nd"
-	r := runCoverage(t, reports(Coverage{Skipped: []SkippedFile{{name, "e\x1bx‮"}}}), coverageRoot(t, name))
+	name := "a\x1bb\u202ec\nd"
+	r := runCoverage(t, reports(Coverage{Skipped: []SkippedFile{{name, "e\x1bx\u202e"}}}), coverageRoot(t, name))
 	if r.Status != StatusOK || len(r.Warnings) != 1 {
 		t.Fatalf("%+v", r)
 	}
@@ -171,7 +171,7 @@ func TestCoverageSkippedWarningBoundsReasons(t *testing.T) {
 
 func TestCoverageReporterErrorFails(t *testing.T) {
 	a := coverageAdapter{report: func(Validation) (Coverage, error) {
-		return Coverage{Known: true, Analysed: []string{"f.txt"}}, errors.New("no inventory‮\x1b")
+		return Coverage{Known: true, Analysed: []string{"f.txt"}}, errors.New("no inventory\u202e\x1b")
 	}}
 	r := runCoverage(t, a, coverageRoot(t))
 	assertCoverageFailed(t, r, "no inventory?")
@@ -194,7 +194,7 @@ func TestCoverageRejectsBadPaths(t *testing.T) {
 		if err := os.Symlink("d", filepath.Join(root, "dl")); err != nil {
 			t.Fatal(err)
 		}
-		bad = append(bad, "link", "dl/g.txt", "x‮/../..")
+		bad = append(bad, "link", "dl/g.txt", "x\u202e/../..")
 	}
 	for _, p := range bad {
 		for set, c := range map[string]Coverage{

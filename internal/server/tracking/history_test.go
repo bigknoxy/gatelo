@@ -28,11 +28,10 @@ func analyse(files map[string]string) []Finding {
 }
 
 type history struct {
-	t      *testing.T
-	state  []Issue
-	files  map[string]string
-	n      int
-	engVer string
+	t     *testing.T
+	state []Issue
+	files map[string]string
+	n     int
 }
 
 func newHistory(t *testing.T) *history { return &history{t: t, files: map[string]string{}} }

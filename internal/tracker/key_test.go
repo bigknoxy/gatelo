@@ -24,7 +24,7 @@ func TestKeyStableAcrossLineMoveAndRuns(t *testing.T) {
 	if Key(a) != Key(b) {
 		t.Fatal("key changed when line moved")
 	}
-	if Key(a) != Key(a) || len(Key(a)) != 64 {
+	if k1, k2 := Key(a), Key(a); k1 != k2 || len(k1) != 64 {
 		t.Fatal("key not repeatable or not sha256 hex")
 	}
 }

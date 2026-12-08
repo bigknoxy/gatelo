@@ -29,12 +29,12 @@ func openMetadataPath(path string, noFollow bool) (*os.File, error) {
 
 func scratchOwned(info os.FileInfo) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)
-	return ok && st.Uid == uint32(os.Geteuid())
+	return ok && st.Uid == uint32(os.Geteuid()) // #nosec G115 -- euid is non-negative and fits uint32 on unix
 }
 
 func trustedOwner(info os.FileInfo) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)
-	return ok && (st.Uid == 0 || st.Uid == uint32(os.Geteuid()))
+	return ok && (st.Uid == 0 || st.Uid == uint32(os.Geteuid())) // #nosec G115 -- euid is non-negative and fits uint32 on unix
 }
 
 func trustedAncestor(dir, child os.FileInfo) bool {

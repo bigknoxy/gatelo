@@ -41,7 +41,7 @@ func checkLaunch(exe string, o Options) error {
 		}
 	}
 	if (o.Interpreter == "") != (o.Entry == "") {
-		return errors.New("Interpreter and Entry must be set together")
+		return errors.New("launch options: Interpreter and Entry must be set together")
 	}
 	if o.Entry == "" {
 		return nil
