@@ -99,8 +99,9 @@ type ClassResult struct {
 	Patch   string       `json:"patch,omitempty"`
 	Tests   string       `json:"tests,omitempty"` // passed, skipped: no fix.test_command
 	NewKeys []string     `json:"new_keys,omitempty"`
-	PR      *PRResult    `json:"pr,omitempty"`  // with --open-pr, for accepted classes
-	LLM     []LLMAttempt `json:"llm,omitempty"` // audit of each llm request
+	PR      *PRResult    `json:"pr,omitempty"`          // with --open-pr, for accepted classes
+	LLM     []LLMAttempt `json:"llm,omitempty"`         // audit of each llm request
+	Skipped []LLMSkip    `json:"llm_skipped,omitempty"` // llm clusters given up on; their findings are not fixed
 }
 
 // Output is the JSON the command prints.

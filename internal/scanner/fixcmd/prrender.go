@@ -92,6 +92,9 @@ func renderPR(rec prRecord) (title, body string, err error) {
 			if a.Usage != nil {
 				line += fmt.Sprintf(", tokens %d prompt + %d completion", a.Usage.PromptTokens, a.Usage.CompletionTokens)
 			}
+			if a.Outcome != LLMApplied {
+				line += " (skipped: not part of this patch; its findings stay open): " + esc(a.Reason)
+			}
 			add(line)
 		}
 	}

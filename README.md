@@ -449,6 +449,12 @@ a rename or a new or deleted file. Each accepted or rejected request is audited 
 (`llm`: model, deployment, prompt and response sha256, token usage, outcome, reason); prompt and response
 bodies are never recorded. With `--open-pr` the PR body leads with an LLM-generated notice and the same audit.
 
+One request is made per file cluster. A cluster whose prompt, request, reply or patch fails (bad diff, path guard,
+`git apply`, oversize prompt or reply, a server error) is skipped: it is listed in the class result as `llm_skipped`
+(file and reason), shown in the PR body, and its findings stay open, while the other clusters are still applied and
+verified together. If every cluster is skipped the class is rejected with the reasons. These stop the whole class
+instead: the `max_requests_per_run` cap, a 401, 403 or 404 reply, a redirect, and cancellation.
+
 ### Open a draft PR (`gatelo fix --open-pr`)
 
 ```

@@ -50,7 +50,7 @@ func failed(cr ClassResult, format string, a ...any) ClassResult {
 // fixClass runs the whole loop for one class.
 func (r *runner) fixClass(ctx context.Context, c Class, findings []model.Finding, dry bool) (cr ClassResult) {
 	cr = ClassResult{Class: c.Name()}
-	defer func() { cr.LLM = auditOf(c) }()
+	defer func() { cr.LLM, cr.Skipped = auditOf(c), skippedOf(c) }()
 	t, ok := c.Select(findings)
 	if !ok {
 		cr.Status, cr.Reason = StatusSkipped, "no findings of this class in the SARIF"
@@ -94,6 +94,10 @@ func (r *runner) fixClass(ctx context.Context, c Class, findings []model.Finding
 			return failed(cr, "cancelled: %v", ctx.Err())
 		}
 		return rejected(cr, "fixer failed: %v", err)
+	}
+	if n, ok := c.(interface{ Narrow(Target) Target }); ok && len(skippedOf(c)) > 0 {
+		t = n.Narrow(t)
+		cr.Keys, cr.Files = t.Keys, append(append([]string{}, t.Files...), t.Dirs...)
 	}
 	changes, err := wt.Changes(ctx)
 	if err != nil {
@@ -198,7 +202,7 @@ func (r *runner) fixClass(ctx context.Context, c Class, findings []model.Finding
 	for _, k := range t.Keys {
 		r.fixed[k] = true
 	}
-	cr.LLM = auditOf(c)
+	cr.LLM, cr.Skipped = auditOf(c), skippedOf(c)
 	if r.pr != nil {
 		r.publish(ctx, wt, c, t, &cr)
 	}

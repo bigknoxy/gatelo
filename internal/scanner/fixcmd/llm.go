@@ -62,8 +62,10 @@ type llmClass struct {
 	secrets []string        // literal values scrubbed from every prompt
 	protect []string        // extra protected paths (the config file)
 
-	mu    sync.Mutex
-	audit []LLMAttempt
+	mu          sync.Mutex
+	audit       []LLMAttempt
+	skipped     []LLMSkip
+	skippedKeys map[string]bool
 }
 
 func (*llmClass) Name() string { return "llm" }
@@ -173,18 +175,85 @@ func sortedKeysF(m map[string][]model.Finding) []string {
 	return out
 }
 
-// Fix asks for and applies one patch per cluster. Any rejected patch or
-// failed request stops the class: a partial fix would fail verification anyway.
+// LLMSkip is a cluster the class gave up on while the others went on.
+type LLMSkip struct {
+	File   string `json:"file"`
+	Reason string `json:"reason"`
+}
+
+// Fix asks for and applies one patch per cluster. A cluster whose prompt,
+// request, reply or patch fails is skipped and recorded; the rest still run,
+// and the shared verify loop judges the combined result. Class-wide
+// conditions stop the class: the request cap, a refused key, deployment or
+// redirect, and a cancelled context. If every cluster is skipped the class
+// fails with a summary of the skips.
 func (c *llmClass) Fix(ctx context.Context, env Env, dir string, t Target) error {
 	if c.client == nil {
 		return errors.New("llm client is not configured")
 	}
-	for _, cl := range clusters(t) {
-		if err := c.fixCluster(ctx, env, dir, cl); err != nil {
+	c.mu.Lock()
+	c.skipped, c.skippedKeys = nil, map[string]bool{}
+	c.mu.Unlock()
+	cls := clusters(t)
+	applied := 0
+	for _, cl := range cls {
+		err := c.fixCluster(ctx, env, dir, cl)
+		if err == nil {
+			applied++
+			continue
+		}
+		if ctx.Err() != nil || errors.Is(err, llm.ErrRequestCap) || llm.IsEndpointFatal(err) {
 			return err
 		}
+		c.mu.Lock()
+		c.skipped = append(c.skipped, LLMSkip{File: cl.file, Reason: skipReason(err)})
+		for _, f := range cl.fs {
+			c.skippedKeys[tracker.Key(f)] = true
+		}
+		c.mu.Unlock()
+	}
+	if applied == 0 {
+		var parts []string
+		for _, s := range c.Skipped() {
+			parts = append(parts, s.File+": "+s.Reason)
+		}
+		return fmt.Errorf("every llm patch was skipped (%s)", strings.Join(parts, "; "))
 	}
 	return nil
+}
+
+func skipReason(err error) string {
+	return oneLine(err.Error(), 200)
+}
+
+// Skipped returns the clusters skipped in the last Fix.
+func (c *llmClass) Skipped() []LLMSkip {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]LLMSkip(nil), c.skipped...)
+}
+
+// Narrow drops the findings of skipped clusters from the target, so the
+// verify loop judges only what was patched.
+func (c *llmClass) Narrow(t Target) Target {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.skippedKeys) == 0 {
+		return t
+	}
+	n := Target{IDs: map[string]bool{}}
+	files := map[string]bool{}
+	for _, f := range t.Findings {
+		k := tracker.Key(f)
+		if c.skippedKeys[k] {
+			continue
+		}
+		n.IDs[k] = true
+		files[cleanRel(f.Location.Path)] = true
+		n.Findings = append(n.Findings, f)
+	}
+	n.Keys, n.Files = sortedKeys(n.IDs), sortedKeys(files)
+	return n
 }
 
 func (c *llmClass) fixCluster(ctx context.Context, env Env, dir string, cl cluster) error {
@@ -632,6 +701,14 @@ const LLMEndpointEnv = "GATELO_LLM_ENDPOINT"
 func auditOf(c Class) []LLMAttempt {
 	if a, ok := c.(interface{ Audit() []LLMAttempt }); ok {
 		return a.Audit()
+	}
+	return nil
+}
+
+// skippedOf returns the clusters an llm class skipped, or nil.
+func skippedOf(c Class) []LLMSkip {
+	if a, ok := c.(interface{ Skipped() []LLMSkip }); ok {
+		return a.Skipped()
 	}
 	return nil
 }

@@ -421,3 +421,70 @@ func TestLLMPatchNotExecutedByDefault(t *testing.T) {
 		t.Fatalf("code %d err %s %+v", r.o.code, r.o.err, r.o.out.Classes)
 	}
 }
+
+const (
+	diffA = "--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,1 @@\n-import os\n x = 1\n"
+	diffB = "--- a/b.py\n+++ b/b.py\n@@ -1,2 +1,1 @@\n-import os\n x = 1\n"
+)
+
+func twoFiles() map[string]string {
+	return map[string]string{"a.py": appPy, "b.py": appPy, "app.py": "x = 1\n"}
+}
+
+func TestLLMBadClusterSkippedGoodApplied(t *testing.T) {
+	// Request 1 is a.py (good); request 2 is b.py (touches a protected file).
+	f := newFakeLLM(t, func(n int) string {
+		if n == 1 {
+			return diffA
+		}
+		return "--- a/engines.lock\n+++ b/engines.lock\n@@ -1 +1 @@\n-{}\n+{\"x\":1}\n"
+	})
+	r := runLLM(t, f, twoFiles(), llmConfig(f.srv.URL, ""), "llm")
+	cr := r.o.out.Classes[0]
+	if cr.Status != StatusAccepted || len(cr.Files) != 1 || cr.Files[0] != "a.py" || len(cr.Fixed) != 1 {
+		t.Fatalf("%+v", cr)
+	}
+	if len(cr.Skipped) != 1 || cr.Skipped[0].File != "b.py" || cr.Skipped[0].Reason == "" {
+		t.Fatalf("skipped %+v", cr.Skipped)
+	}
+	if len(cr.LLM) != 2 || cr.LLM[0].Outcome != LLMApplied || cr.LLM[1].Outcome != LLMRejected {
+		t.Fatalf("%+v", cr.LLM)
+	}
+	if f.count() != 2 {
+		t.Fatalf("reqs %d", f.count())
+	}
+}
+
+func TestLLMAllClustersSkippedRejected(t *testing.T) {
+	f := newFakeLLM(t, func(int) string { return "no diff here" })
+	r := runLLM(t, f, twoFiles(), llmConfig(f.srv.URL, ""), "llm")
+	cr := r.o.out.Classes[0]
+	if cr.Status != StatusRejected || cr.Patch != "" || len(cr.Skipped) != 2 ||
+		!strings.Contains(cr.Reason, "a.py") || !strings.Contains(cr.Reason, "b.py") {
+		t.Fatalf("%+v", cr)
+	}
+	if f.count() != 2 {
+		t.Fatalf("reqs %d", f.count())
+	}
+}
+
+func TestLLMAuthErrorStopsClass(t *testing.T) {
+	var n int
+	var mu sync.Mutex
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		n++
+		mu.Unlock()
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	f := &fakeLLM{srv: srv}
+	r := runLLM(t, f, twoFiles(), llmConfig(srv.URL, ""), "llm")
+	cr := r.o.out.Classes[0]
+	if cr.Status == StatusAccepted || len(cr.Skipped) != 0 || !strings.Contains(cr.Reason, "401") {
+		t.Fatalf("%+v", cr)
+	}
+	if n != 1 {
+		t.Fatalf("requests after auth failure: %d", n)
+	}
+}

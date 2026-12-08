@@ -55,6 +55,23 @@ var (
 	ErrUnexpectedStatus = errors.New("llm: unexpected HTTP status")
 )
 
+// StatusError is a non-2xx reply. It matches ErrUnexpectedStatus.
+type StatusError struct{ Code int }
+
+func (e *StatusError) Error() string   { return fmt.Sprintf("%s: %d", ErrUnexpectedStatus, e.Code) }
+func (e *StatusError) Is(t error) bool { return t == ErrUnexpectedStatus }
+
+// IsEndpointFatal reports whether err says every further request would fail
+// the same way: the key or deployment is refused (401, 403, 404) or the
+// endpoint answered with a redirect, which is never followed.
+func IsEndpointFatal(err error) bool {
+	var se *StatusError
+	if errors.As(err, &se) {
+		return se.Code == 401 || se.Code == 403 || se.Code == 404
+	}
+	return err != nil && strings.Contains(err.Error(), "redirect refused")
+}
+
 // IsCap reports whether err is one of the cap errors.
 func IsCap(err error) bool {
 	return errors.Is(err, ErrRequestCap) || errors.Is(err, ErrPromptTooLarge) || errors.Is(err, ErrCompletionCap)
@@ -216,7 +233,7 @@ func (c *Client) Complete(ctx context.Context, system, user string) (Result, err
 	}
 	res.ResponseSHA256 = sum(resp.Body)
 	if resp.Status < 200 || resp.Status > 299 {
-		return res, fmt.Errorf("%w: %d", ErrUnexpectedStatus, resp.Status)
+		return res, &StatusError{Code: resp.Status}
 	}
 	var cr chatResponse
 	if err := json.Unmarshal(resp.Body, &cr); err != nil || len(cr.Choices) == 0 {
