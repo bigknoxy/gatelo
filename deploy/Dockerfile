@@ -4,7 +4,8 @@
 FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS web
 WORKDIR /src/web
 # pnpm version comes from "packageManager" in web/package.json (corepack).
-RUN corepack enable
+# Node 25+ no longer bundles corepack, so install a pinned copy.
+RUN npm install -g corepack@0.37.0 && corepack enable
 COPY web/ ./
 RUN pnpm install --frozen-lockfile && pnpm build
 

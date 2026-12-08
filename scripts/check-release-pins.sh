@@ -31,7 +31,9 @@ files=(README.md action.yml docs/*.md)
 while IFS= read -r f; do files+=("$f"); done < <(find deploy -type f | sort)
 while IFS=: read -r f v; do
   grep -qxF -- "$v" <<<"$allow" || err "$f: version $v is not the pinned release $version and not in scripts/doc-version-allowlist"
-done < <(perl -nE 'say "$ARGV:$1" while /(?<![\d.])(v?\d+\.\d+\.\d+(?:-rc\.\d+)?)(?![\d]|\.\d)/g' "${files[@]}" | sort -u)
+# Digest-pinned base images (FROM name:tag@sha256:...) are kept current by
+# Dependabot and verified by digest, so their tags are not release versions.
+done < <(perl -nE 'next if /^\s*FROM\s+\S+\@sha256:[0-9a-f]{64}/i; say "$ARGV:$1" while /(?<![\d.])(v?\d+\.\d+\.\d+(?:-rc\.\d+)?)(?![\d]|\.\d)/g' "${files[@]}" | sort -u)
 
 # (b) Required sections.
 need() { grep -qE -- "$2" "$1" || err "$1: missing $3"; }
