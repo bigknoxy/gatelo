@@ -14,7 +14,7 @@ There is no Contributor License Agreement and none will be introduced. Copyright
 
 ## Build and test
 
-The repository is in an early phase and some of these paths may not exist yet. When they do:
+Build and test with:
 
 ```bash
 go build ./...

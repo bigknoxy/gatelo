@@ -1,5 +1,7 @@
 # Qualor verification and engine license table
 
+> Dated working notes (December 2026). Claims marked (U) or (I) are unverified; not a statement about any third-party product.
+
 > Research report gathered 2026-12-02 by a research agent using web sources. Kept verbatim as supporting material for `docs/implementation-plan.md`. Claims marked unverified there must be re-checked before they are relied on.
 
 # Qualor and engine license verification (as of 2026-12-02)

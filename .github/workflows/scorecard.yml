@@ -1,7 +1,6 @@
 name: scorecard
-# OpenSSF Scorecard. The repository is private, so results are not published to
-# the public API and code scanning upload is unavailable: the SARIF is kept as a
-# workflow artifact instead.
+# OpenSSF Scorecard. Results are published to the public API (needs id-token);
+# the SARIF is also kept as a workflow artifact.
 on:
   schedule:
     - cron: "17 4 * * 1"
@@ -22,6 +21,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      id-token: write
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -33,7 +33,7 @@ jobs:
         with:
           results_file: scorecard.sarif
           results_format: sarif
-          publish_results: false
+          publish_results: true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: scorecard-sarif
