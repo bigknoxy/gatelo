@@ -1,11 +1,16 @@
 version: 2
 # Weekly updates for every pinned dependency. Dependabot keeps the "# vX.Y.Z"
 # comment next to a SHA-pinned action in step with the new SHA.
+# cooldown waits a week before proposing a new release (security updates are
+# not delayed), so a compromised upstream release has time to be caught.
+# CI action and base-image bumps do not change the released binaries, so they
+# carry release:skip; Go and web dependency bumps still cut a patch release.
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule: { interval: weekly }
     commit-message: { prefix: "Update" }
+    cooldown: { default-days: 7 }
     groups:
       go-minor-patch:
         update-types: [minor, patch]
@@ -14,6 +19,8 @@ updates:
     directory: /
     schedule: { interval: weekly }
     commit-message: { prefix: "Update" }
+    labels: [dependencies, release:skip]
+    cooldown: { default-days: 7 }
     groups:
       actions-minor-patch:
         update-types: [minor, patch]
@@ -22,6 +29,7 @@ updates:
     directory: /web
     schedule: { interval: weekly }
     commit-message: { prefix: "Update" }
+    cooldown: { default-days: 7 }
     groups:
       web-minor-patch:
         update-types: [minor, patch]
@@ -30,6 +38,8 @@ updates:
     directory: /deploy
     schedule: { interval: weekly }
     commit-message: { prefix: "Update" }
+    labels: [dependencies, release:skip]
+    cooldown: { default-days: 7 }
     groups:
       docker-minor-patch:
         update-types: [minor, patch]

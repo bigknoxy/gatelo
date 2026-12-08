@@ -268,7 +268,9 @@ Every pull request and every push to `main` runs:
 
 Every workflow starts with no token permissions and each job asks for only what it uses, checkouts
 do not keep the token, jobs have time limits, actions and container images are pinned by digest,
-and Dependabot proposes updates weekly. No repository secret is needed: jobs use `GITHUB_TOKEN`,
+and Dependabot proposes updates weekly, after a 7-day cooldown (security updates are not delayed).
+Action and base-image bumps are labelled `release:skip`; Go and web dependency bumps cut a patch
+release. No repository secret is needed: jobs use `GITHUB_TOKEN`,
 and the release uses the workflow's OIDC token only for signing and provenance.
 
 ### Releases
