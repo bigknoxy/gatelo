@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prints GitHub step outputs saying which CI jobs a change needs:
 #   cross   macOS/Windows tests       go      lint, reproducible build, Go tests
+# A web/ change runs the Go jobs too (embedded); only cross-OS tests are skipped.
 #   web     web tests and build       docker  container build
 # Only pull requests are filtered; every other event (push to main, the
 # weekly schedule, manual runs) gets everything. Unknown paths count as code,
@@ -19,8 +20,12 @@ cross=false go=false web=false docker=false
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   case "$f" in
+    # Go sources and anything tests read come first, so no later pattern
+    # (docs/*, web/*, *.md) can hide them.
+    *.go|go.mod|go.sum|*/testdata/*) cross=true; go=true; docker=true ;;
     *.md|docs/*|LICENSE|.github/dependabot.yml|.github/ISSUE_TEMPLATE/*) ;;
-    web/*) web=true; docker=true ;;
+    # web/ is embedded into the Go binary (web/embed.go), so Go jobs run too.
+    web/*) web=true; go=true; docker=true ;;
     deploy/*) docker=true ;;
     .github/workflows/*|action.yml)
       # Workflow edits by a person may change how tests run on each OS; the
