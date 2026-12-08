@@ -1,41 +1,161 @@
 name: release
-# Builds the gatelo CLI for every supported platform when a v* tag is pushed and
-# attaches the binaries and SHA256SUMS to a GitHub release. A tag with a
-# pre-release suffix (v1.2.3-rc.1) makes a pre-release.
+# Builds the gatelo CLI for every supported platform and publishes the binaries,
+# SHA256SUMS and an SPDX SBOM as a GitHub release. A tag with a pre-release
+# suffix (v1.2.3-rc.1) makes a pre-release.
+#
+# Two ways in:
+#   - a v* tag pushed by a person (push: tags);
+#   - auto-release.yml calling this workflow after it tags main. A tag pushed
+#     with GITHUB_TOKEN does not start other workflows, so the push trigger
+#     never fires for automated tags and the call is needed.
+#
+# The build job holds only contents: read. Only the publish job can write, and
+# it runs no project code: it checks the downloaded files against SHA256SUMS,
+# attests and signs them, and uploads them.
 on:
   push:
     tags: ["v*"]
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag to build and publish, for example v1.2.3
+        type: string
+        required: true
+      notes:
+        description: Release notes (markdown). The reproducibility note is always added.
+        type: string
+        required: false
+        default: ""
+    outputs:
+      sha256sums:
+        description: SHA-256 of the release's SHA256SUMS file
+        value: ${{ jobs.publish.outputs.sha256sums }}
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  GOFLAGS: -mod=readonly
+  GOTOOLCHAIN: local
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
-      contents: write
+      contents: read
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - name: Check tag format
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "bad tag '$TAG'"; exit 1; }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
           cache: false
-      - run: go test -count=1 ./cmd/... ./internal/scanner/...
+      - run: go mod verify
+      - run: scripts/check-release-pins.sh
+      - run: go test -race -count=1 ./...
       - name: Build
-        run: scripts/build-release.sh "$GITHUB_REF_NAME" dist
+        run: scripts/build-release.sh "$TAG" dist
+      - name: Rebuild from a clean cache and compare
+        run: |
+          set -euo pipefail
+          go clean -cache
+          scripts/build-release.sh "$TAG" "$RUNNER_TEMP/dist2"
+          cmp dist/SHA256SUMS "$RUNNER_TEMP/dist2/SHA256SUMS"
       - name: Smoke test
         run: |
           set -euo pipefail
           out="$(dist/gatelo-linux-amd64 version)"
           echo "$out"
-          grep -qx "gatelo version $GITHUB_REF_NAME" <<<"$out"
+          grep -qx "gatelo version $TAG" <<<"$out"
+      # The SBOM is written after SHA256SUMS, so it is not one of the checksummed
+      # binaries; its name ends in .spdx.json and the publish job checks it separately.
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/gatelo-${{ env.TAG }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the release
+      id-token: write # keyless signing and provenance only
+      attestations: write
+    outputs:
+      sha256sums: ${{ steps.sums.outputs.sha256sums }}
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      NOTES: ${{ inputs.notes }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist
+          path: dist
+      - name: Check files against SHA256SUMS
+        id: sums
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          echo "sha256sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      # Build provenance needs GitHub Enterprise Cloud on a private repository,
+      # so it runs once the repository is public.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: github.event.repository.visibility == 'public'
+        with:
+          subject-path: dist/gatelo-*
+      # Keyless signing writes the repository and workflow identity to the public
+      # Sigstore log, so it is opt-in: set the repository variable
+      # GATELO_COSIGN_SIGN to "true" to turn it on.
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: vars.GATELO_COSIGN_SIGN == 'true'
+      - name: Sign SHA256SUMS
+        if: vars.GATELO_COSIGN_SIGN == 'true'
+        run: cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           pre=()
-          case "$GITHUB_REF_NAME" in *-*) pre=(--prerelease) ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag "${pre[@]}" \
-            --title "gatelo $GITHUB_REF_NAME" \
-            --notes "Binaries are reproducible: run scripts/build-release.sh $GITHUB_REF_NAME on this tag with the Go version in go.mod and compare SHA256SUMS."
+          case "$TAG" in *-*) pre=(--prerelease) ;; esac
+          {
+            if [ -n "$NOTES" ]; then printf '%s\n\n' "$NOTES"; fi
+            echo "Binaries are reproducible: run scripts/build-release.sh $TAG on this tag with the Go version in go.mod and compare SHA256SUMS."
+            echo
+            echo "Verify a download with \`sha256sum -c SHA256SUMS --ignore-missing\`. See the README section \"Verifying a release\" for signature and provenance checks."
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" dist/* --repo "$REPO" --verify-tag "${pre[@]}" \
+            --title "gatelo $TAG" --notes-file "$RUNNER_TEMP/notes.md"
