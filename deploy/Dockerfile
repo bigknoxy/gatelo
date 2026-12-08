@@ -5,7 +5,8 @@ FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4
 WORKDIR /src/web
 # pnpm version comes from "packageManager" in web/package.json (corepack).
 # Node 25+ no longer bundles corepack, so install a pinned copy.
-RUN npm install -g corepack@0.37.0 && corepack enable
+RUN rm -f /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+ && npm install -g corepack@0.37.0 && corepack enable
 COPY web/ ./
 RUN pnpm install --frozen-lockfile && pnpm build
 
