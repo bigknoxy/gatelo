@@ -295,7 +295,8 @@ by hand still runs `release.yml`.
 ### Verifying a release
 
 1. Check the download against the checksums:
-   `sha256sum -c SHA256SUMS --ignore-missing`. To pin a release, pin the SHA-256 of `SHA256SUMS`
+   `sha256sum -c SHA256SUMS --ignore-missing`. `SHA256SUMS` also lists the SPDX SBOM, so the
+   signature below covers it too. To pin a release, pin the SHA-256 of `SHA256SUMS`
    itself (see [docs/ci-rollout.md](docs/ci-rollout.md)).
 2. If the release has `SHA256SUMS.sigstore.json` (keyless signing is opt-in, see below), check
    the signature:
@@ -309,7 +310,8 @@ by hand still runs `release.yml`.
 3. Once the repository is public, each binary also has SLSA build provenance:
    `gh attestation verify gatelo-linux-amd64 --repo <owner>/<repo>`.
 4. Rebuild it yourself: check out the tag, run `scripts/build-release.sh <tag> dist` with the Go
-   version in `go.mod`, and compare `dist/SHA256SUMS` with the published one.
+   version in `go.mod`, and compare `dist/SHA256SUMS` with the published one. The published file
+   has one extra last line, the SBOM's checksum; every binary line must match.
 
 Keyless signing writes the repository and workflow name to Sigstore's public transparency log, so
 it is off while the repository is private. Set the repository variable `GATELO_COSIGN_SIGN` to
