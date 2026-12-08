@@ -1,0 +1,6 @@
+# zizmor configuration. self-repository suggests the "$/" form for local
+# actions and reusable workflows; actionlint does not accept that form yet, so
+# the "./" form stays.
+rules:
+  self-repository:
+    disable: true

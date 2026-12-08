@@ -4,16 +4,30 @@ on:
     branches: [main]
   pull_request:
 
-permissions:
-  contents: read
+# No default token permissions; each job asks for what it uses.
+permissions: {}
 
-# TODO: pin actions by full commit SHA (SHAs not verified offline); major tags used for now.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOFLAGS: -mod=readonly
+  GOTOOLCHAIN: local
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   go:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
     services:
       postgres:
-        image: postgres:17.2
+        image: postgres:17.2@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3
         env:
           POSTGRES_PASSWORD: test
           POSTGRES_DB: gatelo_test
@@ -24,7 +38,13 @@ jobs:
     env:
       GATELO_TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/gatelo_test?sslmode=disable
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0 # the docs-drift check reads file history
+          persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
@@ -33,21 +53,140 @@ jobs:
           out="$(gofmt -l cmd internal web/embed.go)"
           if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
       - run: go vet ./...
-      - run: scripts/check-release-pins.sh
+      - name: Docs drift and release pins
+        env:
+          CHECK_DOC_DATES: ${{ github.event_name == 'pull_request' && '1' || '' }}
+        run: scripts/check-release-pins.sh
+      - run: scripts/next-version_test.sh
       - run: go test -race -count=1 ./...
       - name: store tests must not be skipped
         run: |
           go test -count=1 -v ./internal/store/ | tee store.log
           if grep -q -- '--- SKIP' store.log; then echo "store tests skipped"; exit 1; fi
+
+  test-cross:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        if: runner.os == 'Linux'
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      # No GATELO_TEST_DATABASE_URL here: the store tests skip; the go job runs them on postgres.
+      - run: go test -race -count=1 ./...
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - run: go mod verify
+      - run: go mod tidy -diff
+      # Tools run at exact module versions; GOFLAGS is cleared so -mod=readonly
+      # does not apply to the tool's own module resolution.
+      - name: govulncheck
+        run: GOFLAGS='' go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - name: staticcheck
+        run: GOFLAGS='' go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      # Excluded gosec rules, reviewed: G204/G304 flag every engine launch and
+      # file read, which a scanner does by design (paths go through os.Root);
+      # G301/G302 flag the exec bits extracted engine binaries need; G104 flags
+      # best-effort cleanup. spikes/ is throwaway research code.
+      - name: gosec
+        run: GOFLAGS='' go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 -exclude-generated -exclude-dir=spikes -exclude=G104,G204,G301,G302,G304 -quiet ./...
+
+  workflow-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - name: actionlint
+        run: GOFLAGS='' go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: zizmor
+        run: pipx run zizmor==1.33.1 --offline --min-severity low .github/workflows action.yml
+
+  reproducible:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build twice and compare
+        run: |
+          set -euo pipefail
+          scripts/build-release.sh v0.0.0-ci "$RUNNER_TEMP/dist1"
+          go clean -cache
+          scripts/build-release.sh v0.0.0-ci "$RUNNER_TEMP/dist2"
+          cmp "$RUNNER_TEMP/dist1/SHA256SUMS" "$RUNNER_TEMP/dist2/SHA256SUMS"
+
   docker:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - run: docker build -f deploy/Dockerfile .
+
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           package_json_file: web/package.json
@@ -62,3 +201,18 @@ jobs:
         working-directory: web
       - run: pnpm build
         working-directory: web
+
+  # The one check to read before merging: green only if every job above passed.
+  ci-ok:
+    if: always()
+    needs: [go, test-cross, lint, workflow-lint, reproducible, docker, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: All jobs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || exit 1; done
