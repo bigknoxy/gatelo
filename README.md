@@ -459,7 +459,7 @@ For each accepted class, `--open-pr` commits the verified patch in the fix workt
 `gatelo/fix-<class>-<shortkeyhash>` (based on the exact HEAD commit that was verified) and opens one
 **draft** PR. It never merges, approves, reviews, votes, sets auto-merge or auto-complete, and never
 force-pushes. If the branch already exists on the remote the class is skipped with reason `branch exists`.
-If an open PR from that branch exists and carries gatelo's hidden marker, only its body is updated.
+If an open PR from that branch exists, carries gatelo's hidden marker, was opened by the identity of the token in use and has its head in this repository (no fork), only its body is updated. Any other open PR on that branch name is left alone, nothing is pushed, and the class fails (exit `2`) naming the PR.
 Secret-engine classes (for example gitleaks) are refused. Cannot be combined with `--dry-run`.
 
 The PR body is an audit record: finding keys, class, fixer and engine versions, verify and test results,

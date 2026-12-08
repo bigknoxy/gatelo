@@ -269,14 +269,31 @@ func (r *runner) publish1(ctx context.Context, wt *worktree, c Class, t Target, 
 		return fail("%v", err)
 	}
 
-	// An open PR from our branch: refresh its body, push nothing.
+	// An open PR from our branch: refresh its body, push nothing. It is ours
+	// only if it carries the marker, was made by the token's own identity and
+	// has its head in this repository. Anything else on this branch name is
+	// left alone and fails the run for a human to look at.
 	ex, err := s.api.FindOpen(ctx, branch)
 	if err != nil {
 		return fail("looking for an open PR: %v", err)
 	}
 	if ex != nil {
+		refuse := func(why string) PRResult {
+			return PRResult{Status: PRFailed, ID: ex.ID, URL: ex.URL, Branch: branch,
+				Reason: fmt.Sprintf("open PR %s on branch %s is not ours (%s); not updated and nothing pushed, a person must review it", ex.ID, branch, why)}
+		}
 		if !strings.Contains(ex.Body, prMarker(name, hash)) {
-			return PRResult{Status: PRSkipped, ID: ex.ID, URL: ex.URL, Branch: branch, Reason: "an open PR from this branch exists but was not opened by gatelo"}
+			return refuse("no gatelo marker in its body")
+		}
+		if ex.Fork {
+			return refuse("its head is not a branch of this repository")
+		}
+		me, err := s.api.Whoami(ctx)
+		if err != nil {
+			return fail("open PR %s exists on branch %s; could not read the token's identity to check its author: %v", ex.ID, branch, err)
+		}
+		if !ex.Author.same(me) {
+			return refuse("its author is not the identity of the token in use")
 		}
 		if err := s.api.Update(ctx, ex.ID, title, body); err != nil {
 			return fail("updating PR %s: %v", ex.ID, err)

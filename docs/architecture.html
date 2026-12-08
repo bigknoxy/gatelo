@@ -137,7 +137,8 @@ flowchart TD
   tst --> acc(["Accepted: fix-class.patch, keys fixed, diff stats"])
   acc -- "--open-pr" --> pr1{"Secret class? Open PR from our marker?"}
   pr1 -- "secret class" --> skip(["Refused"])
-  pr1 -- "marker PR exists" --> upd(["PATCH body only"])
+  pr1 -- "open PR: marker, our author, same repo" --> upd(["PATCH body only"])
+  pr1 -- "open PR fails a check" --> pf(["Failed: PR number named, no push"])
   pr1 --> br{"Remote branch gatelo/fix-class-hash exists?"}
   br -- yes --> skip2(["Skipped: branch exists"])
   br -- no --> push["Commit in worktree, git push (token in env only, no force)"]

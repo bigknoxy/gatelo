@@ -32,6 +32,7 @@ type host struct {
 	patches []map[string]any
 	open    []map[string]any // list response
 	postErr int
+	noUser  bool // GET /user refused, as for an Actions job token
 }
 
 func newHost(t *testing.T, kind string) *host {
@@ -66,6 +67,15 @@ func (h *host) serve(kind string) http.HandlerFunc {
 		switch {
 		case kind == "github" && line == "GET /repos/o/r":
 			io.WriteString(w, `{"default_branch":"trunk"}`)
+		case kind == "github" && line == "GET /user":
+			if h.noUser {
+				w.WriteHeader(403)
+				io.WriteString(w, `{"message":"Resource not accessible by integration"}`)
+				return
+			}
+			io.WriteString(w, `{"id":100,"login":"gatelo-bot"}`)
+		case kind == "ado" && line == "GET /_apis/connectionData":
+			io.WriteString(w, `{"authenticatedUser":{"id":"ado-me"}}`)
 		case kind == "github" && line == "GET /repos/o/r/pulls":
 			json.NewEncoder(w).Encode(h.open)
 		case kind == "github" && line == "POST /repos/o/r/pulls":
@@ -281,7 +291,7 @@ func TestOpenPRDedupUpdatesBody(t *testing.T) {
 	o := e.run(t, "github")
 	br := o.out.Classes[0].PR.Branch
 	marker := "<!-- gatelo-fix:ruff:" + strings.TrimPrefix(br, "gatelo/fix-ruff-") + " -->"
-	h.open = []map[string]any{{"number": 7, "html_url": "https://github.com/o/r/pull/7", "body": "old\n" + marker, "head": map[string]any{"ref": br, "repo": map[string]any{"full_name": "o/r"}}}}
+	h.open = []map[string]any{{"number": 7, "html_url": "https://github.com/o/r/pull/7", "body": "old\n" + marker, "user": map[string]any{"id": 100, "login": "gatelo-bot"}, "head": map[string]any{"ref": br, "repo": map[string]any{"full_name": "o/r"}}}}
 	h.posts = nil
 	pushes := countCmds(e.x, "push")
 	o = e.run(t, "github")
@@ -298,11 +308,72 @@ func TestOpenPRDedupUpdatesBody(t *testing.T) {
 	if b, _ := h.patches[0]["body"].(string); !strings.Contains(b, marker) {
 		t.Fatalf("patched body %q", b)
 	}
-	// A foreign PR from the same branch name is not touched.
+	// A PR without our marker is not touched and fails the run.
 	h.open[0]["body"] = "someone else's"
 	h.patches = nil
-	c = e.run(t, "github").out.Classes[0]
-	if c.PR.Status != PRSkipped || len(h.patches) != 0 || !strings.Contains(c.PR.Reason, "not opened by gatelo") {
+	pushes = countCmds(e.x, "push")
+	o = e.run(t, "github")
+	c = o.out.Classes[0]
+	if o.code != 2 || c.PR.Status != PRFailed || len(h.patches) != 0 || countCmds(e.x, "push") != pushes ||
+		!strings.Contains(c.PR.Reason, "open PR 7") || !strings.Contains(c.PR.Reason, "no gatelo marker") {
+		t.Fatalf("%d %+v", o.code, c.PR)
+	}
+}
+
+// A PR that carries the marker but was made by someone else, or from a fork,
+// is never updated and nothing is pushed; the run fails naming the PR.
+func TestOpenPRForeignPRRefused(t *testing.T) {
+	h := newHost(t, "github")
+	e := setupPR(t, "https://github.com/o/r.git")
+	e.d.Getenv = ghGetenv(h)
+	br := e.run(t, "github").out.Classes[0].PR.Branch
+	marker := "<!-- gatelo-fix:ruff:" + strings.TrimPrefix(br, "gatelo/fix-ruff-") + " -->"
+	mk := func(user map[string]any, repo string) {
+		h.open = []map[string]any{{"number": 7, "html_url": "https://github.com/o/r/pull/7", "body": marker, "user": user,
+			"head": map[string]any{"ref": br, "repo": map[string]any{"full_name": repo}}}}
+	}
+	cases := []struct {
+		name, want string
+		user       map[string]any
+		repo       string
+	}{
+		{"author mismatch", "author", map[string]any{"id": 200, "login": "gatelo-bot"}, "o/r"},
+		{"fork head", "head is not a branch", map[string]any{"id": 100, "login": "gatelo-bot"}, "o/r-fork"},
+		{"no author", "author", nil, "o/r"},
+	}
+	for _, tc := range cases {
+		mk(tc.user, tc.repo)
+		h.posts, h.patches = nil, nil
+		pushes := countCmds(e.x, "push")
+		o := e.run(t, "github")
+		c := o.out.Classes[0]
+		if o.code != 2 || c.PR == nil || c.PR.Status != PRFailed || len(h.patches) != 0 || len(h.posts) != 0 ||
+			countCmds(e.x, "push") != pushes || !strings.Contains(c.PR.Reason, "PR 7") || !strings.Contains(c.PR.Reason, tc.want) {
+			t.Fatalf("%s: %d %+v", tc.name, o.code, c.PR)
+		}
+	}
+}
+
+// An Actions job token cannot call GET /user: it acts as the Actions bot.
+func TestOpenPRActionsTokenIdentity(t *testing.T) {
+	h := newHost(t, "github")
+	h.noUser = true
+	e := setupPR(t, "https://github.com/o/r.git")
+	e.d.Getenv = ghGetenv(h)
+	br := e.run(t, "github").out.Classes[0].PR.Branch
+	marker := "<!-- gatelo-fix:ruff:" + strings.TrimPrefix(br, "gatelo/fix-ruff-") + " -->"
+	pr := func(user map[string]any) {
+		h.open = []map[string]any{{"number": 7, "html_url": "https://github.com/o/r/pull/7", "body": marker, "user": user,
+			"head": map[string]any{"ref": br, "repo": map[string]any{"full_name": "o/r"}}}}
+	}
+	pr(map[string]any{"id": 41898282, "login": "github-actions[bot]", "type": "Bot"})
+	h.patches = nil
+	if c := e.run(t, "github").out.Classes[0]; c.PR.Status != PRUpdated || len(h.patches) != 1 {
+		t.Fatalf("%+v", c.PR)
+	}
+	pr(map[string]any{"id": 5, "login": "github-actions[bot]", "type": "User"})
+	h.patches = nil
+	if c := e.run(t, "github").out.Classes[0]; c.PR.Status != PRFailed || len(h.patches) != 0 {
 		t.Fatalf("%+v", c.PR)
 	}
 }
@@ -383,7 +454,7 @@ func TestOpenPRAdoDraftNoAutoComplete(t *testing.T) {
 
 	// Dedup path on ADO.
 	br := c.PR.Branch
-	h.open = []map[string]any{{"pullRequestId": 5, "sourceRefName": "refs/heads/" + br, "description": prMarker("ruff", strings.TrimPrefix(br, "gatelo/fix-ruff-"))}}
+	h.open = []map[string]any{{"pullRequestId": 5, "sourceRefName": "refs/heads/" + br, "description": prMarker("ruff", strings.TrimPrefix(br, "gatelo/fix-ruff-")), "createdBy": map[string]any{"id": "ado-me"}}}
 	h.posts = nil
 	c = e.run(t, "ado").out.Classes[0]
 	if c.PR.Status != PRUpdated || len(h.posts) != 0 || len(h.patches) != 1 {
@@ -391,6 +462,17 @@ func TestOpenPRAdoDraftNoAutoComplete(t *testing.T) {
 	}
 	if _, has := h.patches[0]["isDraft"]; has {
 		t.Fatal("update must not change draft state")
+	}
+	// Another author, or a fork source, is refused.
+	h.patches = nil
+	h.open[0]["createdBy"] = map[string]any{"id": "someone-else"}
+	if c = e.run(t, "ado").out.Classes[0]; c.PR.Status != PRFailed || len(h.patches) != 0 || !strings.Contains(c.PR.Reason, "author") {
+		t.Fatalf("%+v", c.PR)
+	}
+	h.open[0]["createdBy"] = map[string]any{"id": "ado-me"}
+	h.open[0]["forkSource"] = map[string]any{"name": "refs/heads/x"}
+	if c = e.run(t, "ado").out.Classes[0]; c.PR.Status != PRFailed || len(h.patches) != 0 || !strings.Contains(c.PR.Reason, "head is not a branch") {
+		t.Fatalf("%+v", c.PR)
 	}
 }
 
@@ -598,22 +680,6 @@ fix:
 
 // A fork PR with the same owner and branch name and a copied marker is not
 // treated as ours.
-func TestOpenPRForkWithMarkerNotUpdated(t *testing.T) {
-	h := newHost(t, "github")
-	e := setupPR(t, "https://github.com/o/r.git")
-	e.d.Getenv = ghGetenv(h)
-	first := e.run(t, "github")
-	br := first.out.Classes[0].PR.Branch
-	gitIn(t, e.bare, "branch", "-D", br)
-	marker := "<!-- gatelo-fix:ruff:" + strings.TrimPrefix(br, "gatelo/fix-ruff-") + " -->"
-	h.open = []map[string]any{{"number": 9, "html_url": "https://github.com/o/r/pull/9", "body": marker, "head": map[string]any{"ref": br, "repo": map[string]any{"full_name": "o/r-fork"}}}}
-	h.posts, h.patches = nil, nil
-	c := e.run(t, "github").out.Classes[0]
-	if len(h.patches) != 0 || c.PR == nil || c.PR.Status != PRCreated {
-		t.Fatalf("fork PR treated as ours: patches %d %+v", len(h.patches), c.PR)
-	}
-}
-
 // A test command that rewrites the push URL through repository config makes
 // publishing fail closed: no credential is sent and nothing is pushed.
 func TestOpenPRInsteadOfInjectionFailsClosed(t *testing.T) {
