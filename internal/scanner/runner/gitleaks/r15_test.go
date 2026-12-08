@@ -39,7 +39,7 @@ func TestR15_GitleaksArgvPinned(t *testing.T) {
 		"--redact=100",
 		"--ignore-gitleaks-allow",
 		"--config",
-		"/tmp/gitleaks.toml",
+		filepath.Join("/tmp", "gitleaks.toml"), // the adapter joins with the OS separator
 		"--exit-code",
 		"0",
 		"--report-format",

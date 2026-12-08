@@ -3,10 +3,30 @@ package newcode
 import (
 	"context"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
+
+// portableNames drops, on Windows only, the names that cannot be a Windows file
+// name or be passed to git on its command line: control characters, the
+// characters Windows reserves, and bytes that are not UTF-8 (a Windows command
+// line is UTF-16). Git for Windows leaves such paths out of the index, so the
+// test could not see them there. Elsewhere every name is kept.
+func portableNames(names []string) []string {
+	if runtime.GOOS != "windows" {
+		return names
+	}
+	var out []string
+	for _, n := range names {
+		if utf8.ValidString(n) && !strings.ContainsAny(n, "\t\n\r\"*?:<>|") {
+			out = append(out, n)
+		}
+	}
+	return out
+}
 
 const modHead = "diff --git a/a b/a\nindex 1111111..2222222 100644\n--- a/a\n+++ b/a\n"
 
@@ -272,6 +292,7 @@ func TestComputeManyTypeChanges(t *testing.T) {
 	needGit(t)
 	dir := newRepo(t)
 	names := []string{"*", "?", "[a]", "a", ":(top)x", ":!a", "-x", "--", "tab\there", "nl\nhere", "bad\xff", "q\" '"}
+	names = portableNames(names)
 	for i := range 90 {
 		names = append(names, strings.Repeat("n", 200)+strconv.Itoa(i))
 	}
@@ -302,6 +323,10 @@ func TestComputeOddPathsCounted(t *testing.T) {
 			dir := t.TempDir()
 			git(t, dir, "init", "-q", "-b", "main", "--object-format="+format)
 			names := []string{"has space", "tab\there", "nl\nhere", "q\"uote'", "bad\xff\xfe", "1\t2\t3", "-\t-\tx"}
+			renameFrom, renameTo := "from\t\n\xff", "to \"\n\t\xfe"
+			if runtime.GOOS == "windows" {
+				names, renameFrom, renameTo = portableNames(names), "from x", "to y"
+			}
 			a := numbered(10, "line")
 			changed := strings.Replace(strings.Replace(a, "line2\n", "two\n", 1), "line8\n", "eight\nmore\n", 1)
 			var before, after []entry
@@ -311,8 +336,8 @@ func TestComputeOddPathsCounted(t *testing.T) {
 			}
 			// A rename with an edit between unusual names.
 			big := numbered(30, "keep")
-			before = append(before, file("from\t\n\xff", big))
-			after = append(after, file("to \"\n\t\xfe", big+"z\n"))
+			before = append(before, file(renameFrom, big))
+			after = append(after, file(renameTo, big+"z\n"))
 			base := commitEntries(t, dir, before)
 			head := commitEntries(t, dir, after)
 			res := compute(t, Options{Dir: dir, Base: base, Head: head})
@@ -321,7 +346,7 @@ func TestComputeOddPathsCounted(t *testing.T) {
 					t.Errorf("%q: lines = %v", n, got)
 				}
 			}
-			if got := linesOf(res.Lines, "to \"\n\t\xfe"); !reflect.DeepEqual(got, []int{31}) {
+			if got := linesOf(res.Lines, renameTo); !reflect.DeepEqual(got, []int{31}) {
 				t.Errorf("rename: lines = %v", got)
 			}
 		})
@@ -338,11 +363,11 @@ func TestComputeCountsFilesGitCallsBinary(t *testing.T) {
 			dir := t.TempDir()
 			git(t, dir, "init", "-q", "-b", "main", "--object-format="+format)
 			write(t, dir, ".gitattributes", "* binary\n")
-			write(t, dir, "nul", "a\x00\nb\n")
+			write(t, dir, "nulbyte", "a\x00\nb\n")
 			write(t, dir, "txt", "a\nb\n")
 			write(t, dir, "moved", numbered(30, "keep\x00"))
 			base := commit(t, dir, "base")
-			write(t, dir, "nul", "a\x00\nc\n")
+			write(t, dir, "nulbyte", "a\x00\nc\n")
 			write(t, dir, "txt", "a\nc\n")
 			git(t, dir, "mv", "moved", "moved2")
 			write(t, dir, "moved2", numbered(30, "keep\x00")+"z\n")
@@ -356,7 +381,7 @@ func TestComputeCountsFilesGitCallsBinary(t *testing.T) {
 
 			for _, h := range []string{head, ""} {
 				res := compute(t, Options{Dir: dir, Base: base, Head: h})
-				for p, want := range map[string][]int{"nul": {2}, "txt": {2}, "moved2": {31}} {
+				for p, want := range map[string][]int{"nulbyte": {2}, "txt": {2}, "moved2": {31}} {
 					if got := linesOf(res.Lines, p); !reflect.DeepEqual(got, want) {
 						t.Errorf("head %q, %s: lines = %v, want %v", h, p, got, want)
 					}
@@ -364,10 +389,10 @@ func TestComputeCountsFilesGitCallsBinary(t *testing.T) {
 			}
 
 			// .git/info/attributes is not read by git.
-			write(t, dir, ".git/info/attributes", "txt binary\nnul -diff\n")
+			write(t, dir, ".git/info/attributes", "txt binary\nnulbyte -diff\n")
 			for _, h := range []string{head, ""} {
 				res := compute(t, Options{Dir: dir, Base: base, Head: h})
-				for p, want := range map[string][]int{"nul": {2}, "txt": {2}, "moved2": {31}} {
+				for p, want := range map[string][]int{"nulbyte": {2}, "txt": {2}, "moved2": {31}} {
 					if got := linesOf(res.Lines, p); !reflect.DeepEqual(got, want) {
 						t.Errorf("info/attributes, head %q, %s: lines = %v, want %v", h, p, got, want)
 					}

@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 )
 
@@ -25,10 +26,10 @@ func TestManifestContents(t *testing.T) {
 	for _, e := range mf.Entries {
 		byPath[e.Path] = e
 	}
-	if e := byPath["bin/tool"]; e.Type != "file" || e.Size != 3 || e.SHA256 != sum([]byte("abc")) || e.Mode != 0o755 {
+	if e := byPath["bin/tool"]; e.Type != "file" || e.Size != 3 || e.SHA256 != sum([]byte("abc")) || e.Mode != uint32(wantPerm(0o755)) {
 		t.Errorf("bin/tool: %+v", e)
 	}
-	if e := byPath["l"]; e.Type != "symlink" || e.Target != "bin/tool" {
+	if e := byPath["l"]; e.Type != "symlink" || e.Target != filepath.FromSlash("bin/tool") { // as os.Readlink reports it
 		t.Errorf("l: %+v", e)
 	}
 	if e := byPath["bin"]; e.Type != "dir" {

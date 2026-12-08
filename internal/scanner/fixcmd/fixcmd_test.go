@@ -212,6 +212,7 @@ func TestStaleSARIFRejects(t *testing.T) {
 }
 
 func TestNoChangeRejects(t *testing.T) {
+	skipWithoutShebang(t)
 	repo := newRepo(t, map[string]string{"a.py": "import os\n"})
 	sarifPath := writeSARIF(t, repo, fakeScan)
 	exe := filepath.Join(t.TempDir(), "noop")
@@ -224,6 +225,7 @@ func TestNoChangeRejects(t *testing.T) {
 }
 
 func TestFixerFailureRejects(t *testing.T) {
+	skipWithoutShebang(t)
 	repo := newRepo(t, map[string]string{"a.py": "import os\n"})
 	sarifPath := writeSARIF(t, repo, fakeScan)
 	exe := filepath.Join(t.TempDir(), "bad")

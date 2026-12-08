@@ -39,6 +39,10 @@ func newRepo(t *testing.T, files map[string]string) string {
 		t.Fatal(err)
 	}
 	gitIn(t, dir, "init", "-q", "-b", "main")
+	// The code under test runs git with the machine's own configuration. On
+	// Windows that usually converts line endings to CRLF on checkout, so a
+	// worktree would not hold the bytes that were committed.
+	gitIn(t, dir, "config", "core.autocrlf", "false")
 	for name, body := range files {
 		p := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -69,6 +73,7 @@ func fakeScan(ctx context.Context, engines []string, root string) ([]model.Findi
 		b, _ := os.ReadFile(p)
 		rel, _ := filepath.Rel(root, p)
 		for i, l := range strings.Split(string(b), "\n") {
+			l = strings.TrimSuffix(l, "\r")
 			if l == "import os" {
 				out = append(out, model.Finding{EngineID: "ruff", EngineRuleID: "F401", Location: model.Location{Path: filepath.ToSlash(rel), StartLine: i + 1},
 					LineHash: "h-os", Message: "unused", Severity: model.SeverityMinor})
@@ -83,12 +88,20 @@ func fakeScan(ctx context.Context, engines []string, root string) ([]model.Findi
 	return out, err
 }
 
+// skipWithoutShebang skips a test whose fake tool is a #!/bin/sh script, which
+// Windows cannot execute directly. Only the fake fixer is out of reach there:
+// the checks that read the fixer's result run on every platform.
+func skipWithoutShebang(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a #!/bin/sh executable")
+	}
+}
+
 // fakeRuffScript removes "import os" lines from the files after "--".
 func fakeRuffScript(t *testing.T) string {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("needs sh")
-	}
+	skipWithoutShebang(t)
 	p := filepath.Join(t.TempDir(), "ruff")
 	body := `#!/bin/sh
 echo "$@" > "$0.args"

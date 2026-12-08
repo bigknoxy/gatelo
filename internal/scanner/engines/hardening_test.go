@@ -288,7 +288,7 @@ func TestZipEntryKinds(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(root, "emptydir")); err != nil || !fi.IsDir() {
 		t.Errorf("directory entry: %v %v", fi, err)
 	}
-	if tgt, err := os.Readlink(filepath.Join(root, "link")); err != nil || tgt != "bin/tool" {
+	if tgt, err := os.Readlink(filepath.Join(root, "link")); err != nil || tgt != filepath.FromSlash("bin/tool") { // Windows reports the target with backslashes
 		t.Errorf("symlink: %q %v", tgt, err)
 	}
 	// zip FIFO is refused.

@@ -16,11 +16,22 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 )
+
+// wantPerm is the permission Stat reports for a file extracted with the unix
+// permission unix. Windows has no permission bits for these: a writable file
+// always reports 0666, so the unix expectation cannot hold there.
+func wantPerm(unix os.FileMode) os.FileMode {
+	if runtime.GOOS == "windows" {
+		return 0o666
+	}
+	return unix
+}
 
 type tent struct {
 	name, link string
@@ -144,10 +155,10 @@ func TestEnsureSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	fi, err := os.Stat(p)
-	if err != nil || fi.Mode().Perm() != 0o755 {
+	if err != nil || fi.Mode().Perm() != wantPerm(0o755) {
 		t.Fatalf("exe: %v %v", fi, err)
 	}
-	if fi, _ := os.Stat(filepath.Join(filepath.Dir(p), "..", "README")); fi.Mode().Perm() != 0o644 {
+	if fi, _ := os.Stat(filepath.Join(filepath.Dir(p), "..", "README")); fi.Mode().Perm() != wantPerm(0o644) {
 		t.Errorf("README perm %v", fi.Mode().Perm())
 	}
 	// second call: cached, no new download
@@ -168,7 +179,7 @@ func TestEnsureZipAndNone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o755 {
+	if fi, _ := os.Stat(p); fi.Mode().Perm() != wantPerm(0o755) {
 		t.Errorf("perm %v", fi.Mode().Perm())
 	}
 }
