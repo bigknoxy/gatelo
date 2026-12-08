@@ -1,5 +1,7 @@
 # Plan: Gatelo — a free, fully open-source alternative to SonarQube Enterprise
 
+> Dated working notes (December 2026). Claims marked (U) or (I) are unverified; not a statement about any third-party product.
+
 The name `gatelo` was chosen after screening GitHub, npm, PyPI and crates.io. No trademark search has been done; a trademark check is still required before anything is published. Greenfield repository.
 
 ## 1. Context

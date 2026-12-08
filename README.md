@@ -6,6 +6,10 @@ A free, fully open-source (Apache-2.0) alternative to SonarQube Enterprise: bran
 analysis, a new-code quality gate, PR decoration and merge blocking, with GitHub and Azure DevOps
 as first-class platforms. The name `gatelo` was chosen after screening GitHub, npm, PyPI and crates.io. No trademark search has been done; a trademark check is still required before anything is published.
 
+Not affiliated with or endorsed by SonarSource. SonarQube is a trademark of SonarSource SA.
+
+Project policies: [Governance](GOVERNANCE.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code of Conduct](CODE_OF_CONDUCT.md)
+
 ## Status
 
 Pre-alpha. Phase 0 (foundations) is in progress. The skeleton runs, but it does not upload or
@@ -303,20 +307,19 @@ by hand still runs `release.yml`.
 
    ```bash
    cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-     --certificate-identity-regexp '^https://github.com/<owner>/<repo>/.github/workflows/release.yml@refs/' \
+     --certificate-identity-regexp '^https://github.com/bigknoxy/gatelo/.github/workflows/release.yml@refs/' \
      --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
    ```
 
-3. Once the repository is public, each binary also has SLSA build provenance:
-   `gh attestation verify gatelo-linux-amd64 --repo <owner>/<repo>`.
+3. Each binary also has SLSA build provenance:
+   `gh attestation verify gatelo-linux-amd64 --repo bigknoxy/gatelo`.
 4. Rebuild it yourself: check out the tag, run `scripts/build-release.sh <tag> dist` with the Go
    version in `go.mod`, and compare `dist/SHA256SUMS` with the published one. The published file
    has one extra last line, the SBOM's checksum; every binary line must match.
 
 Keyless signing writes the repository and workflow name to Sigstore's public transparency log, so
-it is off while the repository is private. Set the repository variable `GATELO_COSIGN_SIGN` to
-`true` to turn it on. Build provenance needs a public repository (or GitHub Enterprise Cloud) and
-turns on by itself when the repository becomes public.
+it is enabled by setting the repository variable `GATELO_COSIGN_SIGN` to `true`. Build
+provenance needs a public repository (or GitHub Enterprise Cloud).
 
 ### Azure Pipelines
 

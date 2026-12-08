@@ -1,5 +1,7 @@
 Check date: 2026-12-02
 
+> Dated working notes (December 2026). Claims marked (U) or (I) are unverified; not a statement about any third-party product.
+
 # Phase 0 fact-checks
 
 Sources were limited to learn.microsoft.com, devblogs.microsoft.com, github.com and docs.github.com. Every "confirmed" or "wrong" verdict is backed by a sentence read on the cited page. Where a page could not be read or did not state the fact, the verdict is "could not verify" and the reason is given.

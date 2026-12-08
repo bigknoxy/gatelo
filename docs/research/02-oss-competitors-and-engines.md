@@ -1,5 +1,7 @@
 # Open-source competitors and analysis engines
 
+> Dated working notes (December 2026). Claims marked (U) or (I) are unverified; not a statement about any third-party product.
+
 > Research report gathered 2026-12-02 by a research agent using web sources. Kept verbatim as supporting material for `docs/implementation-plan.md`. Claims marked unverified there must be re-checked before they are relied on.
 
 # Market map: open-source alternatives to SonarQube Enterprise (as of 2026-12-02)
@@ -38,7 +40,7 @@ Your "free alternative" pitch should be positioned against Qualor, not against a
 | MegaLinter, reviewdog | **(U)** Open source (MIT, I believe) | | Not researched. |
 | DefectDojo, Dependency-Track | **(U)** Open source. DefectDojo is BSD-3 and Dependency-Track is Apache-2.0. | | Not researched. Both are vulnerability-management servers, not code quality. |
 | Betterscan | | | I could not verify it. The GitHub URL I tried returned 404. |
-| SonarQube community branch plugin | **(U)** Third-party plugin | | Not researched. Using it likely violates Sonar's licensing. |
+| SonarQube community branch plugin | **(U)** Third-party plugin | | Not researched. Licensing terms not reviewed. |
 
 AI reviewers **(V, vendor blogs)**:
 - PR-Agent is Apache-2.0 and community-owned. Kodus has an AGPL core.
