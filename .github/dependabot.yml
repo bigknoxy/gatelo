@@ -1,35 +1,43 @@
 version: 2
-# Weekly updates for every pinned dependency. Dependabot keeps the "# vX.Y.Z"
-# comment next to a SHA-pinned action in step with the new SHA.
+# Monthly updates for every pinned dependency, one grouped pull request per
+# ecosystem (majors included) so each run of CI covers a whole batch.
+# Dependabot keeps the "# vX.Y.Z" comment next to a SHA-pinned action in step
+# with the new SHA. cooldown skips releases younger than a week.
 updates:
   - package-ecosystem: gomod
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
     commit-message: { prefix: "Update" }
     groups:
-      go-minor-patch:
-        update-types: [minor, patch]
+      go:
+        patterns: ["*"]
 
   - package-ecosystem: github-actions
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    labels: [dependencies, release:skip]
     commit-message: { prefix: "Update" }
     groups:
-      actions-minor-patch:
-        update-types: [minor, patch]
+      actions:
+        patterns: ["*"]
 
   - package-ecosystem: npm
     directory: /web
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
     commit-message: { prefix: "Update" }
     groups:
-      web-minor-patch:
-        update-types: [minor, patch]
+      web:
+        patterns: ["*"]
 
   - package-ecosystem: docker
     directory: /deploy
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    labels: [dependencies, release:skip]
     commit-message: { prefix: "Update" }
     groups:
-      docker-minor-patch:
-        update-types: [minor, patch]
+      docker:
+        patterns: ["*"]
