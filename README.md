@@ -262,13 +262,13 @@ Every pull request and every push to `main` runs:
 
 | Workflow | What it checks |
 |---|---|
-| `ci.yml` | gofmt, `go vet`, the docs-drift and release-pin check, the version script's tests, race tests against PostgreSQL, tests on Linux, macOS and Windows, `go mod verify` and `go mod tidy -diff`, govulncheck, staticcheck, gosec, actionlint and zizmor on the workflows, a double build that must give the same `SHA256SUMS`, the Docker image and the web UI. The `ci-ok` job passes only when all of them pass: it is the one check to read before merging. |
+| `ci.yml` | gofmt, `go vet`, the docs-drift and release-pin check, the version script's tests, race tests against PostgreSQL, tests on Linux, macOS and Windows, `go mod verify` and `go mod tidy -diff`, govulncheck, staticcheck, gosec, actionlint and zizmor on the workflows, a double build that must give the same `SHA256SUMS`, the Docker image and the web UI. A `changes` job (`scripts/ci-changes.sh`) lets pull requests that touch only docs skip the Go jobs and only web code skip the cross-OS tests; pushes to `main`, a weekly schedule and manual runs always run everything. The `ci-ok` job passes only when each job passed or was skipped by that filter: it is the one check to read before merging. |
 | `dogfood.yml` | gatelo scans its own pull requests, built from source and from the pinned release. |
 | `scorecard.yml` | OpenSSF Scorecard, weekly and on `main`; the SARIF is kept as a workflow artifact. |
 
 Every workflow starts with no token permissions and each job asks for only what it uses, checkouts
 do not keep the token, jobs have time limits, actions and container images are pinned by digest,
-and Dependabot proposes updates weekly. No repository secret is needed: jobs use `GITHUB_TOKEN`,
+and Dependabot proposes one grouped update per ecosystem each month, skipping releases younger than a week. No repository secret is needed: jobs use `GITHUB_TOKEN`,
 and the release uses the workflow's OIDC token only for signing and provenance.
 
 ### Releases

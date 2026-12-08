@@ -214,7 +214,7 @@ flowchart LR
 <tr><td>auto-release.yml</td><td>tag: <code>contents: write</code>, <code>actions: read</code>, <code>pull-requests: read</code>; pins: <code>contents: write</code></td><td>None (<code>GITHUB_TOKEN</code> only)</td></tr>
 <tr><td>release.yml</td><td>build: <code>contents: read</code>; publish: <code>contents: write</code>, <code>id-token: write</code> and <code>attestations: write</code> used only for signing and provenance</td><td>None (OIDC)</td></tr>
 </table>
-<p>All workflows start from <code>permissions: {}</code>, run step-security harden-runner (audit mode), check out without keeping the token, pin every action and image by digest and every Go tool by exact version, and are linted by actionlint and zizmor. Dependabot proposes weekly updates.</p>
+<p>All workflows start from <code>permissions: {}</code>, run step-security harden-runner (audit mode), check out without keeping the token, pin every action and image by digest and every Go tool by exact version, and are linted by actionlint and zizmor. Dependabot proposes one grouped update per ecosystem each month. A <code>changes</code> job path-filters pull requests; <code>ci-ok</code> accepts jobs it skipped.</p>
 
 <h2>Observability</h2>
 <p>Metrics are not built yet. Available today:</p>
