@@ -1,0 +1,16 @@
+[
+  {
+    "op": "create",
+    "key": "a",
+    "group": {
+      "key": "a",
+      "title": "title a",
+      "kind": "rule",
+      "engine_id": "e",
+      "rule_id": "ra",
+      "count": 1,
+      "severity": "major"
+    },
+    "reason": "new key"
+  }
+]

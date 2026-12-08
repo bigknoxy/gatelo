@@ -1,0 +1,8 @@
+[
+  {
+    "op": "close",
+    "key": "gone",
+    "item_id": "2",
+    "reason": "no longer detected; engine e 1.2.3 ran completely"
+  }
+]

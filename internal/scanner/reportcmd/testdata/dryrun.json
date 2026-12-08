@@ -1,0 +1,57 @@
+{
+  "actions": [
+    {
+      "op": "create",
+      "key": "KEY-1",
+      "group": {
+        "key": "KEY-1",
+        "title": "ruff: F401",
+        "kind": "rule",
+        "engine_id": "ruff",
+        "rule_id": "F401",
+        "count": 1,
+        "locations": [
+          {
+            "path": "a.py",
+            "line": 1
+          }
+        ],
+        "severity": "major"
+      },
+      "reason": "new key"
+    },
+    {
+      "op": "create",
+      "key": "KEY-2",
+      "group": {
+        "key": "KEY-2",
+        "title": "ruff: E501",
+        "kind": "rule",
+        "engine_id": "ruff",
+        "rule_id": "E501",
+        "count": 1,
+        "locations": [
+          {
+            "path": "b.py",
+            "line": 2
+          }
+        ],
+        "severity": "minor"
+      },
+      "reason": "new key"
+    },
+    {
+      "op": "summary",
+      "reason": "create cap reached",
+      "overflow_count": 1,
+      "overflow": [
+        {
+          "key": "KEY-3",
+          "title": "ruff: W291"
+        }
+      ]
+    }
+  ],
+  "dry_run": true,
+  "groups": 3
+}

@@ -1,0 +1,19 @@
+# Version strings that may appear in README.md, docs/*.md, deploy/ and action.yml
+# without being the gatelo release pinned in deploy/gatelo-release.lock.
+# scripts/check-release-pins.sh fails on any other X.Y.Z it finds there.
+# One exact string per line; # starts a comment.
+
+# Standards and examples
+2.1.0        # SARIF 2.1.0
+1.2.3        # placeholder version in examples
+v1.2.3-rc.1  # example pre-release tag
+
+# Third-party engine and toolchain versions
+0.17.6       # Ruff, pinned in engines.lock
+8.30.1       # Gitleaks, pinned in engines.lock
+v8.30.1      # Gitleaks release tag in a download URL
+0.69.4       # Trivy release cited in the threat model
+1.26.11      # Go toolchain in deploy/Dockerfile
+v1.2.3
+v1.2.4
+1.2.4

@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:17.2
+    environment:
+      POSTGRES_USER: gatelo
+      POSTGRES_PASSWORD: gatelo
+      POSTGRES_DB: gatelo
+    restart: unless-stopped
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gatelo -d gatelo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  gatelo-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        VERSION: ${VERSION:-dev}
+        COMMIT: ${COMMIT:-unknown}
+        DATE: ${DATE:-unknown}
+    environment:
+      GATELO_LISTEN: ":8080"
+      GATELO_DATABASE_URL: postgres://gatelo:gatelo@postgres:5432/gatelo?sslmode=disable
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:

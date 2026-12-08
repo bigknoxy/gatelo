@@ -1,0 +1,90 @@
+openapi: 3.1.0
+info:
+  title: Gatelo API
+  version: 0.1.0
+  summary: Gatelo server API (Phase 0).
+  description: |
+    Errors are JSON `{"error": "..."}` (schema `Error`). Any path under `/api/`
+    that is not listed here returns 404 (`components.responses.NotFound`). A
+    listed path called with an unsupported method returns 405 with an `Allow`
+    header. Responses are `Cache-Control: no-store`.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: /
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      summary: Liveness probe (process is up)
+      responses:
+        "200":
+          description: Process is alive.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: Readiness probe (database reachable)
+      responses:
+        "200":
+          description: Ready to serve traffic.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "503":
+          description: Database is unreachable, or the server is draining for shutdown (status "unavailable" or "draining").
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+  /api/v1/version:
+    get:
+      operationId: getVersion
+      summary: Server build information
+      responses:
+        "200":
+          description: Build metadata.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Version" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+components:
+  responses:
+    NotFound:
+      description: Unknown path under /api/.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    MethodNotAllowed:
+      description: The path exists but does not support this method.
+      headers:
+        Allow:
+          description: Supported methods.
+          schema: { type: string, examples: ["GET, HEAD"] }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, examples: [not found] }
+    Status:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          examples: [ok]
+    Version:
+      type: object
+      required: [version, commit, buildDate]
+      properties:
+        version: { type: string, examples: [0.1.0] }
+        commit: { type: string, examples: [abc1234] }
+        buildDate: { type: string, examples: ["2026-01-01T00:00:00Z"] }

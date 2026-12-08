@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CoverageSession>
+  <Summary numSequencePoints="5" visitedSequencePoints="3"/>
+  <Modules>
+    <Module hash="1">
+      <ModulePath>/x/app.dll</ModulePath>
+      <Files>
+        <File uid="1" fullPath="src\App.cs"/>
+        <File uid="2" fullPath="/outside/repo/Other.cs"/>
+      </Files>
+      <Classes>
+        <Class>
+          <Methods>
+            <Method>
+              <FileRef uid="1"/>
+              <SequencePoints>
+                <SequencePoint vc="3" sl="10" el="12" fileid="1"/>
+                <SequencePoint vc="0" sl="11" fileid="1"/>
+                <SequencePoint vc="1" sl="20"/>
+                <SequencePoint vc="5" sl="30" fileid="2"/>
+                <SequencePoint vc="1" sl="0" fileid="1"/>
+              </SequencePoints>
+              <BranchPoints>
+                <BranchPoint vc="2" sl="11" path="0" offset="5" fileid="1"/>
+                <BranchPoint vc="0" sl="11" path="1" offset="5"/>
+                <BranchPoint vc="0" sl="20" path="0" offset="9"/>
+              </BranchPoints>
+            </Method>
+          </Methods>
+        </Class>
+      </Classes>
+    </Module>
+    <Module hash="2">
+      <Files><File uid="1" fullPath="src/App.cs"/></Files>
+      <Classes><Class><Methods><Method>
+        <FileRef uid="1"/>
+        <SequencePoints><SequencePoint vc="4" sl="10" el="10"/></SequencePoints>
+        <BranchPoints><BranchPoint vc="1" sl="11" path="0" offset="1"/></BranchPoints>
+      </Method></Methods></Class></Classes>
+    </Module>
+  </Modules>
+</CoverageSession>

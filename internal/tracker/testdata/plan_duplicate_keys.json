@@ -1,0 +1,17 @@
+[
+  {
+    "op": "reopen",
+    "key": "a",
+    "item_id": "3",
+    "group": {
+      "key": "a",
+      "title": "title a",
+      "kind": "rule",
+      "engine_id": "e",
+      "rule_id": "ra",
+      "count": 3,
+      "severity": "major"
+    },
+    "reason": "key returned"
+  }
+]

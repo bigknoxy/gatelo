@@ -8,21 +8,595 @@ as first-class platforms. The name `gatelo` was chosen after screening GitHub, n
 
 ## Status
 
-Pre-alpha. Phase 0 (foundations) is in progress. Nothing here is usable yet; the feature table
-below is filled in as phases ship, and only lists what has been built and verified.
+Pre-alpha. Phase 0 (foundations) is in progress. The skeleton runs, but it does not upload or
+store analysis results yet. The table lists only what has been built and verified.
 
 | Feature | Status |
 |---|---|
 | Implementation plan and market research | Done (`docs/`) |
-| `gatelo` scanner CLI | Not started |
-| `gatelo-server` | Not started |
+| `gatelo-server`: health, readiness and version endpoints, embedded UI shell, security headers (CSP, no inline script or style) | Built |
+| PostgreSQL schema (migration `0001_init`: 29 tables, 48 partitions; applied on start) | Built |
+| Job queue library (leases, heartbeat, fencing token, backoff) | Built; no worker loop yet |
+| `gatelo` CLI: `gatelo version`, `gatelo scan --local` | Built. `gatelo scan --local` imports SARIF and coverage files that other tools produced, and can run Gitleaks and Ruff with `--engine`; it does not upload to a server |
+| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built; used by `gatelo scan --engine`; Gitleaks 8.30.1 and Ruff 0.17.6 are listed; no signature verification. It can also provision pinned runtimes and file-set engines (wheel and npm unpack), and `scan` can launch a script engine through its runtime; no runtime or script engine is pinned yet |
+| Tree-sitter spike (`spikes/treesitter/`) | Done: pure-Go runtime chosen, behind an interface |
+| Issue-tracking matcher (`internal/server/tracking`) | Prototype: a pure library with unit tests and a replay on real git history (`spikes/tracking/`); not connected to the server |
+| MSBuild analyzer injection spike (`spikes/msbuild/`) | Done on macOS with the .NET SDK; not tested on Windows or with `msbuild.exe` |
+| Scanner libraries (`internal/scanner/`): finding model, SARIF 2.1.0 import and export, changed-line (new code) set from `git diff`, coverage import (LCOV, Cobertura, OpenCover, Go cover), `gatelo.yml` parsing, local quality gate, cross-engine deduplication | Built with unit and fuzz tests; called by `gatelo scan --local`. SARIF and coverage test fixtures are hand-written, not captured engine output. Deduplication merges findings from different engines when they share a canonical rule ID; the rule map and engine precedence come from the `dedup:` section of `gatelo.yml`. No built-in rule map ships yet |
+| Engine adapters (`internal/scanner/runner`) | Gitleaks (directory tree, not git history) and Ruff. Tested with fake engines; Ruff 0.17.6 also against the real binary (opt-in test); the real Gitleaks binary has not yet been run through it |
+| `gatelo report`: files SARIF findings as GitHub issues or Azure DevOps work items (`internal/tracker`, `internal/scanner/reportcmd`) | Built. Dry run by default; creates, updates and reopens items, and with `close_missing: true` closes items whose finding is gone, but only when the producing engine ran completely. Tested against fake backends only; not yet run against a live GitHub or Azure DevOps. Needs a release that includes `report`; releases cut before it was merged do not have it |
+| Server upload from `gatelo scan`, ingest | Not started |
 | GitHub integration | Not started |
 | Azure DevOps integration | Not started |
 
 ## Quick start
 
-There is nothing to run yet. This section will hold the `docker compose up` quick start when
-Phase 0 exits.
+Needs Docker with Compose.
+
+```bash
+docker compose -f deploy/docker-compose.yml up -d --build
+curl -s localhost:8080/healthz          # {"status":"ok"}
+curl -s localhost:8080/readyz           # {"status":"ready"}; 503 when PostgreSQL is down or the server is draining
+curl -s localhost:8080/api/v1/version
+```
+
+The UI shell is at <http://localhost:8080/>. The compose file uses a fixed development database
+password, binds to `127.0.0.1` only, and is not a production setup. The version endpoint reports
+`dev` unless `VERSION`, `COMMIT` and `DATE` are set for the build (`make docker` sets them).
+
+### Local scan (advisory gate, no server)
+
+`gatelo scan --local` reads SARIF 2.1.0 and coverage reports that your own tools wrote, marks
+findings on changed lines as new code, and evaluates the quality gate from `gatelo.yml`.
+
+```bash
+make build
+bin/gatelo scan --local --sarif results.sarif --coverage lcov.info --base origin/main --out merged.sarif
+```
+
+| Flag | Meaning |
+|---|---|
+| `--local` | Required. Server upload is not built yet. |
+| `--config FILE` | Path to `gatelo.yml`. Without it, `gatelo.yml` in the root is used when present, otherwise defaults. |
+| `--sarif FILE` | SARIF 2.1.0 input; repeatable. |
+| `--allow-skipped-sarif` | Import `--sarif` files that may be incomplete: skipped failure results, results in external property files, or a tool that reported unsuccessful execution or error-level notifications. Without it such a file fails the scan (exit `2`). An error notification whose location is outside the root always fails. |
+| `--coverage FILE` | LCOV, Cobertura, OpenCover or Go cover input; repeatable. |
+| `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. `gitleaks` or `ruff`. |
+| `--base REF` | Git ref to diff against (merge base). Without it, every finding counts as new code, and coverage on new code has no data, so a new-line coverage condition is reported as `NO DATA` and does not fail the gate. |
+| `--out FILE` | Write the merged, deduplicated findings as SARIF 2.1.0, with engine file coverage in the run properties (see Engines). |
+| `--root DIR` | Directory to analyse; default is the current directory. It can be a subdirectory of the git repository. Paths in SARIF and coverage files, and relative `--config`, `--sarif`, `--coverage` and `--out` paths, are relative to it. |
+
+Exit codes: `0` gate passed, `1` gate failed, `2` usage or input error. The local gate is
+advisory: a pull request author can change `gatelo.yml`, so it is not a tamper-resistant gate. With
+none of `--sarif`, `--coverage` and `--engine` the command reports that there is nothing to analyse
+and exits `2`. With coverage but neither SARIF nor an engine it prints a warning and still evaluates
+the gate.
+
+SARIF import is strict, for `--sarif` files and for engine output alike. A malformed value fails the
+whole file (exit `2`) instead of being guessed at:
+
+- a `level` that is not `none`, `note`, `warning` or `error`, or a `security-severity` that is not a
+  number from 0 to 10;
+- a rule reference that contradicts itself: `ruleId` and `rule.id` differ, a rule index is out of
+  range or below `-1`, an index names a rule with another id (a hierarchical id such as `A/sub` on
+  rule `A` is accepted when no rule `A/sub` exists), a `toolComponent` names no extension or more
+  than one, or an id without an index matches several rules;
+- a rule id, or a path or URI, over its length limit (1024 and 4096 bytes);
+- an object that repeats a key Gatelo reads, including keys that differ only in case.
+
+A finding's severity is the highest of its level, the result's `security-severity` and the rule's
+`security-severity`. A rule id with no rule of its own is looked up again with its last `/segment`
+removed, at most 8 times. A path under a `uriBaseId` is taken as relative to the root only for
+`%SRCROOT%`, `SRCROOT`, `ROOTPATH` and `PROJECTROOT` when the file does not resolve that id; other
+unresolved ids make the path invalid. These rules have been tested with hand-written SARIF only, so
+output from a real tool may be rejected; the error names the run and result.
+
+#### Engines
+
+```bash
+bin/gatelo scan --local --engine gitleaks
+```
+
+The first use of an engine downloads it from the URL in [`engines.lock`](engines.lock) (embedded in
+the binary) and verifies its size and SHA-256; signatures are not verified. If an engine cannot be
+provisioned, fails, times out (10 minutes) or writes missing or unreadable SARIF, the command prints
+the reason, exits `2` and does not evaluate the gate. Engines get only `PATH`, `HOME`, `TMPDIR`,
+`TEMP`, `TMP`, `LANG`, `LC_ALL` (and `SystemRoot` on Windows), so proxy settings are not passed to
+them. An engine adapter can add variables or replace these; no built-in adapter does yet. The run
+fails, without starting the engine, if the adapter reports an error, sets a variable twice or with
+an invalid name, sets `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `NODE_PATH`, `PYTHONPATH`, `PYTHONSTARTUP`,
+`PYTHONHOME`, `BASH_ENV`, `ENV`, `NODE_TLS_REJECT_UNAUTHORIZED`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`,
+`SSL_CERT_DIR` or a name ending in `_proxy` (any case), or sets a `PATH` with an
+element that is not an absolute path, without `..`, inside the engine executable's directory or a
+provisioned runtime (the committed lock lists none yet). Each element must exist and still lie inside one of
+those directories after links are resolved.
+A script engine (a file set; none is listed yet) is started as its pinned runtime's interpreter, with
+fixed flags (Python `-I -S -B`, Node `--no-addons --no-global-search-paths` and an embedded bootstrap that confines `require` to the install), then the engine's entry
+file and arguments, under the same environment; its `PATH` may name directories inside the engine's
+install directory or the runtime. The run fails if the entry or interpreter lies outside its install
+or if either install lies inside the analysed root. A native engine that requires a runtime runs its
+own executable.
+Engines are not sandboxed and network access is not blocked.
+
+An engine adapter can report which files its engine analysed and which it skipped; no built-in
+adapter does yet, so for Gitleaks that set is unknown. The run fails if the adapter reports an
+error, lists a path that is not a regular file of the tree under its exact name (reached without
+symlinks), lists a file as both analysed and skipped or as skipped for two reasons, or if it claims
+to know the analysed set and a finding lies outside it. Skipped files alone do not fail the run or
+the gate: the command prints a warning with the count for up to 8 reasons, the number of other reasons, and the first 20 paths, and
+`analysis partial` for that engine. For each engine that ran and reported coverage (a known analysed
+set, or at least one skipped file) the summary prints
+`Coverage <engine>: <A> analysed, <S> skipped`; when the analysed set is unknown, `<A>` is `?` and the
+line ends with ` (analysed set unknown)`. The `--out` file has one run, whose property
+`gatelo/coverage` maps each such engine name to `known`, `analysed` and `skipped` counts (`analysed`
+is not meaningful when `known` is false) and `skippedByReason`, with the same cleaning of reasons and
+the same bound of 8 distinct reasons as the warning; files with further reasons are counted under
+`other`. Without any coverage the run has no properties. Neither output lists the paths. The path
+check has no limit on the number of directories: it keeps at most 4096 directory handles open
+(slightly more only if a single path is itself that deep) and verifies a directory again if it has to
+reopen it. It does limit the names it reads: a report fails the run if checking it reads more than
+1,000,000 directory entries or 64 MiB of entry names in total (a directory read again counts again),
+if a directory it has to list has more than 100,000 entries, or if a path has more than 256
+components. The analysed and skipped lists share one such total; the finding paths have their own.
+
+An engine adapter can have the runner keep stdout, either as the SARIF result or as extra input to
+its validation step; no built-in adapter does yet, and stdout is otherwise discarded. Kept stdout
+fails the run if it exceeds 64 MiB (the engine is then killed), cannot be stored, or is still held
+open 5 seconds after the engine exits, whatever the exit code. Stderr is never merged into it.
+
+An engine may also be not applicable to a tree: an engine that has nothing to
+analyse (for example a Go engine in a tree with no Go files) is checked before it
+is provisioned, so it neither downloads nor runs. A not-applicable engine is
+listed separately in the summary and is never counted as a clean run, and the
+scan continues with the next engine. Gitleaks has no such check and always runs; Ruff is not applicable to a tree with no Python files.
+An error from the applicability check fails the scan the same way a provisioning
+failure does (exit `2`, gate not evaluated).
+
+Suppressions in engine output are ignored: the finding counts toward the gate, its message ends
+with `[suppression ignored: <kind>: <reason>]`, and one warning per engine gives the count.
+Suppressions in `--sarif` files are kept.
+
+Gitleaks scans the files in the root, not git history. Secret values are redacted, and every leak is
+rated `major`. Gatelo pins Gitleaks to its built-in default rules,
+`gitleaks:allow` comments are ignored, a `.gitleaks.toml` in the root is ignored with a warning, and a
+`.gitleaksignore` in the root makes the engine fail (exit `2`) because Gitleaks has no flag to ignore
+it. Gatelo reads artifact paths as file paths, preserving percent escapes, scheme-like prefixes,
+and Unix backslashes. Each reported path must name an existing regular file under the scan root,
+with no symlink components. Gitleaks can skip unreadable files or directories and still report
+success. Its default rules also skip some paths by name. A pull request author can still change
+`gatelo.yml` (including `dedup`). Validation and scanning use the live checkout, and runtime
+behavior on Windows is untested. On Unix, processes left in the engine's process group are killed
+when it ends; this is cleanup, not containment. The real Gitleaks binary has not been run through
+the adapter yet; see the [threat model](docs/threat-model.md).
+
+Ruff (`--engine ruff`) lints every `.py` and `.pyi` file under the root, including those in `.venv`,
+`build` or `.gitignore`d paths, with its built-in default rules. Configuration in the tree
+(`pyproject.toml`, `ruff.toml`) and `# noqa` comments are ignored, and Ruff writes no cache. Findings take
+the SARIF level, so every Ruff finding, including a syntax error, is `major`. Notebooks (`.ipynb`) are
+skipped (reason `notebook`), as are look-alikes Ruff does not lint, such as `A.PY` or an extensionless
+python shebang script (reason `extension`); skips make the run partial with a warning. A tree with
+none of these files is not applicable. A directory or file Ruff cannot read fails the run (exit `2`).
+
+With `--base`, Gatelo maps the lines changed between the merge base of `--base` and `HEAD`, and
+a finding counts as new code when:
+
+- any line in its reported range is new or changed;
+- it names no line and its file was touched at all. Gitleaks reports file rules such as
+  `pkcs12-file` with every region field `0`; a missing region or a region without a start line is
+  treated the same. Touched means added, renamed, copied, changed in type or content since the
+  merge base, changed in the checkout, or untracked;
+- its path has no exact byte match in Git's checkout path list;
+- its file is untracked, missing or unreadable when Gatelo compares the checkout, or its
+  checkout bytes differ from the HEAD blob. The whole file is then new.
+
+A finding without a line on a file that is unchanged since the merge base is existing code. When
+`dedup` merges findings, the one kept is new if any of them was.
+
+Gatelo runs Git from the top level of the working tree, so neither the scan root nor
+`diff.relative` can drop paths from the diff. Every Git command gets fixed options that override
+configuration that changes diff output (header prefixes, `diff.relative`, algorithm, order file,
+colour, inter-hunk context, external diff and textconv drivers, `core.quotePath`, submodules).
+Replace refs, `info/grafts` and the commit-graph file are ignored. Every inherited `GIT_*`
+variable is dropped, including `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, object directory,
+replace-ref and `GIT_CONFIG_*` parameter variables, except `GIT_CONFIG_GLOBAL`,
+`GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM`, which only choose the runner's own configuration
+files. If the top level and prefix Git reports do not lead back to the scan root (for example
+because `core.worktree` points elsewhere), or Git fails, the scan exits `2`.
+
+What `--base` still gets wrong:
+
+- **Fails open:** without `--base`, `new_code.base` comes from `gatelo.yml` in the checkout,
+  which the pull request controls. CI should always pass `--base`, as a commit SHA.
+- **Fails open:** in a shallow clone Git can pick an older merge base, and a line deleted on the
+  base branch after it and re-added by the pull request then counts as existing. Fetch full
+  history (`fetch-depth: 0`). If the clone is too shallow for any merge base, the scan exits `2`.
+- **Fails open:** the checkout is not snapshotted. A process that rewrites files after the engine
+  ran, or a build step that moves the base ref, plants a nested `.git` or edits the repository,
+  decides what Git reports. Run the scan before untrusted build steps.
+- **Fails closed (noisy):** every file converted on checkout (`core.autocrlf`, Git LFS pointers,
+  `ident`, other filters) differs from its HEAD blob and counts as new in full. A conversion such
+  as `working-tree-encoding` can also change what Gitleaks detects in the first place.
+- **Fails closed:** Gatelo needs Git 2.41 or later (it passes `--attr-source`). An older Git
+  rejects the option and the scan exits `2`. The version comes from the Git release notes; older
+  Git versions were not run.
+- **Fails closed:** Gatelo counts the added and removed lines of every file in the patch and
+  compares them with a separate `git diff --numstat`. If they differ, or a hunk has no added or
+  removed line, the scan exits `2`. This check compares counts only, not line numbers.
+- **Fails closed:** attributes from `.gitattributes`, the global attributes file and the system
+  attributes file are ignored. `.git/info/attributes` cannot be overridden: if it marks a changed
+  file as binary, the scan exits `2`.
+
+Two engines often report the same problem under different rule IDs. Map them to one canonical
+rule in `gatelo.yml` and the scan keeps one finding per location:
+
+```yaml
+dedup:
+  canonical_rules:            # "<engine>/<rule ID>": canonical rule ID
+    "bandit/B105": "hardcoded-password"
+    "ruff/S105": "hardcoded-password"
+  precedence: [ruff, bandit]  # the first listed engine's finding is kept
+```
+
+The engine name is the normalised SARIF `tool.driver.name`: lower case, with every run of
+characters other than letters, digits, `.`, `_` and `-` replaced by `-` (`Ruff` becomes `ruff`).
+A key is split at the first `/`. A key without an engine or a rule part, or an engine name that is
+not in the normalised form (in a key or in `precedence`), is a configuration error (exit `2`).
+Engines not listed in `precedence` come after the listed ones, in alphabetical order.
+
+### GitHub Actions
+
+`action.yml` at the repository root is a composite action. By default it downloads the gatelo
+release pinned in `deploy/gatelo-release.lock`, checks the release's `SHA256SUMS` against the pinned
+digest and the binary against `SHA256SUMS`, then runs `gatelo scan --local` with the given engines,
+writes the merged SARIF and copies the output into the job summary. Its exit status is the scan's.
+Inputs: `engines` (space-separated, default `gitleaks`), `args` (extra `scan` arguments), `out`
+(default `gatelo.sarif`), `version` and `sha256sums` (override the pin), `repository` and `token`
+(where the release is downloaded from), and `build-from-source` (build from the action's source with
+the runner's Go instead). Inputs reach the shell through environment variables, never by expression
+substitution. `.github/workflows/dogfood.yml` runs it on this repository for every pull request,
+once built from source and once from the pinned release.
+
+### Continuous integration
+
+Every pull request and every push to `main` runs:
+
+| Workflow | What it checks |
+|---|---|
+| `ci.yml` | gofmt, `go vet`, the docs-drift and release-pin check, the version script's tests, race tests against PostgreSQL, tests on Linux, macOS and Windows, `go mod verify` and `go mod tidy -diff`, govulncheck, staticcheck, gosec, actionlint and zizmor on the workflows, a double build that must give the same `SHA256SUMS`, the Docker image and the web UI. The `ci-ok` job passes only when all of them pass: it is the one check to read before merging. |
+| `dogfood.yml` | gatelo scans its own pull requests, built from source and from the pinned release. |
+| `scorecard.yml` | OpenSSF Scorecard, weekly and on `main`; the SARIF is kept as a workflow artifact. |
+
+Every workflow starts with no token permissions and each job asks for only what it uses, checkouts
+do not keep the token, jobs have time limits, actions and container images are pinned by digest,
+and Dependabot proposes updates weekly. No repository secret is needed: jobs use `GITHUB_TOKEN`,
+and the release uses the workflow's OIDC token only for signing and provenance.
+
+### Releases
+
+Releases are cut automatically. When a merge to `main` passes `ci` and `dogfood`,
+`.github/workflows/auto-release.yml` works out the next version with `scripts/next-version.sh`,
+tags the commit, and calls `.github/workflows/release.yml`, which tests, builds the CLI twice for
+Linux, macOS and Windows (failing if the two builds differ), and publishes the binaries,
+`SHA256SUMS` and an SPDX SBOM as a GitHub release. A bot commit then points
+`deploy/gatelo-release.lock`, `docs/ci-rollout.md` and the architecture page at the new release.
+
+The version comes from the previous tag, never from commit message conventions:
+
+| Merged pull request has | Next version |
+|---|---|
+| nothing special | patch bump (`v1.2.3` → `v1.2.4`); after a pre-release tag such as `v1.2.3-rc.1`, `v1.2.3` |
+| label `release:minor` or `release:major`, or a `release: minor` line in the merge message | that bump |
+| a `Release-As: X.Y.Z` line in the merge message | exactly `vX.Y.Z` (must be newer) |
+| label `release:skip` or a `release: skip` line | no release |
+
+Changes that touch only Markdown, `docs/` or the release lock are not released. Pushing a `v*` tag
+by hand still runs `release.yml`.
+
+### Verifying a release
+
+1. Check the download against the checksums:
+   `sha256sum -c SHA256SUMS --ignore-missing`. `SHA256SUMS` also lists the SPDX SBOM, so the
+   signature below covers it too. To pin a release, pin the SHA-256 of `SHA256SUMS`
+   itself (see [docs/ci-rollout.md](docs/ci-rollout.md)).
+2. If the release has `SHA256SUMS.sigstore.json` (keyless signing is opt-in, see below), check
+   the signature:
+
+   ```bash
+   cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+     --certificate-identity-regexp '^https://github.com/<owner>/<repo>/.github/workflows/release.yml@refs/' \
+     --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+   ```
+
+3. Once the repository is public, each binary also has SLSA build provenance:
+   `gh attestation verify gatelo-linux-amd64 --repo <owner>/<repo>`.
+4. Rebuild it yourself: check out the tag, run `scripts/build-release.sh <tag> dist` with the Go
+   version in `go.mod`, and compare `dist/SHA256SUMS` with the published one. The published file
+   has one extra last line, the SBOM's checksum; every binary line must match.
+
+Keyless signing writes the repository and workflow name to Sigstore's public transparency log, so
+it is off while the repository is private. Set the repository variable `GATELO_COSIGN_SIGN` to
+`true` to turn it on. Build provenance needs a public repository (or GitHub Enterprise Cloud) and
+turns on by itself when the repository becomes public.
+
+### Azure Pipelines
+
+`deploy/azure-pipelines/gatelo-scan.yml` is a step template. It downloads the `gatelo` Universal
+Package from an Azure Artifacts feed, checks it against the pinned `sha256sums` the same way the
+action does, scans `root` with the given `engines` and publishes the SARIF as the `CodeAnalysisLogs`
+artifact (the name the SARIF SAST Scans Tab extension reads). In a pull request build it gates only
+new code against the PR's target branch (the checkout needs `fetchDepth: 0`). Parameters reach the
+shell through environment variables.
+
+[docs/ci-rollout.md](docs/ci-rollout.md) shows how to publish a release to a feed, the
+per-organisation wrapper template and the lines each repository or pipeline adds.
+
+### Filing issues (`gatelo report`)
+
+`gatelo report` reads SARIF (gatelo's merged output, or another tool's) and files one tracker item
+per group of findings that share a root cause: a GitHub issue or an Azure DevOps work item. It is
+separate from `scan`, never changes the gate result, and is a dry run unless `tracker.enabled` is
+`true` in `gatelo.yml`. A dry run prints the planned actions as JSON and uses no network and no token.
+
+```
+Usage: gatelo report --sarif FILE [options]
+
+Options:
+  --sarif FILE     SARIF 2.1.0 input, gatelo's or another tool's (repeatable, required)
+  --tracker KIND   github or ado (default: tracker.kind from the configuration)
+  --config FILE    configuration file (default: gatelo.yml when present)
+  --dry-run        print the planned actions as JSON; no network, no token
+  --max-new N      new items this run (overrides tracker.max_new_per_run; at most 10000)
+
+Refuses to run for pull request builds. Credentials come from the environment:
+  github: GITHUB_TOKEN, GITHUB_REPOSITORY (owner/repo), GITHUB_API_URL (optional)
+  ado:    SYSTEM_ACCESSTOKEN, SYSTEM_COLLECTIONURI, SYSTEM_TEAMPROJECT,
+          GATELO_ADO_BOT_IDENTITY
+```
+
+Configuration (`tracker:` in `gatelo.yml`). Counts and list lengths are limited as noted; a value
+outside its limit is a configuration error (exit `2`).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | `false` is a dry run. `true` requires `kind`. |
+| `kind` | none | `github` or `ado`. `--tracker` overrides it. |
+| `branches` | `[main]` | Branches `report` may run on. On any other branch it exits `2`. At most 50 entries. |
+| `group_by` | `root_cause` | `root_cause`: one item per engine and rule (per rule and file for dependency CVEs). `finding`: one item per finding. Secret findings are always one item per rule and file. |
+| `max_new_per_run` | `10` | New items created in one run, highest severity first. The rest go into one summary item. `0` creates none. At most 10000. |
+| `max_open` | `50` | New items are not created while this many gatelo items are open. At most 10000. |
+| `exclude_engines` | none | Engine IDs whose findings are not filed. At most 50 entries. |
+| `close_missing` | `false` | `true` closes an open, bot-created item when its finding is gone and the engine that produced it ran completely over the whole scan root (recorded by `gatelo scan` in the SARIF `gatelo/engines` run property). Items without an engine marker (older items, the summary item's engine) and items from incomplete, partial, imported or foreign-SARIF engines are never closed. |
+| `max_close_per_run` | `10` | Items closed in one run, sorted by key. The rest wait for the next run. At most 10000. |
+| `ado.close_state` | `Closed` | Work item state set when closing. |
+| `github.labels` | `[gatelo]` | Labels put on created issues. Gatelo lists issues by these labels. |
+| `ado.area_path` | project default | Area path for created work items. |
+| `ado.work_item_type` | `Bug` | Work item type. |
+| `ado.tags` | `[gatelo]` | Tags put on created work items. Gatelo lists work items by these tags. |
+
+Each item carries a hidden key. A group whose key already has an item is updated only when its
+finding count changed, and a closed item is reopened when its key comes back. Only items created
+by the configured bot identity count: an item the bot did not create is ignored, even if it has
+the label or tag and a forged key.
+
+Closing: each item also carries a hidden `gatelo-engine:<id>` marker (Azure DevOps also tags it).
+With `close_missing: true`, an item is closed only when all hold: it is open and created by the
+bot, its key is not in this run, and its engine is recorded complete in every SARIF given to
+`--sarif`. The closing comment says which engine and version ran. A closed item whose key returns
+is reopened. When no group overflowed the create cap, an open summary item is closed too. Items
+created before this feature have no engine marker and are never closed. Changing `group_by`, or
+rule or file changes that alter keys, can make old keys disappear and close those items (capped
+by `max_close_per_run`). Scan SARIF now records the engine ID per result, so keys of items filed
+from older scan SARIF (engine shown as `gatelo`) change once; the old items are left open.
+
+Environment variables:
+
+| Platform | Variable | Meaning |
+|---|---|---|
+| GitHub | `GITHUB_TOKEN` | Token used for the API. Required unless dry run. |
+| GitHub | `GITHUB_REPOSITORY` | `owner/repo`. Required unless dry run. |
+| GitHub | `GITHUB_API_URL` | API base URL, for GitHub Enterprise Server. Optional. |
+| Azure DevOps | `SYSTEM_ACCESSTOKEN` | The build service token. Required unless dry run. |
+| Azure DevOps | `SYSTEM_COLLECTIONURI`, `SYSTEM_TEAMPROJECT` | Organisation URL and project. Required unless dry run. |
+| Azure DevOps | `GATELO_ADO_BOT_IDENTITY` | Identity of the build service. Only work items it created are trusted. Required unless dry run. |
+
+Permissions, as small as they go:
+
+- GitHub: the workflow token needs `issues: write` and nothing else (`permissions: { contents: read, issues: write }` in the job).
+- Azure DevOps: the project's build service identity needs Edit work items in the one area path
+  the items go to, and no other work item rights. Set `GATELO_ADO_BOT_IDENTITY` to that identity.
+
+Run it on main or on a schedule, never in a pull request build. A pull request controls its own
+`gatelo.yml` and workflow, so `report` refuses when `GITHUB_EVENT_NAME` is `pull_request` or
+`pull_request_target`, or `BUILD_REASON` is `PullRequest`. Only run it on a branch listed in
+`tracker.branches`, from a job that checks out a trusted ref. A real run without a known branch
+(`GITHUB_REF_NAME` or `BUILD_SOURCEBRANCH`) also refuses.
+
+Output is JSON on standard output: `{"dry_run": true, "groups": N, "actions": [...]}` for a dry
+run, and `{"dry_run": false, "applied": [...], "failed": [...]}` for a real run. Exit codes: `0`
+success, `2` usage, configuration, input or environment error, a refused run, or any action that
+failed (the others are still applied and listed). `report` never exits `1`.
+
+What is never included: the text of a secret. Secret findings (Gitleaks) are filed with the rule,
+the file and a count only, with no line, message, snippet, fingerprint or hash. For other findings
+the item holds the rule, up to five file and line locations and a count, not the finding message.
+All values are escaped before they go into the title or body. Requests go through a client that
+allows only the tracker's own host, caps calls, response size and redirects, and never logs the
+token.
+
+### Autofix (`gatelo fix`)
+
+`fix` reads a SARIF file, and for each class in `--classes`
+(`ruff`, `npm-audit`, and the opt-in `llm` fallback) tries to fix the findings of that class in a throwaway `git worktree` of HEAD.
+It never touches your checkout or branches. Without `--open-pr` it does not commit or open a PR; see below for `--open-pr`.
+
+```
+gatelo fix --sarif gatelo.sarif --classes ruff,npm-audit [--dry-run] [--config gatelo.yml] [--root .] [--out fix.json]
+```
+
+Per class: select targets and their tracker keys, make a clean worktree (always removed), run the
+fixer, check the diff against a path guard and size limits, re-run the pinned engines and require
+every target key gone and no new key, then run `fix.test_command`. Accepted classes get a unified
+diff `fix-<class>.patch` next to `--out`. Rejected classes carry a reason and no patch.
+
+- `ruff`: `ruff check --fix --select <target rules>` on the target `.py` files only, using the pinned ruff.
+- `npm-audit`: `npm audit fix --ignore-scripts --package-lock-only` (never `--force`) in the package directories with findings.
+
+```yaml
+fix:
+  classes: [ruff, npm-audit]   # allowed classes
+  max_files: 20                # reject a class that changes more files
+  max_lines: 500               # reject a class that adds plus deletes more lines
+  test_command: ["make", "test"]   # argv, no shell; empty skips the test step
+  test_timeout: 10m
+```
+
+Run it on main or a schedule only. Like `report`, it refuses pull request builds. Fixers and the
+test command run with a minimal environment: `GITHUB_TOKEN`, `SYSTEM_ACCESSTOKEN` and any `*_TOKEN`,
+`*_KEY`, `*_SECRET` variable are removed. The test command is your own code, so keep it on trusted refs.
+Uncommitted changes in the source tree are not included (the worktree is HEAD). Output is JSON on stdout and in
+`--out`. Exit `0` when the command ran, even if every class was rejected, `2` on an error.
+
+### LLM fallback (`--classes llm`, opt-in)
+
+Off by default. For findings no deterministic class fixed (not handled, or rejected), `fix` can ask an
+OpenAI-compatible chat endpoint for a one-file unified diff. The diff goes through the same worktree, path guard,
+limits, re-scan, new-key check and `fix.test_command` as any other fix, and is labelled LLM-generated and
+needing human review. `llm` always runs after the deterministic classes, and only when it is named in
+`--classes` and `fix.llm.enabled` is true.
+
+```yaml
+fix:
+  classes: [ruff, npm-audit, llm]
+  llm:
+    enabled: true
+    endpoint: https://my-resource.openai.azure.com   # https only; this exact host is the only one contacted
+    deployment: my-gpt-deployment                    # Azure deployment name, or the model name for openai style
+    api_style: azure                                 # azure (api-key header) or openai (Authorization: Bearer)
+    api_version: 2024-10-21                          # azure only
+    max_requests_per_run: 5
+    max_prompt_tokens: 6000                          # estimated as characters / 4
+    max_completion_tokens: 2000
+    timeout: 60s
+    run_tests: false                                 # default; see below before turning on
+```
+
+Azure AI Foundry setup: deploy a chat model in your Azure OpenAI or AI Foundry resource, set `endpoint` to
+the resource URL and `deployment` to the deployment name, then export the resource key as
+`GATELO_LLM_API_KEY` in the trusted job (a masked CI secret). The job must also set `GATELO_LLM_ENDPOINT` to the
+same resource URL: a pull request can edit `gatelo.yml`, so the endpoint is pinned by the pipeline and a mismatch
+refuses to send the key. The key variable name is fixed; `api_key_env` is rejected if it names anything else. The key is read only from that environment
+variable; there is no config field for it, and it is never logged, put in argv or written to JSON.
+
+What is sent: the rule id, the finding message, the file path and a bounded excerpt of about 15 lines around each finding,
+after redaction of private keys, well-known token shapes, `user:pass@` URLs, credential-looking assignments,
+high-entropy strings and the value of every credential-named environment variable. Temperature is 0. A file
+that has any secret-engine finding (gitleaks, and similar) is never sent, and secret findings are never selected.
+Exceeding a cap (requests, prompt size, completion size) is a hard error, never a truncation.
+
+The endpoint is a code-execution trust boundary. A model-written patch is checked by the re-scan (which only reads
+files), the path guard and the size limits, but by default `fix.test_command` is **not** run on it, and the class
+result says so. Set `run_tests: true` only if you trust the endpoint as much as a committer, or if the test command
+runs in a sandbox with no network and no credentials. Either way, a human reviews the draft PR before anything merges.
+
+The reply must be one unified diff for the finding's file. It is rejected if it touches another file, a protected
+path (CI files, `gatelo.*`, `engines.lock`), a traversal, absolute or symlinked path, a binary, a mode change,
+a rename or a new or deleted file. Each accepted or rejected request is audited in the JSON output
+(`llm`: model, deployment, prompt and response sha256, token usage, outcome, reason); prompt and response
+bodies are never recorded. With `--open-pr` the PR body leads with an LLM-generated notice and the same audit.
+
+One request is made per file cluster. A cluster whose prompt, request, reply or patch fails (bad diff, path guard,
+`git apply`, oversize prompt or reply, a server error) is skipped: it is listed in the class result as `llm_skipped`
+(file and reason), shown in the PR body, and its findings stay open, while the other clusters are still applied and
+verified together. If every cluster is skipped the class is rejected with the reasons. These stop the whole class
+instead: the `max_requests_per_run` cap, a 401, 403 or 404 reply, a redirect, and cancellation.
+
+### Open a draft PR (`gatelo fix --open-pr`)
+
+```
+gatelo fix --sarif gatelo.sarif --classes ruff --open-pr [--platform github|ado] [--base-branch main] [--remote origin]
+```
+
+For each accepted class, `--open-pr` commits the verified patch in the fix worktree, pushes the branch
+`gatelo/fix-<class>-<shortkeyhash>` (based on the exact HEAD commit that was verified) and opens one
+**draft** PR. It never merges, approves, reviews, votes, sets auto-merge or auto-complete, and never
+force-pushes. If the branch already exists on the remote the class is skipped with reason `branch exists`.
+If an open PR from that branch exists, carries gatelo's hidden marker, was opened by the identity of the token in use and has its head in this repository (no fork), only its body is updated. Any other open PR on that branch name is left alone, nothing is pushed, and the class fails (exit `2`) naming the PR.
+Secret-engine classes (for example gitleaks) are refused. Cannot be combined with `--dry-run`.
+
+The PR body is an audit record: finding keys, class, fixer and engine versions, verify and test results,
+diff stats, gatelo version, run URL and a hidden `<!-- gatelo-fix:<class>:<hash> -->` marker. Each class in
+the JSON output gains `pr {url, id, status created|updated|skipped|failed, reason}`. Exit `2` if any PR
+failed, after the other classes were reported.
+
+Environment (the token is read from the environment only, and reaches git through its environment, never
+argv, URLs or logs):
+
+- GitHub: `GITHUB_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL`. Needs `contents: write` and `pull-requests: write`.
+  PRs opened with `GITHUB_TOKEN` do not trigger workflows, so checks will not run on them. Use a GitHub App
+  token (or a PAT) instead, or start the workflow with `workflow_dispatch` on the new branch.
+- Azure DevOps: `SYSTEM_ACCESSTOKEN`, `SYSTEM_COLLECTIONURI`, `SYSTEM_TEAMPROJECT`, `BUILD_REPOSITORY_ID`, `BUILD_REPOSITORY_NAME`.
+  The project build service identity needs Contribute, Create branch and Contribute to pull requests on the repo.
+  Set `persistCredentials` off; gatelo supplies its own header.
+
+The `origin` remote must be an https URL on the platform host; any other host is refused before the token is used.
+
+### Security
+
+The server sends a strict `Content-Security-Policy`, `X-Content-Type-Options: nosniff`,
+`X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`, accepts only `GET` and `HEAD`, and runs
+as a non-root user in the container. There is no authentication yet, because there is no data API
+yet. See [SECURITY.md](SECURITY.md) and [docs/threat-model.md](docs/threat-model.md).
+
+gatelo refuses to run a `git` binary whose path has a directory that is not owned by root or
+the current user, or that is group- or world-writable. On macOS, Homebrew's `/opt/homebrew/Cellar`
+is often group-writable by `admin`, so that git is refused. Put Apple's `/usr/bin/git` first on
+`PATH`, or remove group write from the Homebrew tree (`chmod -R g-w /opt/homebrew`).
+
+### Excluding files (`sources.exclude`)
+
+`sources.exclude` in `gatelo.yml` is a list of globs for repo-relative, `/`-separated paths (at most 100).
+`gatelo scan` drops findings in matching files, from imported SARIF and from engines, before new-code
+marking, deduplication and the gate, and drops matching files from the coverage totals. Syntax: `*`, `?`
+and `[...]` match within one path segment; a whole segment `**` matches zero or more segments. A pattern
+matches the whole path, so `vendor/**` matches `vendor/x/y.go` but not `src/vendor/y.go`; use
+`**/vendor/**` for that.
+
+```yaml
+sources:
+  exclude: ["vendor/**", "**/*.generated.cs"]
+```
+
+### Gate conditions: `on_no_data`
+
+A coverage condition (`line_coverage`, `new_line_coverage`) with no coverage data is reported as
+`NO DATA`. By default (`on_no_data: pass`) that does not fail the gate. Set `on_no_data: fail` on the
+condition so a dropped coverage report fails the gate ("no coverage data") instead of passing silently.
+It is rejected on findings metrics.
+
+```yaml
+gate:
+  conditions:
+    - {metric: line_coverage, op: lt, threshold: 70, on_no_data: fail}
+```
+
+### Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GATELO_DATABASE_URL` | none, required | PostgreSQL connection URL. The server exits if it is not set. |
+| `GATELO_LISTEN` | `:8080` | Listen address. |
+| `GATELO_CACHE_DIR` | `<user cache dir>/gatelo/engines` | `gatelo scan --engine`: where downloaded engines are cached. |
+
+### Development
+
+Needs Go 1.26 (the exact version is in `go.mod`), Node 24 and pnpm 12.
+
+```bash
+make web      # build the UI into web/dist (embedded in the server binary)
+make build    # bin/gatelo and bin/gatelo-server
+make lint
+GATELO_TEST_DATABASE_URL=postgres://... make test   # without it the database tests are skipped
+```
 
 ## Documentation
 
@@ -30,6 +604,12 @@ Phase 0 exits.
 - `docs/research/` — the market and integration research the plan is built on, and the
   independent critique that was folded into it.
 - `docs/architecture.html` — topology and data-flow diagrams (standalone HTML, no build step).
+- `docs/ci-rollout.md` — rolling gatelo out in GitHub Actions and Azure Pipelines, and the release trust chain.
+- `docs/threat-model.md` — what the quality gate does and does not guarantee.
+- `docs/coding-agent.md` — option: hand a filed issue to a coding agent; bots never merge.
+- `docs/bundle-format-v1.md` — draft analysis bundle format. `docs/engines-lock.md` — engine lock file format.
+- `api/openapi.yaml` — API contract.
+- `CONTRIBUTING.md`, `GOVERNANCE.md`, `SECURITY.md`.
 
 ## License
 

@@ -1,0 +1,48 @@
+<?xml version="1.0" ?>
+<!DOCTYPE coverage SYSTEM "http://cobertura.sourceforge.net/xml/coverage-04.dtd">
+<coverage line-rate="0.8" branch-rate="0.5" version="1" timestamp="1">
+  <sources>
+    <source>/build/does-not-exist</source>
+    <source>srcs/a</source>
+    <source>srcs/b</source>
+  </sources>
+  <packages>
+    <package name="p">
+      <classes>
+        <class name="Y" filename="y.py">
+          <methods>
+            <method name="f" signature="()">
+              <lines><line number="1" hits="9"/></lines>
+            </method>
+          </methods>
+          <lines>
+            <line number="1" hits="2"/>
+            <line number="2" hits="0" branch="true" condition-coverage="50% (1/2)"/>
+            <line number="0" hits="1"/>
+          </lines>
+        </class>
+        <class name="Y2" filename="y.py">
+          <lines>
+            <line number="1" hits="1"/>
+            <line number="2" hits="0" branch="true" condition-coverage="100% (4/4)"/>
+          </lines>
+        </class>
+        <class name="X" filename="pkg/x.py">
+          <lines><line number="7" hits="1"/></lines>
+        </class>
+        <class name="R" filename="rootfile.py">
+          <lines><line number="1" hits="1"/></lines>
+        </class>
+        <class name="G" filename="ghost.py">
+          <lines><line number="1" hits="0"/></lines>
+        </class>
+        <class name="E" filename="../../evil.py">
+          <lines><line number="1" hits="1"/></lines>
+        </class>
+        <class name="A" filename="/opt/elsewhere/abs.py">
+          <lines><line number="1" hits="1"/></lines>
+        </class>
+      </classes>
+    </package>
+  </packages>
+</coverage>
