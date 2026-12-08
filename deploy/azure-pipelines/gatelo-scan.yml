@@ -16,8 +16,8 @@
 # Issue filing (`report: true`) runs `gatelo report` after the scan and files or updates
 # Azure Boards work items from the SARIF. It is a dry run unless `reportDryRun: false`
 # AND the repository's gatelo config sets `tracker.enabled: true`. Requirements:
-#   - the packaged gatelo version must contain the `report` command; v0.1.0-rc.1 does
-#     not, so pin a later release.
+#   - the packaged gatelo version must contain the `report` command; releases cut
+#     before it was merged do not, so pin one that does.
 #   - the build service identity needs "Edit work items in this node" on the area path
 #     the work items go to, and the job must be allowed to use System.AccessToken (it is
 #     passed to the report step through the environment only).
@@ -36,7 +36,7 @@ parameters:
   - name: feed
     type: string # "<project>/<feed>" for a project-scoped feed, or "<feed>" for an organisation feed
   - name: version
-    type: string # package version, without a leading v (for example 0.1.0-rc.1)
+    type: string # package version, without a leading v (for example 1.2.3)
   - name: sha256sums
     type: string # SHA-256 of the release's SHA256SUMS file
   - name: engines

@@ -24,7 +24,7 @@ store analysis results yet. The table lists only what has been built and verifie
 | MSBuild analyzer injection spike (`spikes/msbuild/`) | Done on macOS with the .NET SDK; not tested on Windows or with `msbuild.exe` |
 | Scanner libraries (`internal/scanner/`): finding model, SARIF 2.1.0 import and export, changed-line (new code) set from `git diff`, coverage import (LCOV, Cobertura, OpenCover, Go cover), `gatelo.yml` parsing, local quality gate, cross-engine deduplication | Built with unit and fuzz tests; called by `gatelo scan --local`. SARIF and coverage test fixtures are hand-written, not captured engine output. Deduplication merges findings from different engines when they share a canonical rule ID; the rule map and engine precedence come from the `dedup:` section of `gatelo.yml`. No built-in rule map ships yet |
 | Engine adapters (`internal/scanner/runner`) | Gitleaks (directory tree, not git history) and Ruff. Tested with fake engines; Ruff 0.17.6 also against the real binary (opt-in test); the real Gitleaks binary has not yet been run through it |
-| `gatelo report`: files SARIF findings as GitHub issues or Azure DevOps work items (`internal/tracker`, `internal/scanner/reportcmd`) | Built. Dry run by default; creates, updates and reopens items, and with `close_missing: true` closes items whose finding is gone, but only when the producing engine ran completely. Tested against fake backends only; not yet run against a live GitHub or Azure DevOps. Needs a release newer than `v0.1.0-rc.1` |
+| `gatelo report`: files SARIF findings as GitHub issues or Azure DevOps work items (`internal/tracker`, `internal/scanner/reportcmd`) | Built. Dry run by default; creates, updates and reopens items, and with `close_missing: true` closes items whose finding is gone, but only when the producing engine ran completely. Tested against fake backends only; not yet run against a live GitHub or Azure DevOps. Needs a release that includes `report`; releases cut before it was merged do not have it |
 | Server upload from `gatelo scan`, ingest | Not started |
 | GitHub integration | Not started |
 | Azure DevOps integration | Not started |
@@ -256,12 +256,65 @@ the runner's Go instead). Inputs reach the shell through environment variables, 
 substitution. `.github/workflows/dogfood.yml` runs it on this repository for every pull request,
 once built from source and once from the pinned release.
 
+### Continuous integration
+
+Every pull request and every push to `main` runs:
+
+| Workflow | What it checks |
+|---|---|
+| `ci.yml` | gofmt, `go vet`, the docs-drift and release-pin check, the version script's tests, race tests against PostgreSQL, tests on Linux, macOS and Windows, `go mod verify` and `go mod tidy -diff`, govulncheck, staticcheck, gosec, actionlint and zizmor on the workflows, a double build that must give the same `SHA256SUMS`, the Docker image and the web UI. The `ci-ok` job passes only when all of them pass: it is the one check to read before merging. |
+| `dogfood.yml` | gatelo scans its own pull requests, built from source and from the pinned release. |
+| `scorecard.yml` | OpenSSF Scorecard, weekly and on `main`; the SARIF is kept as a workflow artifact. |
+
+Every workflow starts with no token permissions and each job asks for only what it uses, checkouts
+do not keep the token, jobs have time limits, actions and container images are pinned by digest,
+and Dependabot proposes updates weekly. No repository secret is needed: jobs use `GITHUB_TOKEN`,
+and the release uses the workflow's OIDC token only for signing and provenance.
+
 ### Releases
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds the CLI for Linux, macOS and
-Windows with `scripts/build-release.sh` and attaches the binaries and `SHA256SUMS` to a GitHub
-release (a pre-release for tags like `v1.2.3-rc.1`). The build is reproducible: rebuilding the tag
-with the Go version in `go.mod` gives the same `SHA256SUMS`.
+Releases are cut automatically. When a merge to `main` passes `ci` and `dogfood`,
+`.github/workflows/auto-release.yml` works out the next version with `scripts/next-version.sh`,
+tags the commit, and calls `.github/workflows/release.yml`, which tests, builds the CLI twice for
+Linux, macOS and Windows (failing if the two builds differ), and publishes the binaries,
+`SHA256SUMS` and an SPDX SBOM as a GitHub release. A bot commit then points
+`deploy/gatelo-release.lock`, `docs/ci-rollout.md` and the architecture page at the new release.
+
+The version comes from the previous tag, never from commit message conventions:
+
+| Merged pull request has | Next version |
+|---|---|
+| nothing special | patch bump (`v1.2.3` → `v1.2.4`); after a pre-release tag such as `v1.2.3-rc.1`, `v1.2.3` |
+| label `release:minor` or `release:major`, or a `release: minor` line in the merge message | that bump |
+| a `Release-As: X.Y.Z` line in the merge message | exactly `vX.Y.Z` (must be newer) |
+| label `release:skip` or a `release: skip` line | no release |
+
+Changes that touch only Markdown, `docs/` or the release lock are not released. Pushing a `v*` tag
+by hand still runs `release.yml`.
+
+### Verifying a release
+
+1. Check the download against the checksums:
+   `sha256sum -c SHA256SUMS --ignore-missing`. To pin a release, pin the SHA-256 of `SHA256SUMS`
+   itself (see [docs/ci-rollout.md](docs/ci-rollout.md)).
+2. If the release has `SHA256SUMS.sigstore.json` (keyless signing is opt-in, see below), check
+   the signature:
+
+   ```bash
+   cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+     --certificate-identity-regexp '^https://github.com/<owner>/<repo>/.github/workflows/release.yml@refs/' \
+     --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+   ```
+
+3. Once the repository is public, each binary also has SLSA build provenance:
+   `gh attestation verify gatelo-linux-amd64 --repo <owner>/<repo>`.
+4. Rebuild it yourself: check out the tag, run `scripts/build-release.sh <tag> dist` with the Go
+   version in `go.mod`, and compare `dist/SHA256SUMS` with the published one.
+
+Keyless signing writes the repository and workflow name to Sigstore's public transparency log, so
+it is off while the repository is private. Set the repository variable `GATELO_COSIGN_SIGN` to
+`true` to turn it on. Build provenance needs a public repository (or GitHub Enterprise Cloud) and
+turns on by itself when the repository becomes public.
 
 ### Azure Pipelines
 
@@ -529,7 +582,7 @@ gate:
 
 ### Development
 
-Needs Go 1.26, Node 24 and pnpm 12.
+Needs Go 1.26 (the exact version is in `go.mod`), Node 24 and pnpm 12.
 
 ```bash
 make web      # build the UI into web/dist (embedded in the server binary)
@@ -544,6 +597,7 @@ GATELO_TEST_DATABASE_URL=postgres://... make test   # without it the database te
 - `docs/research/` — the market and integration research the plan is built on, and the
   independent critique that was folded into it.
 - `docs/architecture.html` — topology and data-flow diagrams (standalone HTML, no build step).
+- `docs/ci-rollout.md` — rolling gatelo out in GitHub Actions and Azure Pipelines, and the release trust chain.
 - `docs/threat-model.md` — what the quality gate does and does not guarantee.
 - `docs/coding-agent.md` — option: hand a filed issue to a coding agent; bots never merge.
 - `docs/bundle-format-v1.md` — draft analysis bundle format. `docs/engines-lock.md` — engine lock file format.

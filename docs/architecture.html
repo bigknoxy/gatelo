@@ -190,8 +190,31 @@ CI minutes, one server container and one PostgreSQL database.</p>
 <tr><td>Report trusts only items created by the bot identity (<code>GATELO_ADO_BOT_IDENTITY</code> on Azure DevOps); items with a missing or ambiguous marker are ignored. Caps (<code>max_new_per_run</code>, <code>max_open</code>) bound the damage of a bad run. Nothing is closed</td><td>Built; unit tested</td></tr>
 <tr><td>Bundle upload treated as untrusted input (size limits, schema validation, path checks)</td><td>Planned, Phase 2a</td></tr>
 <tr><td>Tokens hashed at rest, audit events for permission, token and gate changes</td><td>Planned, Phase 2a</td></tr>
-<tr><td>Signed releases, SLSA provenance, SBOM per release</td><td>Planned, Phase 0</td></tr>
+<tr><td>Release integrity: every release is built twice and fails if the two <code>SHA256SUMS</code> differ; an SPDX SBOM is attached; <code>SHA256SUMS</code> is signed keylessly with cosign and each binary gets SLSA build provenance</td><td>Built. Reproducible build and SBOM always on. Cosign signing is off until the repository variable <code>GATELO_COSIGN_SIGN</code> is <code>true</code> (it writes the repository name to a public log); provenance turns on when the repository is public</td></tr>
 </table>
+
+<h2>CI and release pipeline</h2>
+<pre class="mermaid">
+flowchart LR
+  PR[Pull request] --> CI[ci.yml: tests, race, 3 OS, govulncheck, staticcheck, gosec, actionlint, zizmor, reproducible build, docker, web]
+  PR --> DF[dogfood.yml: gatelo scans itself]
+  CI --> OK{ci-ok}
+  OK -->|merge| MAIN[main]
+  MAIN --> CI2[ci + dogfood on main]
+  CI2 -->|both pass| AR[auto-release.yml tag job: next-version.sh]
+  AR -->|annotated tag via API| REL[release.yml: test, build twice, cmp, SBOM, publish]
+  REL -->|optional| SIGN[cosign keyless + SLSA provenance]
+  REL --> PINS[pins job: bump lock and docs, push as bot]
+  PINS -->|GITHUB_TOKEN push starts no workflow| MAIN
+</pre>
+<table>
+<tr><th>Workflow</th><th>Token permissions</th><th>Secrets</th></tr>
+<tr><td>ci.yml, dogfood.yml</td><td><code>contents: read</code></td><td>None</td></tr>
+<tr><td>scorecard.yml</td><td><code>contents: read</code>, <code>actions: read</code>; results not published</td><td>None</td></tr>
+<tr><td>auto-release.yml</td><td>tag: <code>contents: write</code>, <code>actions: read</code>, <code>pull-requests: read</code>; pins: <code>contents: write</code></td><td>None (<code>GITHUB_TOKEN</code> only)</td></tr>
+<tr><td>release.yml</td><td>build: <code>contents: read</code>; publish: <code>contents: write</code>, <code>id-token: write</code> and <code>attestations: write</code> used only for signing and provenance</td><td>None (OIDC)</td></tr>
+</table>
+<p>All workflows start from <code>permissions: {}</code>, run step-security harden-runner (audit mode), check out without keeping the token, pin every action and image by digest and every Go tool by exact version, and are linted by actionlint and zizmor. Dependabot proposes weekly updates.</p>
 
 <h2>Observability</h2>
 <p>Metrics are not built yet. Available today:</p>
@@ -206,6 +229,6 @@ CI minutes, one server container and one PostgreSQL database.</p>
 </table>
 <p>The server logs structured lines (Go <code>slog</code>) to standard error.</p>
 
-<footer>Last updated: 2026-12-07</footer>
+<footer>Last updated: 2026-12-08</footer>
 </body>
 </html>

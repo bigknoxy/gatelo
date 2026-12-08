@@ -23,15 +23,32 @@ GitHub release (tag vX.Y.Z, built by .github/workflows/release.yml, reproducible
 
 ## Cutting a release
 
+Releases are automatic:
+
+1. Merge a pull request to `main`.
+2. When `ci` and `dogfood` pass on that commit, `auto-release.yml` tags it with the next version
+   from `scripts/next-version.sh` (a patch bump by default) and calls `release.yml`. That workflow
+   runs the full test suite, builds twice and fails if the two `SHA256SUMS` differ, and publishes
+   the binaries, `SHA256SUMS` and an SPDX SBOM.
+3. A bot commit (`Pin gatelo vX.Y.Z in the release lock and docs`) then updates
+   `deploy/gatelo-release.lock`, the pins in this file and the architecture page footer. It is
+   pushed with `GITHUB_TOKEN`, so it starts no further workflow runs.
+
+To choose the version, add the label `release:minor`, `release:major` or `release:skip` to the
+pull request, or put a `Release-As: X.Y.Z` line in the merge message. Changes to Markdown, `docs/`
+or the lock alone are not released. Pushing a `v*` tag by hand still publishes a release, but then
+update the lock and pins yourself with `scripts/bump-release-pins.sh vX.Y.Z <sha256 of SHA256SUMS>`.
+
+Before pinning a release elsewhere, check it is reproducible:
+
 ```
-git tag -a vX.Y.Z -m "gatelo vX.Y.Z" && git push origin vX.Y.Z   # release.yml publishes it
 gh release download vX.Y.Z -D dist-gh
 scripts/build-release.sh vX.Y.Z dist-local && diff dist-gh/SHA256SUMS dist-local/SHA256SUMS
 shasum -a 256 dist-gh/SHA256SUMS                                  # the digest to pin
 ```
 
-Then update `deploy/gatelo-release.lock` (and the example below), and for Azure DevOps publish the
-same files to the feed:
+See "Verifying a release" in the [README](../README.md) for the signature and provenance checks.
+For Azure DevOps, publish the same files to the feed:
 
 ```
 az artifacts universal publish --organization https://dev.azure.com/<org> --project <project> \
@@ -72,9 +89,9 @@ permissions: { contents: read, issues: write }
           report-token: "${{ github.token }}" }
 ```
 
-The pinned release `v0.1.0-rc.1` predates `report`. Until a newer release is pinned in
-`deploy/gatelo-release.lock`, the `report` inputs fail or do nothing with that binary; use
-`build-from-source` or wait for the next release.
+Releases cut before `report` was merged do not contain it. If the release pinned in
+`deploy/gatelo-release.lock` is one of them, the `report` inputs fail or do nothing with that
+binary; use `build-from-source` or wait for the next release.
 
 ## Azure DevOps
 
@@ -105,7 +122,7 @@ steps:
       gateOutsidePullRequests: ${{ parameters.gateOutsidePullRequests }}
 ```
 
-3. Tag the template repository (for example `v0.1.0-rc.1`).
+3. Tag the template repository (for example with the gatelo version it pins).
 4. Protect it. The digest pin lives in the template, so whoever can move a tag can change which
    binary is trusted. Azure Repos tags are mutable and repository resources cannot pin a commit, so
    limit Contribute and Create tag on the template repository to its maintainers, deny Force push
@@ -150,4 +167,5 @@ build validation: `report` refuses `BUILD_REASON=PullRequest`. Give the project'
 work items in the one area path set as `tracker.ado.area_path`, and nothing broader. See "Filing
 issues (`gatelo report`)" in the [README](../README.md).
 
-The pinned release `v0.1.0-rc.1` predates `report`; pin a newer release before turning it on.
+Releases cut before `report` was merged do not contain it; check that the pinned release has
+`gatelo report` before turning it on.
