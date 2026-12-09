@@ -163,6 +163,9 @@ jobs:
     needs: [tag, release]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The app key and client ID live in the "release" environment, which only
+    # the main branch may deploy to, so no other branch's workflow can read it.
+    environment: release
     permissions:
       contents: read # the push below uses the app token, not GITHUB_TOKEN
     env:
