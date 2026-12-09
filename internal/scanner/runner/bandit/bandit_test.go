@@ -245,6 +245,9 @@ func TestHostileFilenameRemainsExactInCoverage(t *testing.T) {
 	if len(cov.Analysed) != 1 || cov.Analysed[0] != hostile {
 		t.Fatalf("coverage path = %#v, want exact filename %q", cov.Analysed, hostile)
 	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake engine is a POSIX shell script")
+	}
 	exe := filepath.Join(t.TempDir(), "fake-bandit")
 	doc := `{"results":[],"errors":[],"metrics":{"_totals":{"nosec":0,"skipped_tests":0},"./` + hostile + `":{"nosec":0,"skipped_tests":0}}}`
 	script := "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = -o ]; then shift; out=$1; fi\n  shift\ndone\nprintf '%s' '" + doc + "' > \"$out\"\n"
@@ -270,6 +273,9 @@ func TestCoverageWithSymlinksPassesRunnerValidation(t *testing.T) {
 	}
 	if err := os.Symlink("missing", filepath.Join(root, "linked-dir")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake engine is a POSIX shell script")
 	}
 	exe := filepath.Join(t.TempDir(), "fake-bandit")
 	script := "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = -o ]; then shift; out=$1; fi\n  shift\ndone\nprintf '%s\\n' '{\"results\":[],\"errors\":[],\"metrics\":{\"_totals\":{\"nosec\":0,\"skipped_tests\":0},\"./a.py\":{\"nosec\":0,\"skipped_tests\":0}}}' > \"$out\"\n"
