@@ -18,6 +18,35 @@ func (fake) Name() string                     { return "fake" }
 func (fake) Argv(exe, _, out string) []string { return []string{exe, out} }
 func (fake) Succeeded(code int) bool          { return code == 0 || code == 3 }
 
+type preflightOnly struct{ called bool }
+
+func (a *preflightOnly) Name() string { return "preflight-only" }
+func (a *preflightOnly) Argv(exe, _, out string) []string {
+	panic("Argv called after failed preflight")
+}
+func (a *preflightOnly) Succeeded(code int) bool { return code == 0 }
+func (a *preflightOnly) Preflight(_ context.Context, _ string, _ EnvInput) error {
+	a.called = true
+	return errors.New("inventory mismatch")
+}
+
+func TestRunPreflightOnlyAdapterFailsBeforeEngine(t *testing.T) {
+	root := t.TempDir()
+	marker := filepath.Join(root, "launched")
+	adapter := &preflightOnly{}
+	exe := script(t, "touch '"+marker+"'")
+	r := Run(context.Background(), adapter, exe, root, Options{})
+	if !adapter.called {
+		t.Fatal("Preflight was not called for adapter without EnvProvider")
+	}
+	if r.Status != StatusFailed || !strings.Contains(r.Reason, "inventory mismatch") {
+		t.Fatalf("result %+v", r)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("engine launched despite preflight failure: %v", err)
+	}
+}
+
 const (
 	emptySARIF = `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"x"}},"results":[]}]}`
 	oneSARIF   = `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"x"}},"results":[{"ruleId":"R","message":{"text":"m"},"partialFingerprints":{"a":"","b":"v"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"f.txt"},"region":{"startLine":1}}}]}]}]}`

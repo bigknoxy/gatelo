@@ -12,6 +12,7 @@ import (
 
 	"gatelo/internal/scanner/model"
 	"gatelo/internal/scanner/runner"
+	"gatelo/internal/scanner/runner/golang"
 	"gatelo/internal/scanner/sarif"
 )
 
@@ -173,6 +174,25 @@ func fakeEngine(t *testing.T, caseDir string) string {
 const cleanJSON = `{"Golang errors":{},"Issues":[],"Stats":{"files":1,"lines":5,"nosec":0,"found":0},"GosecVersion":"2.30.0"}`
 
 func runtimes(t *testing.T) map[string]string {
+	restore := golang.SetGoListRunnerForTesting(func(_ context.Context, root, _ string, _ []string) ([]byte, error) {
+		inv, err := golang.Scan(root)
+		if err != nil {
+			return nil, err
+		}
+		groups := map[string][]string{}
+		for _, f := range inv.Analysed {
+			dir := filepath.Join(root, filepath.Dir(filepath.FromSlash(f)))
+			groups[dir] = append(groups[dir], filepath.Base(f))
+		}
+		var out []byte
+		for dir, files := range groups {
+			b, _ := json.Marshal(map[string]any{"Dir": dir, "GoFiles": files})
+			out = append(out, b...)
+			out = append(out, '\n')
+		}
+		return out, nil
+	})
+	t.Cleanup(restore)
 	rt := t.TempDir()
 	write(t, rt, map[string]string{"go/VERSION": "go1.27.5\n"})
 	if err := os.MkdirAll(filepath.Join(rt, "go", "bin"), 0o700); err != nil {

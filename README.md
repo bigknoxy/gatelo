@@ -256,10 +256,12 @@ Skipped files make the run partial with a warning, as for other engines. The inv
 or a symlinked directory, fails the run, because the engine would read through it and the target may lie outside
 the tree. Other symlinks are ignored.
 
-Coverage comes from this inventory, not from the engines: neither staticcheck nor gosec lists the files it
-visited. The run fails on any package load error (a staticcheck `compile` result, a gosec `Golang errors`
-entry), on "matched no packages", and when gosec's file count is below the analysed count. A cross-check
-against `go list` is tracked in issue #47.
+Coverage starts with this inventory because neither staticcheck nor gosec lists the files it visited. Before
+either engine starts, Gatelo runs `go list -json -e -test=false ./...` with the same pinned Go toolchain and
+hermetic environment. It fails if an analysed inventory file is absent from the loaded package file lists, if
+an inventory package or its dependencies has a Go load error, or if `go list` output cannot be parsed. The run
+also fails on engine-reported package load errors, on "matched no packages", and when gosec's file count is
+below the analysed count.
 
 With `--base`, Gatelo maps the lines changed between the merge base of `--base` and `HEAD`, and
 a finding counts as new code when:

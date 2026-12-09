@@ -2,6 +2,7 @@ package staticcheck
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,6 +12,7 @@ import (
 
 	"gatelo/internal/scanner/model"
 	"gatelo/internal/scanner/runner"
+	"gatelo/internal/scanner/runner/golang"
 )
 
 const spike = "../golang/testdata/spike"
@@ -125,6 +127,25 @@ func fakeEngine(t *testing.T, stdoutFile string) string {
 }
 
 func runtimes(t *testing.T) map[string]string {
+	restore := golang.SetGoListRunnerForTesting(func(_ context.Context, root, _ string, _ []string) ([]byte, error) {
+		inv, err := golang.Scan(root)
+		if err != nil {
+			return nil, err
+		}
+		groups := map[string][]string{}
+		for _, f := range inv.Analysed {
+			dir := filepath.Join(root, filepath.Dir(filepath.FromSlash(f)))
+			groups[dir] = append(groups[dir], filepath.Base(f))
+		}
+		var out []byte
+		for dir, files := range groups {
+			b, _ := json.Marshal(map[string]any{"Dir": dir, "GoFiles": files})
+			out = append(out, b...)
+			out = append(out, '\n')
+		}
+		return out, nil
+	})
+	t.Cleanup(restore)
 	rt := t.TempDir()
 	write(t, rt, map[string]string{"go/VERSION": "go1.27.5\n"})
 	if err := os.MkdirAll(filepath.Join(rt, "go", "bin"), 0o700); err != nil {
@@ -215,6 +236,30 @@ func TestPrepareEnvCoverage(t *testing.T) {
 	r := runner.Run(context.Background(), a, exe, root, runner.Options{Runtimes: rts})
 	if r.Status != runner.StatusOK || !r.Partial {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestPreflightDisagreementFailsBeforeEngine(t *testing.T) {
+	t.Setenv("GATELO_GOMODCACHE", "")
+	root := t.TempDir()
+	write(t, root, map[string]string{"go.mod": "module m\n\ngo 1.27\n", "a.go": "package m\n"})
+	rts := runtimes(t)
+	restore := golang.SetGoListRunnerForTesting(func(_ context.Context, root, _ string, _ []string) ([]byte, error) {
+		b, _ := json.Marshal(map[string]any{"Dir": root, "GoFiles": []string{}})
+		return b, nil
+	})
+	t.Cleanup(restore)
+	marker := filepath.Join(t.TempDir(), "launched")
+	exe := filepath.Join(t.TempDir(), "staticcheck")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r := runner.Run(context.Background(), Adapter{}, exe, root, runner.Options{Runtimes: rts})
+	if r.Status != runner.StatusFailed || !strings.Contains(r.Reason, "not listed") {
+		t.Fatalf("%+v", r)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("engine launched despite go list disagreement: %v", err)
 	}
 }
 
