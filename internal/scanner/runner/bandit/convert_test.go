@@ -335,3 +335,20 @@ func jsonQuote(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
 }
+
+// Hardcoded-secret findings must not copy the secret into the report.
+func TestConvertRedactsHardcodedSecrets(t *testing.T) {
+	log := parseOut(t, loadFixture(t, "bandit-real.json"), "/root")
+	seen := false
+	for _, r := range log.Runs[0].Results {
+		if strings.Contains(r.Message.Text, "hunter2") || strings.Contains(r.Message.Text, "'x'") {
+			t.Errorf("message leaks secret: %q", r.Message.Text)
+		}
+		if strings.HasPrefix(r.RuleID, "B10") && strings.Contains(r.Message.Text, "REDACTED") {
+			seen = true
+		}
+	}
+	if !seen {
+		t.Error("no redacted hardcoded-password message")
+	}
+}

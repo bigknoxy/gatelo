@@ -5,6 +5,7 @@
 # -I and -S keep every directory except the interpreter's own standard library
 # off sys.path, so this script adds the engine install's site/ directory (the
 # unpacked wheels). The runner passes that install in GATELO_ENGINE_DIR.
+import importlib
 import os
 import sys
 
@@ -19,6 +20,4 @@ if not os.path.isdir(site):
 # Appended, so the wheels never shadow the standard library.
 sys.path.append(site)
 
-from bandit.cli.main import main  # noqa: E402
-
-sys.exit(main())
+sys.exit(importlib.import_module("bandit.cli.main").main())

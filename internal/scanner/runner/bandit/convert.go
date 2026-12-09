@@ -166,7 +166,7 @@ func convertResult(r *banditResult, absRoot string, allowed map[string]bool) (sa
 	return sarifResult{
 		RuleID:     r.TestID,
 		Level:      level,
-		Message:    sarifMessage{Text: r.IssueText},
+		Message:    sarifMessage{Text: messageText(r.TestID, r.IssueText)},
 		Locations:  []sarifLocation{{Physical: &sarifPhysical{Artifact: sarifArtifact{URI: uri}, Region: &sarifRegion{StartLine: r.Line, StartColumn: startColumn}}}},
 		Properties: properties,
 		RuleName:   r.TestName,
@@ -299,4 +299,17 @@ func marshalSARIF(run sarifRun) ([]byte, error) {
 		return nil, fmt.Errorf("bandit convert: encode SARIF: %w", err)
 	}
 	return buf.Bytes(), nil
+}
+
+// secretTests are Bandit's hardcoded-password tests, whose issue_text quotes
+// the secret itself.
+var secretTests = map[string]bool{"B105": true, "B106": true, "B107": true}
+
+// messageText keeps secrets out of the report: for the hardcoded-password tests
+// it drops Bandit's text, which embeds the matched value, for a fixed message.
+func messageText(testID, text string) string {
+	if secretTests[testID] {
+		return "Possible hardcoded password: REDACTED"
+	}
+	return text
 }
