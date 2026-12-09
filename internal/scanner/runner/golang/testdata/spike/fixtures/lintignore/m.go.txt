@@ -1,0 +1,8 @@
+package m
+
+import "fmt"
+
+func Run() {
+	//lint:ignore SA4017 spike
+	fmt.Sprintf("%d", 1)
+}

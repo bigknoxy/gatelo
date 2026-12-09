@@ -1,0 +1,41 @@
+{
+	"Golang errors": {
+		"": [
+			{
+				"line": 0,
+				"column": 0,
+				"error": "# command-line-arguments\n./m.go:3:11: syntax error: unexpected {, expected )"
+			}
+		],
+		"ROOT/syntaxerr/m.go": [
+			{
+				"line": 3,
+				"column": 11,
+				"error": "expected ')', found '{'"
+			},
+			{
+				"line": 3,
+				"column": 13,
+				"error": "missing ',' in parameter list"
+			},
+			{
+				"line": 3,
+				"column": 13,
+				"error": "expected ';', found 'EOF'"
+			},
+			{
+				"line": 3,
+				"column": 13,
+				"error": "expected ')', found 'EOF'"
+			}
+		]
+	},
+	"Issues": [],
+	"Stats": {
+		"files": 1,
+		"lines": 3,
+		"nosec": 0,
+		"found": 0
+	},
+	"GosecVersion": "2.30.0"
+}

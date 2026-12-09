@@ -1,0 +1,16 @@
+package m
+
+import (
+	"fmt"
+	"os"
+)
+
+var password = "FAKE_SECRET_PLACEHOLDER_"
+
+func Run() string {
+	os.Remove("x")
+	if 1 == 1 {
+		fmt.Sprintf("%d", 1)
+	}
+	return password
+}

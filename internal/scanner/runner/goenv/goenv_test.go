@@ -15,7 +15,7 @@ func TestEnv(t *testing.T) {
 		Dir:      t.TempDir(),
 		Runtimes: map[string]string{"go": filepath.Join(t.TempDir(), "go")},
 	}
-	got, err := Env(in, "vendor")
+	got, err := Env(in, "vendor", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,8 +32,12 @@ func TestEnv(t *testing.T) {
 		"GOCACHE=" + filepath.Join(in.Dir, "gocache"),
 		"GOPATH=" + filepath.Join(in.Dir, "gopath"),
 		"GOMODCACHE=" + filepath.Join(in.Dir, "gopath", "pkg", "mod"),
-		"PATH=" + filepath.Join(in.Runtimes["go"], "bin"),
-		"GOROOT=" + in.Runtimes["go"],
+		"HOME=" + filepath.Join(in.Dir, "home"),
+		"XDG_CACHE_HOME=" + filepath.Join(in.Dir, "xdgcache"),
+		"LocalAppData=" + filepath.Join(in.Dir, "localappdata"),
+		"AppData=" + filepath.Join(in.Dir, "appdata"),
+		"PATH=" + filepath.Join(in.Runtimes["go"], "go", "bin"),
+		"GOROOT=" + filepath.Join(in.Runtimes["go"], "go"),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Env() = %#v, want %#v", got, want)
@@ -45,7 +49,7 @@ func TestEnvReadonly(t *testing.T) {
 		Dir:      t.TempDir(),
 		Runtimes: map[string]string{"go": filepath.Join(t.TempDir(), "go")},
 	}
-	got, err := Env(in, "readonly")
+	got, err := Env(in, "readonly", "")
 	if err != nil {
 		t.Fatalf("Env() error = %v", err)
 	}
@@ -86,7 +90,7 @@ func TestEnvErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Env(tt.in, tt.modMode)
+			_, err := Env(tt.in, tt.modMode, "")
 			if err == nil {
 				t.Fatal("Env() error = nil, want error")
 			}

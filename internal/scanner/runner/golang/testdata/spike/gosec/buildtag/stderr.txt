@@ -1,0 +1,8 @@
+[gosec] 2026/12/08 23:52:07 Including rules: default
+[gosec] 2026/12/08 23:52:07 Excluding rules: default
+[gosec] 2026/12/08 23:52:07 Including analyzers: default
+[gosec] 2026/12/08 23:52:07 Excluding analyzers: default
+[gosec] 2026/12/08 23:52:07 Import directory: ROOT/buildtag/ign
+[gosec] 2026/12/08 23:52:07 Import directory: ROOT/buildtag/ok
+[gosec] 2026/12/08 23:52:07 Checking package: ok
+[gosec] 2026/12/08 23:52:07 Checking file: ROOT/buildtag/ok/y.go

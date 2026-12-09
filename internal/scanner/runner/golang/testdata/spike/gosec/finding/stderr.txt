@@ -1,0 +1,7 @@
+[gosec] 2026/12/08 23:52:04 Including rules: default
+[gosec] 2026/12/08 23:52:04 Excluding rules: default
+[gosec] 2026/12/08 23:52:04 Including analyzers: default
+[gosec] 2026/12/08 23:52:04 Excluding analyzers: default
+[gosec] 2026/12/08 23:52:04 Import directory: ROOT/finding
+[gosec] 2026/12/08 23:52:05 Checking package: m
+[gosec] 2026/12/08 23:52:05 Checking file: ROOT/finding/m.go

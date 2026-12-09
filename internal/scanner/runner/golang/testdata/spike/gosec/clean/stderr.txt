@@ -1,0 +1,7 @@
+[gosec] 2026/12/08 23:52:01 Including rules: default
+[gosec] 2026/12/08 23:52:01 Excluding rules: default
+[gosec] 2026/12/08 23:52:01 Including analyzers: default
+[gosec] 2026/12/08 23:52:01 Excluding analyzers: default
+[gosec] 2026/12/08 23:52:01 Import directory: ROOT/clean
+[gosec] 2026/12/08 23:52:01 Checking package: m
+[gosec] 2026/12/08 23:52:01 Checking file: ROOT/clean/m.go

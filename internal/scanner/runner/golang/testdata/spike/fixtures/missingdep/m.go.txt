@@ -1,0 +1,5 @@
+package m
+
+import "example.org/ext"
+
+func F() { ext.Do() }

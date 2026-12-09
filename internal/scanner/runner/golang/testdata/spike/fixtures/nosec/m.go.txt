@@ -1,0 +1,10 @@
+package m
+
+import "os"
+
+const password = "FAKE_SECRET_PLACEHOLDER_" // #nosec G101
+
+func Run() string {
+	os.Remove("x") // #nosec G104
+	return password
+}

@@ -21,13 +21,13 @@ store analysis results yet. The table lists only what has been built and verifie
 | `gatelo-server`: health, readiness and version endpoints, embedded UI shell, security headers (CSP, no inline script or style) | Built |
 | PostgreSQL schema (migration `0001_init`: 29 tables, 48 partitions; applied on start) | Built |
 | Job queue library (leases, heartbeat, fencing token, backoff) | Built; no worker loop yet |
-| `gatelo` CLI: `gatelo version`, `gatelo scan --local` | Built. `gatelo scan --local` imports SARIF and coverage files that other tools produced, and can run Gitleaks and Ruff with `--engine`; it does not upload to a server |
-| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built; used by `gatelo scan --engine`; Gitleaks 8.30.1 and Ruff 0.17.6 are listed; no signature verification. It can also provision pinned runtimes and file-set engines (wheel and npm unpack), and `scan` can launch a script engine through its runtime; no runtime or script engine is pinned yet |
+| `gatelo` CLI: `gatelo version`, `gatelo scan --local` | Built. `gatelo scan --local` imports SARIF and coverage files that other tools produced, and can run Gitleaks, Ruff, staticcheck and gosec with `--engine`; it does not upload to a server |
+| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built; used by `gatelo scan --engine`; Gitleaks 8.30.1, Ruff 0.17.6, staticcheck 2026.2.2 and gosec 2.30.0 are listed, with one runtime (Go 1.27.5); no signature verification. It can also provision pinned runtimes and file-set engines (wheel and npm unpack), and `scan` can launch a script engine through its runtime; no script engine is pinned yet. staticcheck and gosec need the pinned Go runtime and run offline; see [Go projects](#go-projects) |
 | Tree-sitter spike (`spikes/treesitter/`) | Done: pure-Go runtime chosen, behind an interface |
 | Issue-tracking matcher (`internal/server/tracking`) | Prototype: a pure library with unit tests and a replay on real git history (`spikes/tracking/`); not connected to the server |
 | MSBuild analyzer injection spike (`spikes/msbuild/`) | Done on macOS with the .NET SDK; not tested on Windows or with `msbuild.exe` |
 | Scanner libraries (`internal/scanner/`): finding model, SARIF 2.1.0 import and export, changed-line (new code) set from `git diff`, coverage import (LCOV, Cobertura, OpenCover, Go cover), `gatelo.yml` parsing, local quality gate, cross-engine deduplication | Built with unit and fuzz tests; called by `gatelo scan --local`. SARIF and coverage test fixtures are hand-written, not captured engine output. Deduplication merges findings from different engines when they share a canonical rule ID; the rule map and engine precedence come from the `dedup:` section of `gatelo.yml`. No built-in rule map ships yet |
-| Engine adapters (`internal/scanner/runner`) | Gitleaks (directory tree, not git history) and Ruff. Tested with fake engines; Ruff 0.17.6 also against the real binary (opt-in test); the real Gitleaks binary has not yet been run through it |
+| Engine adapters (`internal/scanner/runner`) | Gitleaks (directory tree, not git history), Ruff, staticcheck and gosec (Go modules; see [Go projects](#go-projects)). Tested with fake engines; Ruff 0.17.6, staticcheck 2026.2.2 and gosec 2.30.0 also against the real binaries (opt-in tests); the real Gitleaks binary has not yet been run through it |
 | `gatelo report`: files SARIF findings as GitHub issues or Azure DevOps work items (`internal/tracker`, `internal/scanner/reportcmd`) | Built. Dry run by default; creates, updates and reopens items, and with `close_missing: true` closes items whose finding is gone, but only when the producing engine ran completely. Tested against fake backends only; not yet run against a live GitHub or Azure DevOps. Needs a release that includes `report`; releases cut before it was merged do not have it |
 | Server upload from `gatelo scan`, ingest | Not started |
 | GitHub integration | Not started |
@@ -65,7 +65,7 @@ bin/gatelo scan --local --sarif results.sarif --coverage lcov.info --base origin
 | `--sarif FILE` | SARIF 2.1.0 input; repeatable. |
 | `--allow-skipped-sarif` | Import `--sarif` files that may be incomplete: skipped failure results, results in external property files, or a tool that reported unsuccessful execution or error-level notifications. Without it such a file fails the scan (exit `2`). An error notification whose location is outside the root always fails. |
 | `--coverage FILE` | LCOV, Cobertura, OpenCover or Go cover input; repeatable. |
-| `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. `gitleaks` or `ruff`. |
+| `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. `gitleaks`, `ruff`, `staticcheck` or `gosec`. The two Go engines need the module's dependencies available offline; see [Go projects](#go-projects). |
 | `--base REF` | Git ref to diff against (merge base). Without it, every finding counts as new code, and coverage on new code has no data, so a new-line coverage condition is reported as `NO DATA` and does not fail the gate. |
 | `--out FILE` | Write the merged, deduplicated findings as SARIF 2.1.0, with engine file coverage in the run properties (see Engines). |
 | `--root DIR` | Directory to analyse; default is the current directory. It can be a subdirectory of the git repository. Paths in SARIF and coverage files, and relative `--config`, `--sarif`, `--coverage` and `--out` paths, are relative to it. |
@@ -106,13 +106,13 @@ the binary) and verifies its size and SHA-256; signatures are not verified. If a
 provisioned, fails, times out (10 minutes) or writes missing or unreadable SARIF, the command prints
 the reason, exits `2` and does not evaluate the gate. Engines get only `PATH`, `HOME`, `TMPDIR`,
 `TEMP`, `TMP`, `LANG`, `LC_ALL` (and `SystemRoot` on Windows), so proxy settings are not passed to
-them. An engine adapter can add variables or replace these; no built-in adapter does yet. The run
+them. An engine adapter can add variables or replace these; the Go adapters do (see [Go projects](#go-projects)). The run
 fails, without starting the engine, if the adapter reports an error, sets a variable twice or with
 an invalid name, sets `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `NODE_PATH`, `PYTHONPATH`, `PYTHONSTARTUP`,
 `PYTHONHOME`, `BASH_ENV`, `ENV`, `NODE_TLS_REJECT_UNAUTHORIZED`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`,
 `SSL_CERT_DIR` or a name ending in `_proxy` (any case), or sets a `PATH` with an
 element that is not an absolute path, without `..`, inside the engine executable's directory or a
-provisioned runtime (the committed lock lists none yet). Each element must exist and still lie inside one of
+provisioned runtime (the committed lock lists one: Go 1.27.5). Each element must exist and still lie inside one of
 those directories after links are resolved.
 A script engine (a file set; none is listed yet) is started as its pinned runtime's interpreter, with
 fixed flags (Python `-I -S -B`, Node `--no-addons --no-global-search-paths` and an embedded bootstrap that confines `require` to the install), then the engine's entry
@@ -122,8 +122,8 @@ or if either install lies inside the analysed root. A native engine that require
 own executable.
 Engines are not sandboxed and network access is not blocked.
 
-An engine adapter can report which files its engine analysed and which it skipped; no built-in
-adapter does yet, so for Gitleaks that set is unknown. The run fails if the adapter reports an
+An engine adapter can report which files its engine analysed and which it skipped. Ruff,
+staticcheck and gosec do; Gitleaks does not, so for Gitleaks that set is unknown. The run fails if the adapter reports an
 error, lists a path that is not a regular file of the tree under its exact name (reached without
 symlinks), lists a file as both analysed and skipped or as skipped for two reasons, or if it claims
 to know the analysed set and a finding lies outside it. Skipped files alone do not fail the run or
@@ -144,7 +144,7 @@ if a directory it has to list has more than 100,000 entries, or if a path has mo
 components. The analysed and skipped lists share one such total; the finding paths have their own.
 
 An engine adapter can have the runner keep stdout, either as the SARIF result or as extra input to
-its validation step; no built-in adapter does yet, and stdout is otherwise discarded. Kept stdout
+its validation step; staticcheck (SARIF) and gosec (JSON report) do, and for other engines stdout is discarded. Kept stdout
 fails the run if it exceeds 64 MiB (the engine is then killed), cannot be stored, or is still held
 open 5 seconds after the engine exits, whatever the exit code. Stderr is never merged into it.
 
@@ -180,6 +180,86 @@ the SARIF level, so every Ruff finding, including a syntax error, is `major`. No
 skipped (reason `notebook`), as are look-alikes Ruff does not lint, such as `A.PY` or an extensionless
 python shebang script (reason `extension`); skips make the run partial with a warning. A tree with
 none of these files is not applicable. A directory or file Ruff cannot read fails the run (exit `2`).
+
+staticcheck (`--engine staticcheck`) and gosec (`--engine gosec`) analyse a Go module. Each runs as its own
+executable under the pinned Go runtime (Go 1.27.5) as toolchain, with the hermetic environment described under
+[Go projects](#go-projects). They load the packages under the root with the host platform's build context and
+cgo off. A tree with no `.go` file (a case look-alike such as `A.GO` counts) is not applicable. Both write SARIF.
+Configuration in the tree does not apply: the check set is fixed on the command line, so a `staticcheck.conf` is
+ignored, and gosec gets no config file. Suppressions are ignored the same way as for the other engines
+(`//lint:ignore` for staticcheck, `#nosec` for gosec), so the finding counts toward the gate and its message ends
+with `[suppression ignored: ...]`.
+
+staticcheck runs `-tests=true` over `./...` with all checks except the style checks ST1000 (package comment),
+ST1003 (naming), ST1016, and ST1020 to ST1023 (doc comment form, receiver names), and reports findings from
+`_test.go` files too. A package that does not load or compile is reported as rule `compile` with exit `0`; the run
+fails, because that package was not analysed. A `matched no packages` warning on stderr also fails the run (for
+example a tree whose only Go files need cgo).
+
+gosec runs with `-tests`, `-no-fail`, `-nosec` (which makes it ignore `#nosec` comments) and
+`-exclude-generated=false` over `./...`, so generated files stay in scope and the exit status does not depend on
+findings. It also writes its JSON report to stdout, which the adapter checks. The run fails when gosec reports a
+package that failed to load or type-check (on stderr or in the report's `Golang errors`), when the report is
+missing, or when the report's file count is lower than the number of Go files the inventory lists as analysed
+(gosec visits files once per test variant, so a higher count is normal). gosec's SARIF level is lossy, so severity
+(from the rule's tags) and confidence (from the rule's `precision`) come from the rule properties:
+
+| gosec severity | gosec confidence | Gatelo severity |
+|---|---|---|
+| `HIGH` | `HIGH` or `MEDIUM` | `critical` |
+| `HIGH` | `LOW` | `major` |
+| `MEDIUM` | `HIGH` | `major` |
+| `MEDIUM` | `MEDIUM` or `LOW` | `minor` |
+| `LOW` | `HIGH` or `MEDIUM` | `minor` |
+| `LOW` | `LOW` | `info` |
+
+A rule missing either property fails the run.
+
+#### Go projects
+
+`staticcheck` and `gosec` need the scan root to be one Go module with its dependencies available offline:
+
+- **`go.mod` at the root**, a regular file. Without it the run fails.
+- **No workspaces.** `go.work` or `go.work.sum` at the root is refused, because the run sets `GOWORK=off` and
+  would analyse only the root module. Scan each module separately.
+- **No nested modules.** A `go.mod` below the root is refused, because `./...` stops at a module boundary and
+  those packages would go unanalysed. `vendor` and the directories the Go tool ignores (`testdata`, names
+  beginning with `_` or `.`) are not searched. A `replace` directive to a local path, in `go.mod` or in
+  `vendor/modules.txt`, is refused too.
+- **Offline only.** The run never fetches (`GOPROXY=off`, `GOSUMDB=off`, `GOVCS=*:off`). Provide the dependencies
+  one of two ways:
+  - **Vendor them:** `go mod vendor` in the tree. When `vendor/` is a real directory with a regular
+    `vendor/modules.txt`, the run uses `-mod=vendor`. Symlinks inside `vendor` fail the run.
+  - **Or prepare a module cache:** populate one with `go mod download`, then set `GATELO_GOMODCACHE` to its
+    absolute directory. It must be clean (no `..`, list separator, NUL or newline), must exist as a directory,
+    and must not lie inside the scanned tree, symlinks resolved. When it is unset the cache is the run's own,
+    under its private directory, and empty, so a module that is not vendored cannot load its dependencies.
+
+  A package that fails to load for a missing dependency is reported as
+  `dependencies not available offline: run `go mod vendor`, or `go mod download` with GATELO_GOMODCACHE=<dir>`.
+- **Toolchain.** The module's `go` directive must not be newer than the pinned runtime (1.27.5). The run fails
+  before the engine starts otherwise.
+
+The engine runs with a fixed environment: `GOTOOLCHAIN=local`, `GOPROXY=off`, `GOSUMDB=off`, `GOVCS=*:off`,
+`GOENV=off`, `GOWORK=off`, `GOTELEMETRY=off`, `CGO_ENABLED=0`, `GOFLAGS=-mod=vendor` or `-mod=readonly` (so
+`go.sum` is never modified), `GOCACHE`, `GOPATH`, `HOME` and the other cache variables under the run's private
+directory, `GOROOT` the pinned runtime and `PATH` only its `bin`. `GATELO_GOMODCACHE` sets `GOMODCACHE`.
+
+Skipped files make the run partial with a warning, as for other engines. The inventory classifies every `.go` file:
+
+- a file that imports `"C"`: skipped, reason `cgo` (cgo is off);
+- a file whose build constraints exclude it on the host platform: `build-constraints`;
+- a file in a `testdata`, `_...` or `.`-prefixed directory: `go-ignored-dir`;
+- a look-alike such as `A.GO`: `extension`.
+
+`vendor` is not analysed and not counted. A symlink named like a Go file, `go.mod`, `go.sum` or `staticcheck.conf`,
+or a symlinked directory, fails the run, because the engine would read through it and the target may lie outside
+the tree. Other symlinks are ignored.
+
+Coverage comes from this inventory, not from the engines: neither staticcheck nor gosec lists the files it
+visited. The run fails on any package load error (a staticcheck `compile` result, a gosec `Golang errors`
+entry), on "matched no packages", and when gosec's file count is below the analysed count. A cross-check
+against `go list` is tracked in issue #47.
 
 With `--base`, Gatelo maps the lines changed between the merge base of `--base` and `HEAD`, and
 a finding counts as new code when:
@@ -592,6 +672,7 @@ gate:
 | `GATELO_DATABASE_URL` | none, required | PostgreSQL connection URL. The server exits if it is not set. |
 | `GATELO_LISTEN` | `:8080` | Listen address. |
 | `GATELO_CACHE_DIR` | `<user cache dir>/gatelo/engines` | `gatelo scan --engine`: where downloaded engines are cached. |
+| `GATELO_GOMODCACHE` | none | `gatelo scan --engine staticcheck` and `gosec`: absolute directory of a prepared Go module cache outside the scanned tree (see [Go projects](#go-projects)). |
 
 ### Development
 

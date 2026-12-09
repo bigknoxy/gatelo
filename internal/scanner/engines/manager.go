@@ -44,7 +44,7 @@ func (e *ChecksumError) Error() string {
 // Default extraction caps.
 const (
 	DefaultMaxExtractBytes int64 = 1 << 30
-	DefaultMaxEntries            = 10000
+	DefaultMaxEntries            = 50000
 )
 
 // Options configures a Manager.

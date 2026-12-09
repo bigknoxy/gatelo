@@ -1,0 +1,15 @@
+Results:
+
+Golang errors in file: [ROOT/missingdep/m.go]:
+
+  > [line 3 : column 8] - could not import example.org/ext (invalid package name: "")
+
+
+
+Summary:
+  Gosec  : 2.30.0
+  Files  : 1
+  Lines  : 5
+  Nosec  : 0
+  Issues : 0
+

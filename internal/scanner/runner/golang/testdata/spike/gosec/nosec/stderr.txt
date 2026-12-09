@@ -1,0 +1,7 @@
+[gosec] 2026/12/08 23:52:06 Including rules: default
+[gosec] 2026/12/08 23:52:06 Excluding rules: default
+[gosec] 2026/12/08 23:52:06 Including analyzers: default
+[gosec] 2026/12/08 23:52:06 Excluding analyzers: default
+[gosec] 2026/12/08 23:52:06 Import directory: ROOT/nosec
+[gosec] 2026/12/08 23:52:07 Checking package: m
+[gosec] 2026/12/08 23:52:07 Checking file: ROOT/nosec/m.go
