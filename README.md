@@ -273,7 +273,8 @@ Every pull request and every push to `main` runs:
 Every workflow starts with no token permissions and each job asks for only what it uses, checkouts
 do not keep the token, jobs have time limits, actions and container images are pinned by digest,
 and Dependabot proposes one grouped update per ecosystem each month, skipping releases younger than a week. Jobs use `GITHUB_TOKEN`, except the post-release pins commit, which is pushed with a token from the
-`gatelo-release-bot` GitHub App (`RELEASE_APP_CLIENT_ID` variable, `RELEASE_APP_PRIVATE_KEY` secret), the
+`gatelo-release-bot` GitHub App (`RELEASE_APP_CLIENT_ID` variable and `RELEASE_APP_PRIVATE_KEY` secret in the main-only `release`
+environment), the
 only actor allowed to bypass `main`'s pull-request and `ci-ok` rules. The release uses the workflow's OIDC
 token only for signing and provenance.
 
