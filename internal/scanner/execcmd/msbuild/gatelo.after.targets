@@ -1,0 +1,81 @@
+<Project>
+  <!-- GATELO_CHAIN -->
+  <!-- Imported at the end of Microsoft.Common.targets (CustomAfterMicrosoftCommonTargets): runs AFTER the project
+       body and Directory.Build.props, so these values win. Properties are fully evaluated before any target runs,
+       so setting ErrorLog here still feeds CoreCompile. -->
+  <PropertyGroup>
+    <!-- The outer multi-target build has no TargetFramework and never compiles. -->
+    <_GateloTfm>$(TargetFramework)</_GateloTfm>
+    <_GateloTfm Condition="'$(_GateloTfm)' == ''">notfm</_GateloTfm>
+    <_GateloKey>$([MSBuild]::StableStringHash('$(MSBuildProjectFullPath)|$(_GateloTfm)'))</_GateloKey>
+    <GateloOriginalErrorLog>$(ErrorLog)</GateloOriginalErrorLog>
+    <GateloRepoNoWarn>$(NoWarn)</GateloRepoNoWarn>
+    <ErrorLog Condition="'$(GateloOutDir)' != '' and '$(TargetFramework)' != ''">$(GateloOutDir)/sarif/$(_GateloKey).sarif,version=2.1</ErrorLog>
+    <!-- Repo configuration is not trusted: NoWarn is reset to the SDK default so it cannot hide results, and
+         warnings never fail the analysed build (compile errors still do). -->
+    <NoWarn Condition="'$(GateloOutDir)' != ''">1701;1702</NoWarn>
+    <TreatWarningsAsErrors Condition="'$(GateloDisableTwae)' == 'true'">false</TreatWarningsAsErrors>
+    <WarningsAsErrors Condition="'$(GateloDisableTwae)' == 'true'"></WarningsAsErrors>
+    <!-- With pinned analyzers, exactly those run: the SDK-bundled ones are switched off. -->
+    <EnableNETAnalyzers Condition="'$(GateloAnalyzerPaths)' != ''">false</EnableNETAnalyzers>
+  </PropertyGroup>
+
+  <!-- Any other copy of the NetAnalyzers (a package reference) is dropped, so only the pinned files run. -->
+  <Target Name="GateloPinAnalyzers" BeforeTargets="CoreCompile" Condition="'$(GateloAnalyzerPaths)' != ''">
+    <ItemGroup>
+      <_GateloOtherAnalyzer Include="@(Analyzer)" Condition="'%(Filename)' == 'Microsoft.CodeAnalysis.NetAnalyzers' or '%(Filename)' == 'Microsoft.CodeAnalysis.CSharp.NetAnalyzers'" />
+      <Analyzer Remove="@(_GateloOtherAnalyzer)" />
+      <Analyzer Include="$(GateloAnalyzerPaths)" />
+    </ItemGroup>
+  </Target>
+  <!-- csc receives @(EditorConfigFiles), discovered at evaluation, so ours is added inside a target
+       before CoreCompile. Its global_level beats the repo's own .globalconfig. -->
+  <Target Name="GateloAddGlobalConfig" BeforeTargets="CoreCompile" Condition="'$(GateloGlobalConfig)' != '' and '$(GateloOutDir)' != '' and '$(TargetFramework)' != ''">
+    <ItemGroup>
+      <EditorConfigFiles Include="$(GateloGlobalConfig)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Force compile: deletes the obj/ intermediate assembly so CoreCompile's Inputs/Outputs check is out of date.
+       Touches only obj/, never repo sources. -->
+  <Target Name="GateloForceCompile" BeforeTargets="CoreCompile" Condition="'$(GateloForceCompile)' == 'true' and '$(TargetFramework)' != ''">
+    <Delete Files="@(IntermediateAssembly->'%(FullPath)')" />
+  </Target>
+
+  <Target Name="GateloBegin" BeforeTargets="CoreCompile" Condition="'$(GateloOutDir)' != '' and '$(TargetFramework)' != ''">
+    <MakeDir Directories="$(GateloOutDir)/started;$(GateloOutDir)/manifest;$(GateloOutDir)/sarif" />
+    <WriteLinesToFile File="$(GateloOutDir)/started/$(_GateloKey).txt" Lines="project=$(MSBuildProjectFullPath);tfm=$(TargetFramework)" Overwrite="true" />
+  </Target>
+
+  <!-- The completeness record: one key=value line per fact. gatelo compares it with the SARIF and the tree. -->
+  <Target Name="GateloRecord" AfterTargets="CoreCompile" Condition="'$(GateloOutDir)' != '' and '$(TargetFramework)' != ''">
+    <!-- Digests of exactly what was compiled: gatelo refuses sources that changed afterwards. -->
+    <GetFileHash Files="@(Compile)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_GateloHash" />
+    </GetFileHash>
+    <ItemGroup>
+      <_GateloLine Include="project=$(MSBuildProjectFullPath)" />
+      <_GateloLine Include="tfm=$(TargetFramework)" />
+      <_GateloLine Include="errorlog=$(ErrorLog)" />
+      <_GateloLine Include="original-errorlog=$(GateloOriginalErrorLog)" />
+      <_GateloLine Include="analysislevel=$(AnalysisLevel)" />
+      <_GateloLine Include="effectiveanalysislevel=$(EffectiveAnalysisLevel)" />
+      <_GateloLine Include="runanalyzers=$(RunAnalyzers)" />
+      <_GateloLine Include="runanalyzersduringbuild=$(RunAnalyzersDuringBuild)" />
+      <_GateloLine Include="warninglevel=$(WarningLevel)" />
+      <_GateloLine Include="nowarn=$(NoWarn.Replace(';','|'))" />
+      <_GateloLine Include="repo-nowarn=$(GateloRepoNoWarn.Replace(';','|'))" />
+      <_GateloLine Include="sdkversion=$(NETCoreSdkVersion)" />
+      <_GateloLine Include="compile=%(Compile.FullPath)" />
+      <_GateloLine Include="baseintermediateoutputpath=$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)'))" />
+      <_GateloLine Include="baseoutputpath=$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseOutputPath)'))" />
+      <_GateloLine Include="analyzer=%(Analyzer.FullPath)" />
+      <_GateloLine Include="analysismode=$(AnalysisMode)" />
+      <_GateloLine Include="sdkspath=$(MSBuildSDKsPath)" />
+      <_GateloLine Include="ruleset=$(ResolvedCodeAnalysisRuleSet)" />
+      <_GateloLine Include="editorconfig=%(EditorConfigFiles.FullPath)" />
+      <_GateloLine Include="@(_GateloHash->'hash=%(FileHash)|%(FullPath)')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(GateloOutDir)/manifest/$(_GateloKey).txt" Lines="@(_GateloLine)" Overwrite="true" />
+  </Target>
+</Project>

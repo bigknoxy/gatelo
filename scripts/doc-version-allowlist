@@ -15,6 +15,7 @@ v1.2.3-rc.1  # example pre-release tag
 2.30.0       # gosec, pinned in engines.lock
 1.27.5       # Go runtime, pinned in engines.lock
 1.9.4        # Bandit, pinned in engines.lock
+10.0.202     # Roslyn NetAnalyzers (nupkg), pinned in engines.lock; also the SDK version tested
 3.13.18      # CPython runtime, pinned in engines.lock
 9.39.5       # ESLint and @eslint/js, pinned in engines.lock
 8.75.0       # typescript-eslint, pinned in engines.lock

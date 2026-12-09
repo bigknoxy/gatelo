@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <RepoMarker>repo-own-props-applied</RepoMarker>
+  </PropertyGroup>
+  <Target Name="PrintRepoMarker" BeforeTargets="CoreCompile" Condition="'$(TargetFramework)' != ''">
+    <Message Importance="high" Text="[repo-props] RepoMarker=$(RepoMarker) Nullable=$(Nullable) [$(MSBuildProjectName)/$(TargetFramework)]" />
+  </Target>
+</Project>

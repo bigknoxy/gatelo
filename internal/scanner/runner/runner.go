@@ -427,13 +427,23 @@ func run(ctx context.Context, a Adapter, exe, root string, opts Options, stderr 
 		return fail("%w", err)
 	}
 	*warnings = append(*warnings, doc.warnings...)
-	findings := doc.findings
 	var captured []byte
 	if mode == StdoutCapture {
 		if captured, err = readCapture(dir); err != nil {
 			return fail("%w", err)
 		}
 	}
+	return finish(a, doc, root, dir, captured, warnings, coverage)
+}
+
+// finish is the part of a run after the engine's output has been read and
+// checked as SARIF: Validate, Coverage, suppression clearing and severity
+// mapping. Run and Ingest share it.
+func finish(a Adapter, doc sarifDoc, root, dir string, captured []byte, warnings *[]string, coverage *Coverage) (Status, []model.Finding, error) {
+	fail := func(format string, args ...any) (Status, []model.Finding, error) {
+		return StatusFailed, nil, fmt.Errorf(format, args...)
+	}
+	findings := doc.findings
 	if v, ok := a.(Validator); ok {
 		vw, err := v.Validate(validation(root, dir, findings, doc.notifications, captured))
 		for _, w := range vw {
@@ -1139,4 +1149,71 @@ func sanitize(s string) string {
 		}
 		return r
 	}, strings.ToValidUTF8(s, "?"))
+}
+
+// SARIFVerifier is implemented by an ingesting adapter that holds a digest of
+// its evidence. Ingest gives it the very bytes it is about to parse.
+type SARIFVerifier interface {
+	VerifySARIF(dir string, data []byte) error
+}
+
+func readVerifiedDoc(v SARIFVerifier, dir, path, root, engine string, rawPaths bool) (sarifDoc, error) {
+	data, err := readSARIFFile(path)
+	if err != nil {
+		return sarifDoc{}, err
+	}
+	if err := v.VerifySARIF(dir, data); err != nil {
+		return sarifDoc{}, err
+	}
+	return parseSARIFDoc(data, root, engine, rawPaths)
+}
+
+// Ingest checks SARIF that an earlier step wrote at sarifPath, as Run checks an
+// engine's output, without starting a process: the same SARIF checks, then the
+// adapter's Validate and Coverage hooks, suppression clearing and severity
+// mapping. dir is given to the hooks as Validation.Dir; the adapter reads its
+// own evidence from there. A Preparer is not called and StderrChecker,
+// EnvProvider and Preflight are not used.
+func Ingest(a Adapter, root, dir, sarifPath string, opts Options) Result {
+	res := Result{Engine: a.Name(), Version: opts.Version, Status: StatusFailed}
+	start := time.Now()
+	var coverage Coverage
+	status, findings, err := ingest(a, root, dir, sarifPath, &res.Warnings, &coverage)
+	res.Duration = time.Since(start)
+	res.Status = status
+	if err != nil {
+		res.Reason = err.Error()
+		return res
+	}
+	res.Findings = findings
+	res.Coverage = coverage
+	res.Partial = len(coverage.Skipped) > 0
+	return res
+}
+
+func ingest(a Adapter, root, dir, sarifPath string, warnings *[]string, coverage *Coverage) (Status, []model.Finding, error) {
+	root, err := filepath.Abs(root)
+	if err == nil {
+		root, err = filepath.EvalSymlinks(root)
+	}
+	if err != nil {
+		return StatusFailed, nil, fmt.Errorf("root: %w", err)
+	}
+	raw := false
+	if r, ok := a.(RawPathReporter); ok {
+		raw = r.RawPaths()
+	}
+	var doc sarifDoc
+	if c, ok := a.(OutputConverter); ok {
+		doc, err = readConvertedDoc(sarifPath, root, a.Name(), raw, c)
+	} else if v, ok := a.(SARIFVerifier); ok {
+		doc, err = readVerifiedDoc(v, dir, sarifPath, root, a.Name(), raw)
+	} else {
+		doc, err = readSARIFDoc(sarifPath, root, a.Name(), raw)
+	}
+	if err != nil {
+		return StatusFailed, nil, err
+	}
+	*warnings = append(*warnings, doc.warnings...)
+	return finish(a, doc, root, dir, nil, warnings, coverage)
 }

@@ -17,6 +17,7 @@ import (
 	"gatelo/internal/scanner/config"
 	"gatelo/internal/scanner/coverage"
 	"gatelo/internal/scanner/dedup"
+	"gatelo/internal/scanner/execcmd"
 	"gatelo/internal/scanner/gate"
 	"gatelo/internal/scanner/model"
 	"gatelo/internal/scanner/newcode"
@@ -32,7 +33,10 @@ Options:
   --sarif FILE        SARIF 2.1.0 input (repeatable)
   --allow-skipped-sarif  Allow SARIF imports with skipped failures
   --coverage FILE     coverage input, format auto-detected (repeatable)
-  --engine NAME       run a pinned engine: gitleaks, ruff (repeatable)
+  --engine NAME       run a pinned engine: gitleaks, ruff (repeatable);
+                      roslyn needs gatelo exec evidence
+  --exec-results DIR  import gatelo exec evidence as engine roslyn
+                      (default: ROOT/.gatelo/exec when present)
   --base REF          calculate new code relative to REF
   --out FILE          write merged findings as SARIF 2.1.0
   --root DIR          repository root (default: current directory)
@@ -55,7 +59,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, usage) }
 	var local, allowSkippedSARIF bool
-	var configPath, base, out, root string
+	var configPath, base, out, root, execResults string
 	var sarifPaths, coveragePaths, engineNames paths
 	fs.BoolVar(&local, "local", false, "")
 	fs.StringVar(&configPath, "config", "", "")
@@ -63,6 +67,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	fs.BoolVar(&allowSkippedSARIF, "allow-skipped-sarif", false, "")
 	fs.Var(&coveragePaths, "coverage", "")
 	fs.Var(&engineNames, "engine", "")
+	fs.StringVar(&execResults, "exec-results", "", "")
 	fs.StringVar(&base, "base", "", "")
 	fs.StringVar(&out, "out", "", "")
 	fs.StringVar(&root, "root", ".", "")
@@ -81,7 +86,17 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "gatelo scan: server upload is not built yet; use --local")
 		return 2
 	}
-	selected, err := selectEngines(engineNames)
+	// roslyn is not a runnable adapter: it is imported from gatelo exec evidence.
+	wantRoslyn := false
+	var runnable paths
+	for _, n := range engineNames {
+		if n == execcmd.EngineName {
+			wantRoslyn = true
+		} else {
+			runnable = append(runnable, n)
+		}
+	}
+	selected, err := selectEngines(runnable)
 	if err != nil {
 		fmt.Fprintf(stderr, "gatelo scan: %v\n", err)
 		fs.Usage()
@@ -112,14 +127,19 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if len(coveragePaths) == 0 {
 		coveragePaths = append(coveragePaths, cfg.Coverage...)
 	}
-	if len(sarifPaths) == 0 && len(coveragePaths) == 0 && len(selected) == 0 {
+	execDir := execEvidenceDir(absRoot, execResults, stderr)
+	if wantRoslyn && execDir == "" {
+		fmt.Fprintln(stderr, "gatelo scan: engine roslyn needs evidence: run gatelo exec -- <build> first, or pass --exec-results")
+		return 2
+	}
+	if len(sarifPaths) == 0 && len(coveragePaths) == 0 && len(selected) == 0 && execDir == "" {
 		fmt.Fprintln(stderr, "gatelo scan: nothing to analyse: provide --sarif, --coverage or --engine")
 		return 2
 	}
 	if base == "" {
 		base = cfg.NewBase
 	}
-	if len(sarifPaths) == 0 && len(selected) == 0 {
+	if len(sarifPaths) == 0 && len(selected) == 0 && execDir == "" {
 		fmt.Fprintln(stderr, "gatelo scan: no SARIF input; nothing was analysed")
 	}
 	findings, sarifSkipped, err := importSARIF(absRoot, sarifPaths, allowSkippedSARIF)
@@ -141,6 +161,14 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return 2 // an engine that did not complete must never reach the gate
 	}
 	findings = append(findings, engineFindings...)
+	if execDir != "" {
+		r, ok := ingestExec(absRoot, execDir, stderr)
+		if !ok {
+			return 2
+		}
+		findings = append(findings, r.Findings...)
+		engineResults = append(engineResults, r)
+	}
 	findings = excludeFindings(findings, cfg.Exclude)
 	var newLines model.LineSet
 	if base == "" {
