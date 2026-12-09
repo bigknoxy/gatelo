@@ -17,7 +17,7 @@ func TestR9GapsT1EnvReadonlySucceeds(t *testing.T) {
 		Dir:      t.TempDir(),
 		Runtimes: map[string]string{"go": filepath.Join(t.TempDir(), "go")},
 	}
-	got, err := Env(in, "readonly")
+	got, err := Env(in, "readonly", "")
 	if err != nil {
 		t.Fatalf("Env(readonly) error = %v, want success", err)
 	}
@@ -129,7 +129,7 @@ func TestR9GapsT2EnvErrorCases(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Env(tt.in, tt.modMode)
+			_, err := Env(tt.in, tt.modMode, "")
 			if err == nil {
 				t.Fatalf("Env() error = nil, want an error containing %q", tt.wantWord)
 			}
