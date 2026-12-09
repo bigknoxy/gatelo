@@ -22,12 +22,12 @@ store analysis results yet. The table lists only what has been built and verifie
 | PostgreSQL schema (migration `0001_init`: 29 tables, 48 partitions; applied on start) | Built |
 | Job queue library (leases, heartbeat, fencing token, backoff) | Built; no worker loop yet |
 | `gatelo` CLI: `gatelo version`, `gatelo scan --local` | Built. `gatelo scan --local` imports SARIF and coverage files that other tools produced, and can run Gitleaks, Ruff, staticcheck and gosec with `--engine`; it does not upload to a server |
-| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built; used by `gatelo scan --engine`; Gitleaks 8.30.1, Ruff 0.17.6, staticcheck 2026.2.2 and gosec 2.30.0 are listed, with two runtimes (Go 1.27.5 and Python); no signature verification. It can also provision pinned runtimes and file-set engines (wheel and npm unpack), and `scan` can launch a script engine through its runtime; the Roslyn NetAnalyzers 10.0.202 nupkg is pinned for `gatelo exec`; Bandit 1.9.4 is the first script engine, on the pinned Python runtime, with its entry script embedded in the binary. staticcheck and gosec need the pinned Go runtime and run offline; see [Go projects](#go-projects) |
+| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built; used by `gatelo scan --engine`; Gitleaks 8.30.1, Ruff 0.17.6, staticcheck 2026.2.2 and gosec 2.30.0 are listed, with three runtimes (Go 1.27.5, Python and Node); no signature verification. It can also provision pinned runtimes and file-set engines (wheel and npm unpack), and `scan` can launch a script engine through its runtime; the Roslyn NetAnalyzers 10.0.202 nupkg is pinned for `gatelo exec`; Bandit 1.9.4 (pinned Python runtime) and ESLint 9.39.5 with typescript-eslint 8.75.0 (pinned Node 26.15.0 runtime) are script engines, each with its entry script embedded in the binary. staticcheck and gosec need the pinned Go runtime and run offline; see [Go projects](#go-projects) |
 | Tree-sitter spike (`spikes/treesitter/`) | Done: pure-Go runtime chosen, behind an interface |
 | Issue-tracking matcher (`internal/server/tracking`) | Prototype: a pure library with unit tests and a replay on real git history (`spikes/tracking/`); not connected to the server |
 | MSBuild analyzer injection spike (`spikes/msbuild/`) | Done on macOS with the .NET SDK; not tested on Windows or with `msbuild.exe` |
 | Scanner libraries (`internal/scanner/`): finding model, SARIF 2.1.0 import and export, changed-line (new code) set from `git diff`, coverage import (LCOV, Cobertura, OpenCover, Go cover), `gatelo.yml` parsing, local quality gate, cross-engine deduplication | Built with unit and fuzz tests; called by `gatelo scan --local`. SARIF and coverage test fixtures are hand-written, not captured engine output. Deduplication merges findings from different engines when they share a canonical rule ID; the rule map and engine precedence come from the `dedup:` section of `gatelo.yml`. No built-in rule map ships yet |
-| Engine adapters (`internal/scanner/runner`) | Gitleaks (directory tree, not git history), Ruff, Bandit (Python tree; see below), staticcheck and gosec (Go modules; see [Go projects](#go-projects)). Tested with fake engines; Ruff 0.17.6, staticcheck 2026.2.2 and gosec 2.30.0 also against the real binaries (opt-in tests); the real Gitleaks binary has not yet been run through it |
+| Engine adapters (`internal/scanner/runner`) | Gitleaks (directory tree, not git history), Ruff, Bandit (Python tree; see below), ESLint (JS and TS tree; see below), staticcheck and gosec (Go modules; see [Go projects](#go-projects)). Tested with fake engines; Ruff 0.17.6, staticcheck 2026.2.2 and gosec 2.30.0 also against the real binaries (opt-in tests); the real Gitleaks binary has not yet been run through it |
 | `gatelo report`: files SARIF findings as GitHub issues or Azure DevOps work items (`internal/tracker`, `internal/scanner/reportcmd`) | Built. Dry run by default; creates, updates and reopens items, and with `close_missing: true` closes items whose finding is gone, but only when the producing engine ran completely. Tested against fake backends only; not yet run against a live GitHub or Azure DevOps. Needs a release that includes `report`; releases cut before it was merged do not have it |
 | Server upload from `gatelo scan`, ingest | Not started |
 | GitHub integration | Not started |
@@ -65,7 +65,7 @@ bin/gatelo scan --local --sarif results.sarif --coverage lcov.info --base origin
 | `--sarif FILE` | SARIF 2.1.0 input; repeatable. |
 | `--allow-skipped-sarif` | Import `--sarif` files that may be incomplete: skipped failure results, results in external property files, or a tool that reported unsuccessful execution or error-level notifications. Without it such a file fails the scan (exit `2`). An error notification whose location is outside the root always fails. |
 | `--coverage FILE` | LCOV, Cobertura, OpenCover or Go cover input; repeatable. |
-| `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. `gitleaks`, `ruff`, `bandit`, `staticcheck` or `gosec`. The two Go engines need the module's dependencies available offline; see [Go projects](#go-projects). `roslyn` is not run by `scan`: it needs evidence from `gatelo exec` and fails with exit `2` without it. |
+| `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. `gitleaks`, `ruff`, `bandit`, `eslint`, `staticcheck` or `gosec`. The two Go engines need the module's dependencies available offline; see [Go projects](#go-projects). `roslyn` is not run by `scan`: it needs evidence from `gatelo exec` and fails with exit `2` without it. |
 | `--exec-results DIR` | Import verified `gatelo exec` evidence from DIR as engine `roslyn`. Without the flag, `ROOT/.gatelo/exec` is used when it holds a `bundle.json`, and a notice says so. See [C# with Roslyn analyzers](#c-with-roslyn-analyzers). |
 | `--base REF` | Git ref to diff against (merge base). Without it, every finding counts as new code, and coverage on new code has no data, so a new-line coverage condition is reported as `NO DATA` and does not fail the gate. |
 | `--out FILE` | Write the merged, deduplicated findings as SARIF 2.1.0, with engine file coverage in the run properties (see Engines). |
@@ -115,8 +115,8 @@ an invalid name, sets `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `NODE_PATH`, `PYTHONPATH
 element that is not an absolute path, without `..`, inside the engine executable's directory or a
 provisioned runtime (the committed lock lists one: Go 1.27.5). Each element must exist and still lie inside one of
 those directories after links are resolved.
-A script engine (a file set; Bandit is the first) is started as its pinned runtime's interpreter, with
-fixed flags (Python `-I -S -B`, Node `--no-addons --no-global-search-paths` and an embedded bootstrap that confines `require` to the install), then the engine's entry
+A script engine (a file set; Bandit and ESLint are pinned) is started as its pinned runtime's interpreter, with
+fixed flags (Python `-I -S -B`, Node `--no-addons --no-global-search-paths` and an embedded bootstrap that confines `require` to the install, and refuses a module whose real path lies outside it; dynamic `import()` is not covered), then the engine's entry
 file and arguments, under the same environment; its `PATH` may name directories inside the engine's
 install directory or the runtime. The run fails if the entry or interpreter lies outside its install
 or if either install lies inside the analysed root. A native engine that requires a runtime runs its
@@ -191,6 +191,24 @@ replaced by a fixed list, and symlinks are recorded as skipped. Bandit's `LOW`, 
 the SARIF levels, and an unknown severity fails the run. A file Bandit reports as an error (for example a syntax
 error) fails the run (exit `2`), as does a `.py` file missing from Bandit's per-file metrics. A tree with no `.py`
 files is not applicable.
+
+ESLint (`--engine eslint`, ESLint 9.39.5 and typescript-eslint 8.75.0 on the pinned Node 26.15.0 runtime) analyses every
+`.js`, `.cjs`, `.mjs`, `.jsx`, `.ts`, `.tsx`, `.mts` and `.cts` file under the root. It runs as `node --no-addons
+--no-global-search-paths` with an embedded bootstrap and an embedded `.cjs` entry script; the install's `node_modules/`
+holds the unpacked npm tarballs, and no install script ever runs. The entry builds its own flat configuration (`eslint:recommended`,
+typescript-eslint's recommended set for TypeScript files, and `no-eval`, `no-implied-eval` and `no-new-func`) and lints
+exactly the files Gatelo listed. Gatelo reads each of those files itself, through a root-anchored open that follows no
+link, and hands the bytes to the entry on standard input; the entry opens nothing in the tree. The entry's report keeps
+only the path, the rule, severity, message and position of each finding, never source text, and its stderr is a fixed
+message. A result path is kept literal, so `a%20b.js` and `a b.js` stay two files. Repo configuration is ignored: `eslint.config.*`, `.eslintrc*`, `.eslintignore` and
+`package.json` settings are never loaded or executed, and inline `eslint-disable` comments are ignored, so each such
+finding still counts. `no-undef` is off, because the scan has no type or environment information. There is no
+type-aware TypeScript analysis. Files under `node_modules`, `*.min.js` files and `.d.ts` declaration files (only those
+two suffixes; `.min.cjs` or `.d.mts` are analysed) are skipped with reasons (`vendored`, `minified`, `declaration`), as are
+files over 4 MiB (`too-large`); more than 256 MiB of source fails the run. Extensions and these suffixes match in any case
+on every platform: `A.JS` is analysed and `A.MIN.JS` is skipped. Symlinks are not followed, and a run that skipped any (a JS or TS name, or a link to a directory) says so in a
+warning. A file ESLint cannot parse fails the run (exit `2`), as does a file missing from ESLint's results, a
+suppressed message, a message without a rule, a report missing an explicit `messages` or `suppressedMessages` array or repeating a key, or any output on stderr, a blank line included. A tree with no JS or TS files is not applicable.
 
 staticcheck (`--engine staticcheck`) and gosec (`--engine gosec`) analyse a Go module. Each runs as its own
 executable under the pinned Go runtime (Go 1.27.5) as toolchain, with the hermetic environment described under

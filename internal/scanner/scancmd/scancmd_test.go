@@ -259,6 +259,9 @@ func git(t *testing.T, dir string, args ...string) string {
 
 func write(t *testing.T, root, name, content string) {
 	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}

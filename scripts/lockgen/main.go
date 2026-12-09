@@ -1,8 +1,13 @@
 // Command lockgen prints the engines.lock fragment for the bandit engine and
-// the python runtime it requires. It is a maintainer tool, run on a version
-// bump:
+// the python runtime it requires, or with -engine eslint for the eslint engine
+// and the node runtime. It is a maintainer tool, run on a version bump:
 //
 //	go run ./scripts/lockgen > fragment.json
+//	go run ./scripts/lockgen -engine eslint > fragment.json
+//
+// The eslint closure is scripts/lockgen/eslint/package-lock.json, resolved
+// with --package-lock-only so no package was installed and no script ran.
+// Every tarball is checked against the lock's sha512 integrity.
 //
 // Wheels come from scripts/lockgen/bandit.requirements.txt: exact == pins, each
 // with the sha256 of every wheel to install (all platforms), and no sdist. The
@@ -16,7 +21,9 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
@@ -91,7 +98,21 @@ func main() {
 	reqFile := flag.String("requirements", "scripts/lockgen/bandit.requirements.txt", "requirements file")
 	pbsTag := flag.String("pbs-tag", "20261208", "python-build-standalone release tag")
 	pyVer := flag.String("python", "3.13.18", "CPython version in that release")
+	engine := flag.String("engine", "bandit", "engine to generate: bandit or eslint")
+	npmLock := flag.String("npm-lock", "scripts/lockgen/eslint/package-lock.json", "package-lock.json of the eslint closure")
+	nodeVer := flag.String("node", "26.15.0", "node.js version, verified against nodejs.org SHASUMS256.txt")
 	flag.Parse()
+	if *engine == "eslint" {
+		if err := runESLint(*npmLock, *nodeVer); err != nil {
+			fmt.Fprintln(os.Stderr, "lockgen:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *engine != "bandit" {
+		fmt.Fprintln(os.Stderr, "lockgen: -engine must be bandit or eslint")
+		os.Exit(2)
+	}
 	if err := run(*reqFile, *pbsTag, *pyVer); err != nil {
 		fmt.Fprintln(os.Stderr, "lockgen:", err)
 		os.Exit(1)
@@ -276,6 +297,28 @@ func fetchText(u string) (string, error) {
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	return string(b), err
+}
+
+// fetchSHA512 downloads u, verifies its sha512 against want and returns its
+// sha256 and size.
+func fetchSHA512(u string, want []byte) (string, int64, error) {
+	resp, err := client.Get(u)
+	if err != nil {
+		return "", 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return "", 0, fmt.Errorf("GET %s: %s", u, resp.Status)
+	}
+	h2, h5 := sha256.New(), sha512.New()
+	n, err := io.Copy(io.MultiWriter(h2, h5), resp.Body)
+	if err != nil {
+		return "", 0, err
+	}
+	if !bytes.Equal(h5.Sum(nil), want) {
+		return "", 0, fmt.Errorf("%s: sha512 does not match the lock's integrity", u)
+	}
+	return hex.EncodeToString(h2.Sum(nil)), n, nil
 }
 
 // fetchCheck downloads u, verifies its sha256 against want and returns its size.

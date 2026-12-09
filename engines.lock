@@ -518,6 +518,3871 @@
       ]
     },
     {
+      "name": "eslint",
+      "version": "9.39.5",
+      "license": "MIT",
+      "requires": [
+        "node"
+      ],
+      "artifacts": [
+        {
+          "os": "linux",
+          "arch": "amd64",
+          "kind": "file-set",
+          "entry": "embedded:eslint-entry.cjs",
+          "files": [
+            {
+              "url": "https://registry.npmjs.org/@eslint-community/eslint-utils/-/eslint-utils-4.10.1.tgz",
+              "sha256": "23bf153cb8d21f3a21e79cbf2654a2b9bfec73d6ce1c5827b53f810d0590e1fc",
+              "size": 80357,
+              "unpack": "npm",
+              "dest": "@eslint-community/eslint-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-visitor-keys/-/eslint-visitor-keys-3.4.3.tgz",
+              "sha256": "30ce592c610e46e141ffc5653545d33f24089e57316c1057e5a68d106841aaea",
+              "size": 8109,
+              "unpack": "npm",
+              "dest": "@eslint-community/eslint-utils/node_modules/eslint-visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint-community/regexpp/-/regexpp-4.12.4.tgz",
+              "sha256": "dc4c88a2580ba2437299c89fc874718f2781185b819c2442fbb91167556b0633",
+              "size": 73799,
+              "unpack": "npm",
+              "dest": "@eslint-community/regexpp"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/config-array/-/config-array-0.21.2.tgz",
+              "sha256": "d358e9d158bf96884ce0531748e536764a405dcf6343bff2eec5ebf4ccdff005",
+              "size": 74929,
+              "unpack": "npm",
+              "dest": "@eslint/config-array"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/config-helpers/-/config-helpers-0.4.2.tgz",
+              "sha256": "ce6808089af3ee67c17397f2950cea9d49b1e12db7efa5fccb23b5455e38e4e1",
+              "size": 11377,
+              "unpack": "npm",
+              "dest": "@eslint/config-helpers"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/core/-/core-0.17.0.tgz",
+              "sha256": "87dc1678d6b85736fee1918b42b8c52b3b6470f786e8120a0108a7834dc23d18",
+              "size": 22400,
+              "unpack": "npm",
+              "dest": "@eslint/core"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/eslintrc/-/eslintrc-3.3.7.tgz",
+              "sha256": "3a83591e61b3a84e2a35aad21b7e864e8ab4470d397f5e71a13dbbe9b1c17c47",
+              "size": 135823,
+              "unpack": "npm",
+              "dest": "@eslint/eslintrc"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/js/-/js-9.39.5.tgz",
+              "sha256": "76bb8901d39dd8b754f0eccfd36a1adf7e489da19f2380c6a210118bccc1d1b6",
+              "size": 4234,
+              "unpack": "npm",
+              "dest": "@eslint/js"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/object-schema/-/object-schema-2.1.7.tgz",
+              "sha256": "e3cbec8032fe7248b362cdf32bcba216303f39421700e4748ebe4fe934188fe3",
+              "size": 11106,
+              "unpack": "npm",
+              "dest": "@eslint/object-schema"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/plugin-kit/-/plugin-kit-0.4.1.tgz",
+              "sha256": "59df046122e0ab753b96c49d9246aa305e36893c7b6586e9c82d05f02ebee4c1",
+              "size": 22477,
+              "unpack": "npm",
+              "dest": "@eslint/plugin-kit"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanfs/core/-/core-0.19.2.tgz",
+              "sha256": "4d87476af7eb8e64fb45afebe22f09babd734122a430e64d40cee064ab8caeae",
+              "size": 14260,
+              "unpack": "npm",
+              "dest": "@humanfs/core"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanfs/node/-/node-0.16.8.tgz",
+              "sha256": "b7beb7c13d7cb80d5cf559973e89e24898414cc5ac2fb699341682e22540c6b6",
+              "size": 9398,
+              "unpack": "npm",
+              "dest": "@humanfs/node"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanfs/types/-/types-0.15.0.tgz",
+              "sha256": "3c2942da7ba321f6ba27255a5faceee76eae502403129d8aa50d2dc8400a94d5",
+              "size": 3866,
+              "unpack": "npm",
+              "dest": "@humanfs/types"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanwhocodes/module-importer/-/module-importer-1.0.1.tgz",
+              "sha256": "6916df30c976c50fb67af9d9693728b1d93e501f8fb4a46731b4ca3a0d1d0f1a",
+              "size": 7090,
+              "unpack": "npm",
+              "dest": "@humanwhocodes/module-importer"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanwhocodes/retry/-/retry-0.4.3.tgz",
+              "sha256": "7774adde8013a91e5502d550f071ab61b1077ce5cc3c4933fb853bba55a02280",
+              "size": 11398,
+              "unpack": "npm",
+              "dest": "@humanwhocodes/retry"
+            },
+            {
+              "url": "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz",
+              "sha256": "d8eab172188bcaa83b950160fcd7c0b9dc68f44f7c470660e5d7f4c8a437d658",
+              "size": 106359,
+              "unpack": "npm",
+              "dest": "@isaacs/nonrecursive-glob-match"
+            },
+            {
+              "url": "https://registry.npmjs.org/@types/estree/-/estree-1.0.11.tgz",
+              "sha256": "7a36d18f2a13dec9bf6b2f51ddfdefc9f7e11478a9d651f08149277f74b76850",
+              "size": 5988,
+              "unpack": "npm",
+              "dest": "@types/estree"
+            },
+            {
+              "url": "https://registry.npmjs.org/@types/json-schema/-/json-schema-7.0.15.tgz",
+              "sha256": "12dcb1dcff7099bff0663fc220551ba53fcf23c136a22375e323bb6626d95724",
+              "size": 6145,
+              "unpack": "npm",
+              "dest": "@types/json-schema"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/eslint-plugin/-/eslint-plugin-8.75.0.tgz",
+              "sha256": "38d73e5f6f49ce14e3f687393b50ae96afd0438fb7c306f7320b69ad9b25cdce",
+              "size": 356537,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/eslint-plugin"
+            },
+            {
+              "url": "https://registry.npmjs.org/ignore/-/ignore-7.0.17.tgz",
+              "sha256": "de1d9a97c51d2479e857eab798a4fcaa1927b4e80d0df15c6b63811d8ac9cce5",
+              "size": 43971,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/eslint-plugin/node_modules/ignore"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/parser/-/parser-8.75.0.tgz",
+              "sha256": "da7a663a9d6327f0a2fb0564f635c9204cee8df6a5b80a5377df6c03fd421043",
+              "size": 5386,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/parser"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/project-service/-/project-service-8.75.0.tgz",
+              "sha256": "573fa4eccf7a8101ab30b90a73cdd92d734c3b0dcf3793b2d42f622472f1fcff",
+              "size": 5651,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/project-service"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/scope-manager/-/scope-manager-8.75.0.tgz",
+              "sha256": "c9e9c30b2ac3984962bcedde73589e98be48802cf8ba21f98167ede53f252a4c",
+              "size": 67444,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/scope-manager"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/tsconfig-utils/-/tsconfig-utils-8.75.0.tgz",
+              "sha256": "d197b00a6aaa88f89d166bccca139c7d21a5214ca1c4921f6fa4649d8e48ff04",
+              "size": 3684,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/tsconfig-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/type-utils/-/type-utils-8.75.0.tgz",
+              "sha256": "6f54d62bc4390ffd98e1f6e0a7572599505c2edc01ca8b47feaf821a58849d8e",
+              "size": 19852,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/type-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/types/-/types-8.75.0.tgz",
+              "sha256": "9daec63e7dab5784d0156b0b8919c04691c9eeac75979ec945ab57198be1647f",
+              "size": 20839,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/types"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/typescript-estree/-/typescript-estree-8.75.0.tgz",
+              "sha256": "5dcf6f2d5e4af8eb7a1e1710f11a1356e293f3121c66a250729f9daca8dd571b",
+              "size": 102681,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree"
+            },
+            {
+              "url": "https://registry.npmjs.org/balanced-match/-/balanced-match-4.0.4.tgz",
+              "sha256": "9025508d9125eee531bbc49ce3ae560183975ad595f058c378bd56af4152fb16",
+              "size": 4199,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree/node_modules/balanced-match"
+            },
+            {
+              "url": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.4.tgz",
+              "sha256": "6f6cf999c98328b9da171ea8606e11b48bf59e0d46e8a3a86084fa4dfdf25e61",
+              "size": 37087,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree/node_modules/brace-expansion"
+            },
+            {
+              "url": "https://registry.npmjs.org/minimatch/-/minimatch-11.0.12.tgz",
+              "sha256": "f71e452f231d8f2530f6198aa88622753d3a34fbcac49a22a74d09275f80645a",
+              "size": 126366,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree/node_modules/minimatch"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/utils/-/utils-8.75.0.tgz",
+              "sha256": "b70b81923f41d611b08650ef4000c401f94183b84399bb74720466b4ae4f9c00",
+              "size": 44706,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/visitor-keys/-/visitor-keys-8.75.0.tgz",
+              "sha256": "90bbc6c3f21425d24a59e91f9cf464282e1c1147620368f5837a125c6e01a26f",
+              "size": 4310,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-visitor-keys/-/eslint-visitor-keys-5.0.1.tgz",
+              "sha256": "cc0945290fe3cc73aa7f04b03cdc0704ca7ac8d805ff19f43fa3f9e5e0b6728d",
+              "size": 8751,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/visitor-keys/node_modules/eslint-visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/acorn/-/acorn-8.19.0.tgz",
+              "sha256": "c6fad21ffa1f2ba20338bf1dde1de911c2093c1aaf7b3af17c477661bd3bfaaf",
+              "size": 134282,
+              "unpack": "npm",
+              "dest": "acorn"
+            },
+            {
+              "url": "https://registry.npmjs.org/acorn-jsx/-/acorn-jsx-5.3.2.tgz",
+              "sha256": "d967b05e40c5396a56d70e0d3150477b969cb6cc1058d68bc2b95ab0159158cc",
+              "size": 7635,
+              "unpack": "npm",
+              "dest": "acorn-jsx"
+            },
+            {
+              "url": "https://registry.npmjs.org/ajv/-/ajv-6.15.0.tgz",
+              "sha256": "f52192ad895dee468f1d1d5bf8972f7114e2459ff126632a1963e7bd2a38ed0a",
+              "size": 202724,
+              "unpack": "npm",
+              "dest": "ajv"
+            },
+            {
+              "url": "https://registry.npmjs.org/ansi-styles/-/ansi-styles-4.3.0.tgz",
+              "sha256": "2c539a46d85ab6033183997434d2d9a5ca2ceefc12b4db9022f564784cd7987f",
+              "size": 5849,
+              "unpack": "npm",
+              "dest": "ansi-styles"
+            },
+            {
+              "url": "https://registry.npmjs.org/argparse/-/argparse-2.0.1.tgz",
+              "sha256": "27903847fc8215e6fc5a33e81490f7baba66403f8aade33771b988cca097728c",
+              "size": 39740,
+              "unpack": "npm",
+              "dest": "argparse"
+            },
+            {
+              "url": "https://registry.npmjs.org/balanced-match/-/balanced-match-1.0.2.tgz",
+              "sha256": "d854f7abdd0c7a8120cf381e0ad5f972cbd0255f5d987424bd672c8c4fcebcc1",
+              "size": 2668,
+              "unpack": "npm",
+              "dest": "balanced-match"
+            },
+            {
+              "url": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-1.1.22.tgz",
+              "sha256": "ebb87e60228c95fbac20668052d13ab3bd17c12c76f80d59b720ef1aa871af97",
+              "size": 11525,
+              "unpack": "npm",
+              "dest": "brace-expansion"
+            },
+            {
+              "url": "https://registry.npmjs.org/callsites/-/callsites-3.1.0.tgz",
+              "sha256": "170242bd32bf6e70c8521caeaa375209ce9585273d346ac6245aecbe84e3c89d",
+              "size": 2433,
+              "unpack": "npm",
+              "dest": "callsites"
+            },
+            {
+              "url": "https://registry.npmjs.org/chalk/-/chalk-4.1.2.tgz",
+              "sha256": "e84c643aa53e87ace6c3d368b3cddda24a2d1434a06b6dfbdb628ad2107df90a",
+              "size": 11577,
+              "unpack": "npm",
+              "dest": "chalk"
+            },
+            {
+              "url": "https://registry.npmjs.org/color-convert/-/color-convert-2.0.1.tgz",
+              "sha256": "920fa43538c019a085dbbf04cb6f72cc337624e5f5217519f0e7b2ef784e7ce1",
+              "size": 8996,
+              "unpack": "npm",
+              "dest": "color-convert"
+            },
+            {
+              "url": "https://registry.npmjs.org/color-name/-/color-name-1.1.4.tgz",
+              "sha256": "507b7c4461e8eb941355af9a59e9a7e02cd0e7c6176b48d1809766344f3f1708",
+              "size": 2868,
+              "unpack": "npm",
+              "dest": "color-name"
+            },
+            {
+              "url": "https://registry.npmjs.org/concat-map/-/concat-map-0.0.1.tgz",
+              "sha256": "35902dd620cf0058c49ea614120f18a889d984269a90381b7622e79c2cfe4261",
+              "size": 2263,
+              "unpack": "npm",
+              "dest": "concat-map"
+            },
+            {
+              "url": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
+              "sha256": "0410553aef3843250cad63603c4d808217ac1ed9f16381879b8617696f64c101",
+              "size": 8790,
+              "unpack": "npm",
+              "dest": "cross-spawn"
+            },
+            {
+              "url": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
+              "sha256": "89c1ac9c946ee8905a875837114528e97eeae35e03be3190584b2216af43e4a7",
+              "size": 13449,
+              "unpack": "npm",
+              "dest": "debug"
+            },
+            {
+              "url": "https://registry.npmjs.org/deep-is/-/deep-is-0.1.4.tgz",
+              "sha256": "0c03aa83c6bf68e7c2cc2c5b5a2d732c1879e7711b08011b0bc48df10d10bf3c",
+              "size": 3400,
+              "unpack": "npm",
+              "dest": "deep-is"
+            },
+            {
+              "url": "https://registry.npmjs.org/escape-string-regexp/-/escape-string-regexp-4.0.0.tgz",
+              "sha256": "4b44a14da6987a3c0585c2ff16b3800425732ff35cad710c65e72d7f8e33b11b",
+              "size": 2017,
+              "unpack": "npm",
+              "dest": "escape-string-regexp"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint/-/eslint-9.39.5.tgz",
+              "sha256": "dd56c240fad33d417edc347c67949c8b429e560fe7d7e656085395f8774fe13a",
+              "size": 639690,
+              "unpack": "npm",
+              "dest": "eslint"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-scope/-/eslint-scope-8.4.0.tgz",
+              "sha256": "c3a28a402da98e9d83b9beb82c18a0194d78f1450cd84c0b1abc5621a1dddb4b",
+              "size": 30023,
+              "unpack": "npm",
+              "dest": "eslint-scope"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-visitor-keys/-/eslint-visitor-keys-4.2.1.tgz",
+              "sha256": "b77834169546330fa6ff3ea00a2d66c0cc15a0873f01e6dc4e7b2244d569d74f",
+              "size": 9146,
+              "unpack": "npm",
+              "dest": "eslint-visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/espree/-/espree-10.4.0.tgz",
+              "sha256": "4a5bbaef81b350ba5918fdd06e2081834401bbca14051d2276497caf200971d7",
+              "size": 17313,
+              "unpack": "npm",
+              "dest": "espree"
+            },
+            {
+              "url": "https://registry.npmjs.org/esquery/-/esquery-1.7.0.tgz",
+              "sha256": "19136a1e7ef183bc0f9757197de4a9539a380b70b930d1673ab2eb4097ba7aa5",
+              "size": 166185,
+              "unpack": "npm",
+              "dest": "esquery"
+            },
+            {
+              "url": "https://registry.npmjs.org/esrecurse/-/esrecurse-4.3.0.tgz",
+              "sha256": "3ecf9370d7296b47b570c88a11f70b35bb965af8d536536b259eb55f9b793b61",
+              "size": 4053,
+              "unpack": "npm",
+              "dest": "esrecurse"
+            },
+            {
+              "url": "https://registry.npmjs.org/estraverse/-/estraverse-5.3.0.tgz",
+              "sha256": "3e8d45da5b8085a4a8d51368ffead5b551a502c286978962a05d5c8e0d72fda6",
+              "size": 8052,
+              "unpack": "npm",
+              "dest": "estraverse"
+            },
+            {
+              "url": "https://registry.npmjs.org/esutils/-/esutils-2.0.3.tgz",
+              "sha256": "c5adbd730a495a3c635bbae9ee5f693b95c7e13b395f7036efab8232c5f0640f",
+              "size": 9542,
+              "unpack": "npm",
+              "dest": "esutils"
+            },
+            {
+              "url": "https://registry.npmjs.org/fast-deep-equal/-/fast-deep-equal-3.1.3.tgz",
+              "sha256": "b019a0980f27638dc3f85836b0e478f188e00d7a6e5852c0819fa86f56e47b8f",
+              "size": 3656,
+              "unpack": "npm",
+              "dest": "fast-deep-equal"
+            },
+            {
+              "url": "https://registry.npmjs.org/fast-json-stable-stringify/-/fast-json-stable-stringify-2.1.0.tgz",
+              "sha256": "1e2df822c43e0a2b448e5df79bf8e6d3e085c86e30456cd383a2f96215fd1687",
+              "size": 6318,
+              "unpack": "npm",
+              "dest": "fast-json-stable-stringify"
+            },
+            {
+              "url": "https://registry.npmjs.org/fast-levenshtein/-/fast-levenshtein-2.0.6.tgz",
+              "sha256": "bb4b50306b8b0f048475efddae11810e245937dca8ae85498ab4a171697bbf3c",
+              "size": 3699,
+              "unpack": "npm",
+              "dest": "fast-levenshtein"
+            },
+            {
+              "url": "https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz",
+              "sha256": "241ddcd9f31e2a1fca405326017dbb8333ce174198e887f0f96387c29f0d365e",
+              "size": 9742,
+              "unpack": "npm",
+              "dest": "fdir"
+            },
+            {
+              "url": "https://registry.npmjs.org/file-entry-cache/-/file-entry-cache-8.0.0.tgz",
+              "sha256": "67ac5a6cea2268114a1f8935ca3ad60fe634fed04dd7914939bf24ceaa2d57b8",
+              "size": 5512,
+              "unpack": "npm",
+              "dest": "file-entry-cache"
+            },
+            {
+              "url": "https://registry.npmjs.org/find-up/-/find-up-5.0.0.tgz",
+              "sha256": "f4a64efb583769c09638d81963fd3f7aa883b632f9992a256de3fbe962ca75b4",
+              "size": 3806,
+              "unpack": "npm",
+              "dest": "find-up"
+            },
+            {
+              "url": "https://registry.npmjs.org/flat-cache/-/flat-cache-4.0.1.tgz",
+              "sha256": "e2085ae2b084792812a4f4102f6b4967e93cfda8457361b7debe610cf2aedaf0",
+              "size": 8903,
+              "unpack": "npm",
+              "dest": "flat-cache"
+            },
+            {
+              "url": "https://registry.npmjs.org/flatted/-/flatted-3.6.1.tgz",
+              "sha256": "9f6e002494de40899e4be9832e892009dbb6be1c5fc9cbb8795c875a5e2e3a3d",
+              "size": 21066,
+              "unpack": "npm",
+              "dest": "flatted"
+            },
+            {
+              "url": "https://registry.npmjs.org/glob-parent/-/glob-parent-6.0.2.tgz",
+              "sha256": "345bb942f3be1fe234cab09ddc1df2c443cb2e84aaf5743c1862cf2b4e8d5066",
+              "size": 3449,
+              "unpack": "npm",
+              "dest": "glob-parent"
+            },
+            {
+              "url": "https://registry.npmjs.org/globals/-/globals-14.0.0.tgz",
+              "sha256": "fabbac02995dca1c432f08c675f3b40f871edd8d0609ac580a66cd7064f88e6a",
+              "size": 17235,
+              "unpack": "npm",
+              "dest": "globals"
+            },
+            {
+              "url": "https://registry.npmjs.org/has-flag/-/has-flag-4.0.0.tgz",
+              "sha256": "77a7eb1411d927bb8a5ca7069dbe168886d63c88f446f0b81500a2cf23ddb5b1",
+              "size": 2206,
+              "unpack": "npm",
+              "dest": "has-flag"
+            },
+            {
+              "url": "https://registry.npmjs.org/ignore/-/ignore-5.3.2.tgz",
+              "sha256": "8e9652205f5fca36dec78e11650ed998e639f5744600e1dbfc024cd627eed8bd",
+              "size": 15266,
+              "unpack": "npm",
+              "dest": "ignore"
+            },
+            {
+              "url": "https://registry.npmjs.org/import-fresh/-/import-fresh-3.3.1.tgz",
+              "sha256": "cd60f450e2b1a585d8f19c14307f0396f7920ecdc9f933b93d7c3473e6f74ff7",
+              "size": 2225,
+              "unpack": "npm",
+              "dest": "import-fresh"
+            },
+            {
+              "url": "https://registry.npmjs.org/imurmurhash/-/imurmurhash-0.1.4.tgz",
+              "sha256": "ac23a031966a7371d192e35c7852ab31c772b7d4e468ddd886ad3c014372cb60",
+              "size": 4312,
+              "unpack": "npm",
+              "dest": "imurmurhash"
+            },
+            {
+              "url": "https://registry.npmjs.org/is-extglob/-/is-extglob-2.1.1.tgz",
+              "sha256": "8c5d4286146ad62fc1096981700ce1c22a167708926fca01f9ca74f9bb50bc19",
+              "size": 2663,
+              "unpack": "npm",
+              "dest": "is-extglob"
+            },
+            {
+              "url": "https://registry.npmjs.org/is-glob/-/is-glob-4.0.3.tgz",
+              "sha256": "3fe453fb193bb58f6f0505dfb1151230935380b5b55e1f9864261c2aafc1bec6",
+              "size": 4255,
+              "unpack": "npm",
+              "dest": "is-glob"
+            },
+            {
+              "url": "https://registry.npmjs.org/isexe/-/isexe-2.0.0.tgz",
+              "sha256": "47cfe872e088e28c53b736fef305324b57cc1cfc9f72a9b0f769f92731cb8359",
+              "size": 3756,
+              "unpack": "npm",
+              "dest": "isexe"
+            },
+            {
+              "url": "https://registry.npmjs.org/js-yaml/-/js-yaml-4.3.3.tgz",
+              "sha256": "a8204ded396592e771777d42bf8772892b99cb5c785bff889e7a430cf761fb3c",
+              "size": 229948,
+              "unpack": "npm",
+              "dest": "js-yaml"
+            },
+            {
+              "url": "https://registry.npmjs.org/json-buffer/-/json-buffer-3.0.1.tgz",
+              "sha256": "d1f7464db9713c5f73c919da72de334fce0bcbd76fb08727d36712ef5dfef5a5",
+              "size": 2618,
+              "unpack": "npm",
+              "dest": "json-buffer"
+            },
+            {
+              "url": "https://registry.npmjs.org/json-schema-traverse/-/json-schema-traverse-0.4.1.tgz",
+              "sha256": "f735add93641842e13096c8b3239f54e9b0b10e8ffd8a377400f4d61eabec065",
+              "size": 5141,
+              "unpack": "npm",
+              "dest": "json-schema-traverse"
+            },
+            {
+              "url": "https://registry.npmjs.org/json-stable-stringify-without-jsonify/-/json-stable-stringify-without-jsonify-1.0.1.tgz",
+              "sha256": "5dbd60ac858b8eb9fb8219cd0dbe89cb866405749cbac90c2f8bc18acc77aeea",
+              "size": 4621,
+              "unpack": "npm",
+              "dest": "json-stable-stringify-without-jsonify"
+            },
+            {
+              "url": "https://registry.npmjs.org/keyv/-/keyv-4.5.4.tgz",
+              "sha256": "eb26f1c561e57af4a4365e6b54f5f3e745e3963747a93845af1f000a747b6098",
+              "size": 8620,
+              "unpack": "npm",
+              "dest": "keyv"
+            },
+            {
+              "url": "https://registry.npmjs.org/levn/-/levn-0.4.1.tgz",
+              "sha256": "1f4457d4df0f93521899c0fdee0263de0f243ecb90ea6bc6d744fadd132067d1",
+              "size": 7465,
+              "unpack": "npm",
+              "dest": "levn"
+            },
+            {
+              "url": "https://registry.npmjs.org/locate-path/-/locate-path-6.0.0.tgz",
+              "sha256": "71d20b2743581b997191a760edc54df51dcea7c53b12c613cabc360f636d832a",
+              "size": 2954,
+              "unpack": "npm",
+              "dest": "locate-path"
+            },
+            {
+              "url": "https://registry.npmjs.org/lodash.merge/-/lodash.merge-4.6.2.tgz",
+              "sha256": "a34e27a950d64a15ee31c652ff1f29c29b42eadaace1d203c680ca314959ef96",
+              "size": 13081,
+              "unpack": "npm",
+              "dest": "lodash.merge"
+            },
+            {
+              "url": "https://registry.npmjs.org/minimatch/-/minimatch-3.1.5.tgz",
+              "sha256": "d81817ecf72de3c8c5d3724407752d943c9e1a42af5c437d9cb923be8a72c648",
+              "size": 12860,
+              "unpack": "npm",
+              "dest": "minimatch"
+            },
+            {
+              "url": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
+              "sha256": "f6616e15e530ed552f9daa2d3ce71963947c6bc7c98c9b64fd3e673fd02622c6",
+              "size": 2967,
+              "unpack": "npm",
+              "dest": "ms"
+            },
+            {
+              "url": "https://registry.npmjs.org/natural-compare/-/natural-compare-1.4.0.tgz",
+              "sha256": "5e5569ecd12064f73632a8c18a45b1d1de4a27b699a671864801f1c35ee779ee",
+              "size": 2510,
+              "unpack": "npm",
+              "dest": "natural-compare"
+            },
+            {
+              "url": "https://registry.npmjs.org/optionator/-/optionator-0.9.4.tgz",
+              "sha256": "a772bbe141b4af2c1e65f7530353cd6e978f0349067ea3dc2b0aac2428c2826b",
+              "size": 14017,
+              "unpack": "npm",
+              "dest": "optionator"
+            },
+            {
+              "url": "https://registry.npmjs.org/p-limit/-/p-limit-3.1.0.tgz",
+              "sha256": "36e6519736cafaa158dc1bca8137683f5bf1bc1c476d40519028b3f3a96bc9e0",
+              "size": 3265,
+              "unpack": "npm",
+              "dest": "p-limit"
+            },
+            {
+              "url": "https://registry.npmjs.org/p-locate/-/p-locate-5.0.0.tgz",
+              "sha256": "2ec11480a90965a753b141be5432d24f4ca98860b844fd1b10cab0a1023423fc",
+              "size": 3151,
+              "unpack": "npm",
+              "dest": "p-locate"
+            },
+            {
+              "url": "https://registry.npmjs.org/parent-module/-/parent-module-1.0.1.tgz",
+              "sha256": "607e83127ea471fdf079c501148a17936cb4137ec779ce6ec52f083f149ae407",
+              "size": 2008,
+              "unpack": "npm",
+              "dest": "parent-module"
+            },
+            {
+              "url": "https://registry.npmjs.org/path-exists/-/path-exists-4.0.0.tgz",
+              "sha256": "dbb535c9302ce9b3f777ece3ff055cc8d88890a1e1deddc045340aef76fb775c",
+              "size": 2073,
+              "unpack": "npm",
+              "dest": "path-exists"
+            },
+            {
+              "url": "https://registry.npmjs.org/path-key/-/path-key-3.1.1.tgz",
+              "sha256": "4b8999acb914830edcd3c5b8fec632b32c6bc759ac3edc86336f5a9e08ba7b92",
+              "size": 2258,
+              "unpack": "npm",
+              "dest": "path-key"
+            },
+            {
+              "url": "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz",
+              "sha256": "697b463be3cdbd9ffc8f4194fd5019a69ddf95875fb703d78b2b115cc9e740a8",
+              "size": 24326,
+              "unpack": "npm",
+              "dest": "picomatch"
+            },
+            {
+              "url": "https://registry.npmjs.org/prelude-ls/-/prelude-ls-1.2.1.tgz",
+              "sha256": "14e8fc397f1f852ffda5bed29d012605add8866feff1790b388ad8f7abb8d291",
+              "size": 9408,
+              "unpack": "npm",
+              "dest": "prelude-ls"
+            },
+            {
+              "url": "https://registry.npmjs.org/punycode/-/punycode-2.3.1.tgz",
+              "sha256": "e4ce59f9fbac44349abab87279ab658f6b4614916bec5e088ae3be9323e193bb",
+              "size": 7603,
+              "unpack": "npm",
+              "dest": "punycode"
+            },
+            {
+              "url": "https://registry.npmjs.org/resolve-from/-/resolve-from-4.0.0.tgz",
+              "sha256": "244228f4c2bdeb058f2ceaac25e22124897145c400a7267aaa0da37fc10021dc",
+              "size": 2149,
+              "unpack": "npm",
+              "dest": "resolve-from"
+            },
+            {
+              "url": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz",
+              "sha256": "c6584c324e8b1e5d0403c6c16ee2b25dd61567c13f0449a58820350c21cd71bf",
+              "size": 33566,
+              "unpack": "npm",
+              "dest": "semver"
+            },
+            {
+              "url": "https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz",
+              "sha256": "9acba5bd18a51e9cdf5898380e4df63f803e1844def64ae1a46f88cff86d556e",
+              "size": 1506,
+              "unpack": "npm",
+              "dest": "shebang-command"
+            },
+            {
+              "url": "https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz",
+              "sha256": "fedbabaa6db26c6be0183f82777dfa852d59a62f8885de93bd32ebc28758958f",
+              "size": 1503,
+              "unpack": "npm",
+              "dest": "shebang-regex"
+            },
+            {
+              "url": "https://registry.npmjs.org/strip-json-comments/-/strip-json-comments-3.1.1.tgz",
+              "sha256": "0213fe6b1c1c470cf5c60ffca0d362142117c8e303ffbcabbd9a4c4700b6ceed",
+              "size": 2847,
+              "unpack": "npm",
+              "dest": "strip-json-comments"
+            },
+            {
+              "url": "https://registry.npmjs.org/supports-color/-/supports-color-7.2.0.tgz",
+              "sha256": "f16acafd1634624e60c24a5538004c4e168c82607f10dbe28395e9df3e7d5e4a",
+              "size": 3210,
+              "unpack": "npm",
+              "dest": "supports-color"
+            },
+            {
+              "url": "https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz",
+              "sha256": "afb4afae9175f8b873ac13e1d21cea0997a0bcb40c3598613a834490058cb562",
+              "size": 7873,
+              "unpack": "npm",
+              "dest": "tinyglobby"
+            },
+            {
+              "url": "https://registry.npmjs.org/ts-api-utils/-/ts-api-utils-2.5.0.tgz",
+              "sha256": "9fd0819602af4103a593d6def4a09a26446ec4c644246a511dc1cb3513d87994",
+              "size": 51162,
+              "unpack": "npm",
+              "dest": "ts-api-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/type-check/-/type-check-0.4.0.tgz",
+              "sha256": "8035d10cc48e2692358ac06cbadfa795279aaf6b3c04f29bd322f6df09513f8e",
+              "size": 6779,
+              "unpack": "npm",
+              "dest": "type-check"
+            },
+            {
+              "url": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
+              "sha256": "10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3",
+              "size": 4377468,
+              "unpack": "npm",
+              "dest": "typescript"
+            },
+            {
+              "url": "https://registry.npmjs.org/typescript-eslint/-/typescript-eslint-8.75.0.tgz",
+              "sha256": "14663069e2320d75a35152e97ef2bf88d06ce83f95a4743034a4638296b6dc0c",
+              "size": 9393,
+              "unpack": "npm",
+              "dest": "typescript-eslint"
+            },
+            {
+              "url": "https://registry.npmjs.org/uri-js/-/uri-js-4.4.1.tgz",
+              "sha256": "5612de52afe83da73e66b519e83aa56aa81151c844b90bcf8e045df5ecec8d2d",
+              "size": 132003,
+              "unpack": "npm",
+              "dest": "uri-js"
+            },
+            {
+              "url": "https://registry.npmjs.org/which/-/which-2.0.2.tgz",
+              "sha256": "a13adf5fddeb769655edce551e81fbb11904b9c9be76d95e41da8c4c499d4edc",
+              "size": 4496,
+              "unpack": "npm",
+              "dest": "which"
+            },
+            {
+              "url": "https://registry.npmjs.org/word-wrap/-/word-wrap-1.2.5.tgz",
+              "sha256": "d0d7cc3b19863faa09d3822d1386b6b62ccc4551f7190ffaa25c792bbaf59dec",
+              "size": 4409,
+              "unpack": "npm",
+              "dest": "word-wrap"
+            },
+            {
+              "url": "https://registry.npmjs.org/yocto-queue/-/yocto-queue-0.1.0.tgz",
+              "sha256": "c772bceca58f20f0ea08ac6121ba385f55db715cd3c2c46b2b38d06d3c6129f1",
+              "size": 2765,
+              "unpack": "npm",
+              "dest": "yocto-queue"
+            }
+          ]
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "kind": "file-set",
+          "entry": "embedded:eslint-entry.cjs",
+          "files": [
+            {
+              "url": "https://registry.npmjs.org/@eslint-community/eslint-utils/-/eslint-utils-4.10.1.tgz",
+              "sha256": "23bf153cb8d21f3a21e79cbf2654a2b9bfec73d6ce1c5827b53f810d0590e1fc",
+              "size": 80357,
+              "unpack": "npm",
+              "dest": "@eslint-community/eslint-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-visitor-keys/-/eslint-visitor-keys-3.4.3.tgz",
+              "sha256": "30ce592c610e46e141ffc5653545d33f24089e57316c1057e5a68d106841aaea",
+              "size": 8109,
+              "unpack": "npm",
+              "dest": "@eslint-community/eslint-utils/node_modules/eslint-visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint-community/regexpp/-/regexpp-4.12.4.tgz",
+              "sha256": "dc4c88a2580ba2437299c89fc874718f2781185b819c2442fbb91167556b0633",
+              "size": 73799,
+              "unpack": "npm",
+              "dest": "@eslint-community/regexpp"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/config-array/-/config-array-0.21.2.tgz",
+              "sha256": "d358e9d158bf96884ce0531748e536764a405dcf6343bff2eec5ebf4ccdff005",
+              "size": 74929,
+              "unpack": "npm",
+              "dest": "@eslint/config-array"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/config-helpers/-/config-helpers-0.4.2.tgz",
+              "sha256": "ce6808089af3ee67c17397f2950cea9d49b1e12db7efa5fccb23b5455e38e4e1",
+              "size": 11377,
+              "unpack": "npm",
+              "dest": "@eslint/config-helpers"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/core/-/core-0.17.0.tgz",
+              "sha256": "87dc1678d6b85736fee1918b42b8c52b3b6470f786e8120a0108a7834dc23d18",
+              "size": 22400,
+              "unpack": "npm",
+              "dest": "@eslint/core"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/eslintrc/-/eslintrc-3.3.7.tgz",
+              "sha256": "3a83591e61b3a84e2a35aad21b7e864e8ab4470d397f5e71a13dbbe9b1c17c47",
+              "size": 135823,
+              "unpack": "npm",
+              "dest": "@eslint/eslintrc"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/js/-/js-9.39.5.tgz",
+              "sha256": "76bb8901d39dd8b754f0eccfd36a1adf7e489da19f2380c6a210118bccc1d1b6",
+              "size": 4234,
+              "unpack": "npm",
+              "dest": "@eslint/js"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/object-schema/-/object-schema-2.1.7.tgz",
+              "sha256": "e3cbec8032fe7248b362cdf32bcba216303f39421700e4748ebe4fe934188fe3",
+              "size": 11106,
+              "unpack": "npm",
+              "dest": "@eslint/object-schema"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/plugin-kit/-/plugin-kit-0.4.1.tgz",
+              "sha256": "59df046122e0ab753b96c49d9246aa305e36893c7b6586e9c82d05f02ebee4c1",
+              "size": 22477,
+              "unpack": "npm",
+              "dest": "@eslint/plugin-kit"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanfs/core/-/core-0.19.2.tgz",
+              "sha256": "4d87476af7eb8e64fb45afebe22f09babd734122a430e64d40cee064ab8caeae",
+              "size": 14260,
+              "unpack": "npm",
+              "dest": "@humanfs/core"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanfs/node/-/node-0.16.8.tgz",
+              "sha256": "b7beb7c13d7cb80d5cf559973e89e24898414cc5ac2fb699341682e22540c6b6",
+              "size": 9398,
+              "unpack": "npm",
+              "dest": "@humanfs/node"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanfs/types/-/types-0.15.0.tgz",
+              "sha256": "3c2942da7ba321f6ba27255a5faceee76eae502403129d8aa50d2dc8400a94d5",
+              "size": 3866,
+              "unpack": "npm",
+              "dest": "@humanfs/types"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanwhocodes/module-importer/-/module-importer-1.0.1.tgz",
+              "sha256": "6916df30c976c50fb67af9d9693728b1d93e501f8fb4a46731b4ca3a0d1d0f1a",
+              "size": 7090,
+              "unpack": "npm",
+              "dest": "@humanwhocodes/module-importer"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanwhocodes/retry/-/retry-0.4.3.tgz",
+              "sha256": "7774adde8013a91e5502d550f071ab61b1077ce5cc3c4933fb853bba55a02280",
+              "size": 11398,
+              "unpack": "npm",
+              "dest": "@humanwhocodes/retry"
+            },
+            {
+              "url": "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz",
+              "sha256": "d8eab172188bcaa83b950160fcd7c0b9dc68f44f7c470660e5d7f4c8a437d658",
+              "size": 106359,
+              "unpack": "npm",
+              "dest": "@isaacs/nonrecursive-glob-match"
+            },
+            {
+              "url": "https://registry.npmjs.org/@types/estree/-/estree-1.0.11.tgz",
+              "sha256": "7a36d18f2a13dec9bf6b2f51ddfdefc9f7e11478a9d651f08149277f74b76850",
+              "size": 5988,
+              "unpack": "npm",
+              "dest": "@types/estree"
+            },
+            {
+              "url": "https://registry.npmjs.org/@types/json-schema/-/json-schema-7.0.15.tgz",
+              "sha256": "12dcb1dcff7099bff0663fc220551ba53fcf23c136a22375e323bb6626d95724",
+              "size": 6145,
+              "unpack": "npm",
+              "dest": "@types/json-schema"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/eslint-plugin/-/eslint-plugin-8.75.0.tgz",
+              "sha256": "38d73e5f6f49ce14e3f687393b50ae96afd0438fb7c306f7320b69ad9b25cdce",
+              "size": 356537,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/eslint-plugin"
+            },
+            {
+              "url": "https://registry.npmjs.org/ignore/-/ignore-7.0.17.tgz",
+              "sha256": "de1d9a97c51d2479e857eab798a4fcaa1927b4e80d0df15c6b63811d8ac9cce5",
+              "size": 43971,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/eslint-plugin/node_modules/ignore"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/parser/-/parser-8.75.0.tgz",
+              "sha256": "da7a663a9d6327f0a2fb0564f635c9204cee8df6a5b80a5377df6c03fd421043",
+              "size": 5386,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/parser"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/project-service/-/project-service-8.75.0.tgz",
+              "sha256": "573fa4eccf7a8101ab30b90a73cdd92d734c3b0dcf3793b2d42f622472f1fcff",
+              "size": 5651,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/project-service"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/scope-manager/-/scope-manager-8.75.0.tgz",
+              "sha256": "c9e9c30b2ac3984962bcedde73589e98be48802cf8ba21f98167ede53f252a4c",
+              "size": 67444,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/scope-manager"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/tsconfig-utils/-/tsconfig-utils-8.75.0.tgz",
+              "sha256": "d197b00a6aaa88f89d166bccca139c7d21a5214ca1c4921f6fa4649d8e48ff04",
+              "size": 3684,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/tsconfig-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/type-utils/-/type-utils-8.75.0.tgz",
+              "sha256": "6f54d62bc4390ffd98e1f6e0a7572599505c2edc01ca8b47feaf821a58849d8e",
+              "size": 19852,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/type-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/types/-/types-8.75.0.tgz",
+              "sha256": "9daec63e7dab5784d0156b0b8919c04691c9eeac75979ec945ab57198be1647f",
+              "size": 20839,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/types"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/typescript-estree/-/typescript-estree-8.75.0.tgz",
+              "sha256": "5dcf6f2d5e4af8eb7a1e1710f11a1356e293f3121c66a250729f9daca8dd571b",
+              "size": 102681,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree"
+            },
+            {
+              "url": "https://registry.npmjs.org/balanced-match/-/balanced-match-4.0.4.tgz",
+              "sha256": "9025508d9125eee531bbc49ce3ae560183975ad595f058c378bd56af4152fb16",
+              "size": 4199,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree/node_modules/balanced-match"
+            },
+            {
+              "url": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.4.tgz",
+              "sha256": "6f6cf999c98328b9da171ea8606e11b48bf59e0d46e8a3a86084fa4dfdf25e61",
+              "size": 37087,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree/node_modules/brace-expansion"
+            },
+            {
+              "url": "https://registry.npmjs.org/minimatch/-/minimatch-11.0.12.tgz",
+              "sha256": "f71e452f231d8f2530f6198aa88622753d3a34fbcac49a22a74d09275f80645a",
+              "size": 126366,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree/node_modules/minimatch"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/utils/-/utils-8.75.0.tgz",
+              "sha256": "b70b81923f41d611b08650ef4000c401f94183b84399bb74720466b4ae4f9c00",
+              "size": 44706,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/visitor-keys/-/visitor-keys-8.75.0.tgz",
+              "sha256": "90bbc6c3f21425d24a59e91f9cf464282e1c1147620368f5837a125c6e01a26f",
+              "size": 4310,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-visitor-keys/-/eslint-visitor-keys-5.0.1.tgz",
+              "sha256": "cc0945290fe3cc73aa7f04b03cdc0704ca7ac8d805ff19f43fa3f9e5e0b6728d",
+              "size": 8751,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/visitor-keys/node_modules/eslint-visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/acorn/-/acorn-8.19.0.tgz",
+              "sha256": "c6fad21ffa1f2ba20338bf1dde1de911c2093c1aaf7b3af17c477661bd3bfaaf",
+              "size": 134282,
+              "unpack": "npm",
+              "dest": "acorn"
+            },
+            {
+              "url": "https://registry.npmjs.org/acorn-jsx/-/acorn-jsx-5.3.2.tgz",
+              "sha256": "d967b05e40c5396a56d70e0d3150477b969cb6cc1058d68bc2b95ab0159158cc",
+              "size": 7635,
+              "unpack": "npm",
+              "dest": "acorn-jsx"
+            },
+            {
+              "url": "https://registry.npmjs.org/ajv/-/ajv-6.15.0.tgz",
+              "sha256": "f52192ad895dee468f1d1d5bf8972f7114e2459ff126632a1963e7bd2a38ed0a",
+              "size": 202724,
+              "unpack": "npm",
+              "dest": "ajv"
+            },
+            {
+              "url": "https://registry.npmjs.org/ansi-styles/-/ansi-styles-4.3.0.tgz",
+              "sha256": "2c539a46d85ab6033183997434d2d9a5ca2ceefc12b4db9022f564784cd7987f",
+              "size": 5849,
+              "unpack": "npm",
+              "dest": "ansi-styles"
+            },
+            {
+              "url": "https://registry.npmjs.org/argparse/-/argparse-2.0.1.tgz",
+              "sha256": "27903847fc8215e6fc5a33e81490f7baba66403f8aade33771b988cca097728c",
+              "size": 39740,
+              "unpack": "npm",
+              "dest": "argparse"
+            },
+            {
+              "url": "https://registry.npmjs.org/balanced-match/-/balanced-match-1.0.2.tgz",
+              "sha256": "d854f7abdd0c7a8120cf381e0ad5f972cbd0255f5d987424bd672c8c4fcebcc1",
+              "size": 2668,
+              "unpack": "npm",
+              "dest": "balanced-match"
+            },
+            {
+              "url": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-1.1.22.tgz",
+              "sha256": "ebb87e60228c95fbac20668052d13ab3bd17c12c76f80d59b720ef1aa871af97",
+              "size": 11525,
+              "unpack": "npm",
+              "dest": "brace-expansion"
+            },
+            {
+              "url": "https://registry.npmjs.org/callsites/-/callsites-3.1.0.tgz",
+              "sha256": "170242bd32bf6e70c8521caeaa375209ce9585273d346ac6245aecbe84e3c89d",
+              "size": 2433,
+              "unpack": "npm",
+              "dest": "callsites"
+            },
+            {
+              "url": "https://registry.npmjs.org/chalk/-/chalk-4.1.2.tgz",
+              "sha256": "e84c643aa53e87ace6c3d368b3cddda24a2d1434a06b6dfbdb628ad2107df90a",
+              "size": 11577,
+              "unpack": "npm",
+              "dest": "chalk"
+            },
+            {
+              "url": "https://registry.npmjs.org/color-convert/-/color-convert-2.0.1.tgz",
+              "sha256": "920fa43538c019a085dbbf04cb6f72cc337624e5f5217519f0e7b2ef784e7ce1",
+              "size": 8996,
+              "unpack": "npm",
+              "dest": "color-convert"
+            },
+            {
+              "url": "https://registry.npmjs.org/color-name/-/color-name-1.1.4.tgz",
+              "sha256": "507b7c4461e8eb941355af9a59e9a7e02cd0e7c6176b48d1809766344f3f1708",
+              "size": 2868,
+              "unpack": "npm",
+              "dest": "color-name"
+            },
+            {
+              "url": "https://registry.npmjs.org/concat-map/-/concat-map-0.0.1.tgz",
+              "sha256": "35902dd620cf0058c49ea614120f18a889d984269a90381b7622e79c2cfe4261",
+              "size": 2263,
+              "unpack": "npm",
+              "dest": "concat-map"
+            },
+            {
+              "url": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
+              "sha256": "0410553aef3843250cad63603c4d808217ac1ed9f16381879b8617696f64c101",
+              "size": 8790,
+              "unpack": "npm",
+              "dest": "cross-spawn"
+            },
+            {
+              "url": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
+              "sha256": "89c1ac9c946ee8905a875837114528e97eeae35e03be3190584b2216af43e4a7",
+              "size": 13449,
+              "unpack": "npm",
+              "dest": "debug"
+            },
+            {
+              "url": "https://registry.npmjs.org/deep-is/-/deep-is-0.1.4.tgz",
+              "sha256": "0c03aa83c6bf68e7c2cc2c5b5a2d732c1879e7711b08011b0bc48df10d10bf3c",
+              "size": 3400,
+              "unpack": "npm",
+              "dest": "deep-is"
+            },
+            {
+              "url": "https://registry.npmjs.org/escape-string-regexp/-/escape-string-regexp-4.0.0.tgz",
+              "sha256": "4b44a14da6987a3c0585c2ff16b3800425732ff35cad710c65e72d7f8e33b11b",
+              "size": 2017,
+              "unpack": "npm",
+              "dest": "escape-string-regexp"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint/-/eslint-9.39.5.tgz",
+              "sha256": "dd56c240fad33d417edc347c67949c8b429e560fe7d7e656085395f8774fe13a",
+              "size": 639690,
+              "unpack": "npm",
+              "dest": "eslint"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-scope/-/eslint-scope-8.4.0.tgz",
+              "sha256": "c3a28a402da98e9d83b9beb82c18a0194d78f1450cd84c0b1abc5621a1dddb4b",
+              "size": 30023,
+              "unpack": "npm",
+              "dest": "eslint-scope"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-visitor-keys/-/eslint-visitor-keys-4.2.1.tgz",
+              "sha256": "b77834169546330fa6ff3ea00a2d66c0cc15a0873f01e6dc4e7b2244d569d74f",
+              "size": 9146,
+              "unpack": "npm",
+              "dest": "eslint-visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/espree/-/espree-10.4.0.tgz",
+              "sha256": "4a5bbaef81b350ba5918fdd06e2081834401bbca14051d2276497caf200971d7",
+              "size": 17313,
+              "unpack": "npm",
+              "dest": "espree"
+            },
+            {
+              "url": "https://registry.npmjs.org/esquery/-/esquery-1.7.0.tgz",
+              "sha256": "19136a1e7ef183bc0f9757197de4a9539a380b70b930d1673ab2eb4097ba7aa5",
+              "size": 166185,
+              "unpack": "npm",
+              "dest": "esquery"
+            },
+            {
+              "url": "https://registry.npmjs.org/esrecurse/-/esrecurse-4.3.0.tgz",
+              "sha256": "3ecf9370d7296b47b570c88a11f70b35bb965af8d536536b259eb55f9b793b61",
+              "size": 4053,
+              "unpack": "npm",
+              "dest": "esrecurse"
+            },
+            {
+              "url": "https://registry.npmjs.org/estraverse/-/estraverse-5.3.0.tgz",
+              "sha256": "3e8d45da5b8085a4a8d51368ffead5b551a502c286978962a05d5c8e0d72fda6",
+              "size": 8052,
+              "unpack": "npm",
+              "dest": "estraverse"
+            },
+            {
+              "url": "https://registry.npmjs.org/esutils/-/esutils-2.0.3.tgz",
+              "sha256": "c5adbd730a495a3c635bbae9ee5f693b95c7e13b395f7036efab8232c5f0640f",
+              "size": 9542,
+              "unpack": "npm",
+              "dest": "esutils"
+            },
+            {
+              "url": "https://registry.npmjs.org/fast-deep-equal/-/fast-deep-equal-3.1.3.tgz",
+              "sha256": "b019a0980f27638dc3f85836b0e478f188e00d7a6e5852c0819fa86f56e47b8f",
+              "size": 3656,
+              "unpack": "npm",
+              "dest": "fast-deep-equal"
+            },
+            {
+              "url": "https://registry.npmjs.org/fast-json-stable-stringify/-/fast-json-stable-stringify-2.1.0.tgz",
+              "sha256": "1e2df822c43e0a2b448e5df79bf8e6d3e085c86e30456cd383a2f96215fd1687",
+              "size": 6318,
+              "unpack": "npm",
+              "dest": "fast-json-stable-stringify"
+            },
+            {
+              "url": "https://registry.npmjs.org/fast-levenshtein/-/fast-levenshtein-2.0.6.tgz",
+              "sha256": "bb4b50306b8b0f048475efddae11810e245937dca8ae85498ab4a171697bbf3c",
+              "size": 3699,
+              "unpack": "npm",
+              "dest": "fast-levenshtein"
+            },
+            {
+              "url": "https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz",
+              "sha256": "241ddcd9f31e2a1fca405326017dbb8333ce174198e887f0f96387c29f0d365e",
+              "size": 9742,
+              "unpack": "npm",
+              "dest": "fdir"
+            },
+            {
+              "url": "https://registry.npmjs.org/file-entry-cache/-/file-entry-cache-8.0.0.tgz",
+              "sha256": "67ac5a6cea2268114a1f8935ca3ad60fe634fed04dd7914939bf24ceaa2d57b8",
+              "size": 5512,
+              "unpack": "npm",
+              "dest": "file-entry-cache"
+            },
+            {
+              "url": "https://registry.npmjs.org/find-up/-/find-up-5.0.0.tgz",
+              "sha256": "f4a64efb583769c09638d81963fd3f7aa883b632f9992a256de3fbe962ca75b4",
+              "size": 3806,
+              "unpack": "npm",
+              "dest": "find-up"
+            },
+            {
+              "url": "https://registry.npmjs.org/flat-cache/-/flat-cache-4.0.1.tgz",
+              "sha256": "e2085ae2b084792812a4f4102f6b4967e93cfda8457361b7debe610cf2aedaf0",
+              "size": 8903,
+              "unpack": "npm",
+              "dest": "flat-cache"
+            },
+            {
+              "url": "https://registry.npmjs.org/flatted/-/flatted-3.6.1.tgz",
+              "sha256": "9f6e002494de40899e4be9832e892009dbb6be1c5fc9cbb8795c875a5e2e3a3d",
+              "size": 21066,
+              "unpack": "npm",
+              "dest": "flatted"
+            },
+            {
+              "url": "https://registry.npmjs.org/glob-parent/-/glob-parent-6.0.2.tgz",
+              "sha256": "345bb942f3be1fe234cab09ddc1df2c443cb2e84aaf5743c1862cf2b4e8d5066",
+              "size": 3449,
+              "unpack": "npm",
+              "dest": "glob-parent"
+            },
+            {
+              "url": "https://registry.npmjs.org/globals/-/globals-14.0.0.tgz",
+              "sha256": "fabbac02995dca1c432f08c675f3b40f871edd8d0609ac580a66cd7064f88e6a",
+              "size": 17235,
+              "unpack": "npm",
+              "dest": "globals"
+            },
+            {
+              "url": "https://registry.npmjs.org/has-flag/-/has-flag-4.0.0.tgz",
+              "sha256": "77a7eb1411d927bb8a5ca7069dbe168886d63c88f446f0b81500a2cf23ddb5b1",
+              "size": 2206,
+              "unpack": "npm",
+              "dest": "has-flag"
+            },
+            {
+              "url": "https://registry.npmjs.org/ignore/-/ignore-5.3.2.tgz",
+              "sha256": "8e9652205f5fca36dec78e11650ed998e639f5744600e1dbfc024cd627eed8bd",
+              "size": 15266,
+              "unpack": "npm",
+              "dest": "ignore"
+            },
+            {
+              "url": "https://registry.npmjs.org/import-fresh/-/import-fresh-3.3.1.tgz",
+              "sha256": "cd60f450e2b1a585d8f19c14307f0396f7920ecdc9f933b93d7c3473e6f74ff7",
+              "size": 2225,
+              "unpack": "npm",
+              "dest": "import-fresh"
+            },
+            {
+              "url": "https://registry.npmjs.org/imurmurhash/-/imurmurhash-0.1.4.tgz",
+              "sha256": "ac23a031966a7371d192e35c7852ab31c772b7d4e468ddd886ad3c014372cb60",
+              "size": 4312,
+              "unpack": "npm",
+              "dest": "imurmurhash"
+            },
+            {
+              "url": "https://registry.npmjs.org/is-extglob/-/is-extglob-2.1.1.tgz",
+              "sha256": "8c5d4286146ad62fc1096981700ce1c22a167708926fca01f9ca74f9bb50bc19",
+              "size": 2663,
+              "unpack": "npm",
+              "dest": "is-extglob"
+            },
+            {
+              "url": "https://registry.npmjs.org/is-glob/-/is-glob-4.0.3.tgz",
+              "sha256": "3fe453fb193bb58f6f0505dfb1151230935380b5b55e1f9864261c2aafc1bec6",
+              "size": 4255,
+              "unpack": "npm",
+              "dest": "is-glob"
+            },
+            {
+              "url": "https://registry.npmjs.org/isexe/-/isexe-2.0.0.tgz",
+              "sha256": "47cfe872e088e28c53b736fef305324b57cc1cfc9f72a9b0f769f92731cb8359",
+              "size": 3756,
+              "unpack": "npm",
+              "dest": "isexe"
+            },
+            {
+              "url": "https://registry.npmjs.org/js-yaml/-/js-yaml-4.3.3.tgz",
+              "sha256": "a8204ded396592e771777d42bf8772892b99cb5c785bff889e7a430cf761fb3c",
+              "size": 229948,
+              "unpack": "npm",
+              "dest": "js-yaml"
+            },
+            {
+              "url": "https://registry.npmjs.org/json-buffer/-/json-buffer-3.0.1.tgz",
+              "sha256": "d1f7464db9713c5f73c919da72de334fce0bcbd76fb08727d36712ef5dfef5a5",
+              "size": 2618,
+              "unpack": "npm",
+              "dest": "json-buffer"
+            },
+            {
+              "url": "https://registry.npmjs.org/json-schema-traverse/-/json-schema-traverse-0.4.1.tgz",
+              "sha256": "f735add93641842e13096c8b3239f54e9b0b10e8ffd8a377400f4d61eabec065",
+              "size": 5141,
+              "unpack": "npm",
+              "dest": "json-schema-traverse"
+            },
+            {
+              "url": "https://registry.npmjs.org/json-stable-stringify-without-jsonify/-/json-stable-stringify-without-jsonify-1.0.1.tgz",
+              "sha256": "5dbd60ac858b8eb9fb8219cd0dbe89cb866405749cbac90c2f8bc18acc77aeea",
+              "size": 4621,
+              "unpack": "npm",
+              "dest": "json-stable-stringify-without-jsonify"
+            },
+            {
+              "url": "https://registry.npmjs.org/keyv/-/keyv-4.5.4.tgz",
+              "sha256": "eb26f1c561e57af4a4365e6b54f5f3e745e3963747a93845af1f000a747b6098",
+              "size": 8620,
+              "unpack": "npm",
+              "dest": "keyv"
+            },
+            {
+              "url": "https://registry.npmjs.org/levn/-/levn-0.4.1.tgz",
+              "sha256": "1f4457d4df0f93521899c0fdee0263de0f243ecb90ea6bc6d744fadd132067d1",
+              "size": 7465,
+              "unpack": "npm",
+              "dest": "levn"
+            },
+            {
+              "url": "https://registry.npmjs.org/locate-path/-/locate-path-6.0.0.tgz",
+              "sha256": "71d20b2743581b997191a760edc54df51dcea7c53b12c613cabc360f636d832a",
+              "size": 2954,
+              "unpack": "npm",
+              "dest": "locate-path"
+            },
+            {
+              "url": "https://registry.npmjs.org/lodash.merge/-/lodash.merge-4.6.2.tgz",
+              "sha256": "a34e27a950d64a15ee31c652ff1f29c29b42eadaace1d203c680ca314959ef96",
+              "size": 13081,
+              "unpack": "npm",
+              "dest": "lodash.merge"
+            },
+            {
+              "url": "https://registry.npmjs.org/minimatch/-/minimatch-3.1.5.tgz",
+              "sha256": "d81817ecf72de3c8c5d3724407752d943c9e1a42af5c437d9cb923be8a72c648",
+              "size": 12860,
+              "unpack": "npm",
+              "dest": "minimatch"
+            },
+            {
+              "url": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
+              "sha256": "f6616e15e530ed552f9daa2d3ce71963947c6bc7c98c9b64fd3e673fd02622c6",
+              "size": 2967,
+              "unpack": "npm",
+              "dest": "ms"
+            },
+            {
+              "url": "https://registry.npmjs.org/natural-compare/-/natural-compare-1.4.0.tgz",
+              "sha256": "5e5569ecd12064f73632a8c18a45b1d1de4a27b699a671864801f1c35ee779ee",
+              "size": 2510,
+              "unpack": "npm",
+              "dest": "natural-compare"
+            },
+            {
+              "url": "https://registry.npmjs.org/optionator/-/optionator-0.9.4.tgz",
+              "sha256": "a772bbe141b4af2c1e65f7530353cd6e978f0349067ea3dc2b0aac2428c2826b",
+              "size": 14017,
+              "unpack": "npm",
+              "dest": "optionator"
+            },
+            {
+              "url": "https://registry.npmjs.org/p-limit/-/p-limit-3.1.0.tgz",
+              "sha256": "36e6519736cafaa158dc1bca8137683f5bf1bc1c476d40519028b3f3a96bc9e0",
+              "size": 3265,
+              "unpack": "npm",
+              "dest": "p-limit"
+            },
+            {
+              "url": "https://registry.npmjs.org/p-locate/-/p-locate-5.0.0.tgz",
+              "sha256": "2ec11480a90965a753b141be5432d24f4ca98860b844fd1b10cab0a1023423fc",
+              "size": 3151,
+              "unpack": "npm",
+              "dest": "p-locate"
+            },
+            {
+              "url": "https://registry.npmjs.org/parent-module/-/parent-module-1.0.1.tgz",
+              "sha256": "607e83127ea471fdf079c501148a17936cb4137ec779ce6ec52f083f149ae407",
+              "size": 2008,
+              "unpack": "npm",
+              "dest": "parent-module"
+            },
+            {
+              "url": "https://registry.npmjs.org/path-exists/-/path-exists-4.0.0.tgz",
+              "sha256": "dbb535c9302ce9b3f777ece3ff055cc8d88890a1e1deddc045340aef76fb775c",
+              "size": 2073,
+              "unpack": "npm",
+              "dest": "path-exists"
+            },
+            {
+              "url": "https://registry.npmjs.org/path-key/-/path-key-3.1.1.tgz",
+              "sha256": "4b8999acb914830edcd3c5b8fec632b32c6bc759ac3edc86336f5a9e08ba7b92",
+              "size": 2258,
+              "unpack": "npm",
+              "dest": "path-key"
+            },
+            {
+              "url": "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz",
+              "sha256": "697b463be3cdbd9ffc8f4194fd5019a69ddf95875fb703d78b2b115cc9e740a8",
+              "size": 24326,
+              "unpack": "npm",
+              "dest": "picomatch"
+            },
+            {
+              "url": "https://registry.npmjs.org/prelude-ls/-/prelude-ls-1.2.1.tgz",
+              "sha256": "14e8fc397f1f852ffda5bed29d012605add8866feff1790b388ad8f7abb8d291",
+              "size": 9408,
+              "unpack": "npm",
+              "dest": "prelude-ls"
+            },
+            {
+              "url": "https://registry.npmjs.org/punycode/-/punycode-2.3.1.tgz",
+              "sha256": "e4ce59f9fbac44349abab87279ab658f6b4614916bec5e088ae3be9323e193bb",
+              "size": 7603,
+              "unpack": "npm",
+              "dest": "punycode"
+            },
+            {
+              "url": "https://registry.npmjs.org/resolve-from/-/resolve-from-4.0.0.tgz",
+              "sha256": "244228f4c2bdeb058f2ceaac25e22124897145c400a7267aaa0da37fc10021dc",
+              "size": 2149,
+              "unpack": "npm",
+              "dest": "resolve-from"
+            },
+            {
+              "url": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz",
+              "sha256": "c6584c324e8b1e5d0403c6c16ee2b25dd61567c13f0449a58820350c21cd71bf",
+              "size": 33566,
+              "unpack": "npm",
+              "dest": "semver"
+            },
+            {
+              "url": "https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz",
+              "sha256": "9acba5bd18a51e9cdf5898380e4df63f803e1844def64ae1a46f88cff86d556e",
+              "size": 1506,
+              "unpack": "npm",
+              "dest": "shebang-command"
+            },
+            {
+              "url": "https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz",
+              "sha256": "fedbabaa6db26c6be0183f82777dfa852d59a62f8885de93bd32ebc28758958f",
+              "size": 1503,
+              "unpack": "npm",
+              "dest": "shebang-regex"
+            },
+            {
+              "url": "https://registry.npmjs.org/strip-json-comments/-/strip-json-comments-3.1.1.tgz",
+              "sha256": "0213fe6b1c1c470cf5c60ffca0d362142117c8e303ffbcabbd9a4c4700b6ceed",
+              "size": 2847,
+              "unpack": "npm",
+              "dest": "strip-json-comments"
+            },
+            {
+              "url": "https://registry.npmjs.org/supports-color/-/supports-color-7.2.0.tgz",
+              "sha256": "f16acafd1634624e60c24a5538004c4e168c82607f10dbe28395e9df3e7d5e4a",
+              "size": 3210,
+              "unpack": "npm",
+              "dest": "supports-color"
+            },
+            {
+              "url": "https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz",
+              "sha256": "afb4afae9175f8b873ac13e1d21cea0997a0bcb40c3598613a834490058cb562",
+              "size": 7873,
+              "unpack": "npm",
+              "dest": "tinyglobby"
+            },
+            {
+              "url": "https://registry.npmjs.org/ts-api-utils/-/ts-api-utils-2.5.0.tgz",
+              "sha256": "9fd0819602af4103a593d6def4a09a26446ec4c644246a511dc1cb3513d87994",
+              "size": 51162,
+              "unpack": "npm",
+              "dest": "ts-api-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/type-check/-/type-check-0.4.0.tgz",
+              "sha256": "8035d10cc48e2692358ac06cbadfa795279aaf6b3c04f29bd322f6df09513f8e",
+              "size": 6779,
+              "unpack": "npm",
+              "dest": "type-check"
+            },
+            {
+              "url": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
+              "sha256": "10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3",
+              "size": 4377468,
+              "unpack": "npm",
+              "dest": "typescript"
+            },
+            {
+              "url": "https://registry.npmjs.org/typescript-eslint/-/typescript-eslint-8.75.0.tgz",
+              "sha256": "14663069e2320d75a35152e97ef2bf88d06ce83f95a4743034a4638296b6dc0c",
+              "size": 9393,
+              "unpack": "npm",
+              "dest": "typescript-eslint"
+            },
+            {
+              "url": "https://registry.npmjs.org/uri-js/-/uri-js-4.4.1.tgz",
+              "sha256": "5612de52afe83da73e66b519e83aa56aa81151c844b90bcf8e045df5ecec8d2d",
+              "size": 132003,
+              "unpack": "npm",
+              "dest": "uri-js"
+            },
+            {
+              "url": "https://registry.npmjs.org/which/-/which-2.0.2.tgz",
+              "sha256": "a13adf5fddeb769655edce551e81fbb11904b9c9be76d95e41da8c4c499d4edc",
+              "size": 4496,
+              "unpack": "npm",
+              "dest": "which"
+            },
+            {
+              "url": "https://registry.npmjs.org/word-wrap/-/word-wrap-1.2.5.tgz",
+              "sha256": "d0d7cc3b19863faa09d3822d1386b6b62ccc4551f7190ffaa25c792bbaf59dec",
+              "size": 4409,
+              "unpack": "npm",
+              "dest": "word-wrap"
+            },
+            {
+              "url": "https://registry.npmjs.org/yocto-queue/-/yocto-queue-0.1.0.tgz",
+              "sha256": "c772bceca58f20f0ea08ac6121ba385f55db715cd3c2c46b2b38d06d3c6129f1",
+              "size": 2765,
+              "unpack": "npm",
+              "dest": "yocto-queue"
+            }
+          ]
+        },
+        {
+          "os": "darwin",
+          "arch": "arm64",
+          "kind": "file-set",
+          "entry": "embedded:eslint-entry.cjs",
+          "files": [
+            {
+              "url": "https://registry.npmjs.org/@eslint-community/eslint-utils/-/eslint-utils-4.10.1.tgz",
+              "sha256": "23bf153cb8d21f3a21e79cbf2654a2b9bfec73d6ce1c5827b53f810d0590e1fc",
+              "size": 80357,
+              "unpack": "npm",
+              "dest": "@eslint-community/eslint-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-visitor-keys/-/eslint-visitor-keys-3.4.3.tgz",
+              "sha256": "30ce592c610e46e141ffc5653545d33f24089e57316c1057e5a68d106841aaea",
+              "size": 8109,
+              "unpack": "npm",
+              "dest": "@eslint-community/eslint-utils/node_modules/eslint-visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint-community/regexpp/-/regexpp-4.12.4.tgz",
+              "sha256": "dc4c88a2580ba2437299c89fc874718f2781185b819c2442fbb91167556b0633",
+              "size": 73799,
+              "unpack": "npm",
+              "dest": "@eslint-community/regexpp"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/config-array/-/config-array-0.21.2.tgz",
+              "sha256": "d358e9d158bf96884ce0531748e536764a405dcf6343bff2eec5ebf4ccdff005",
+              "size": 74929,
+              "unpack": "npm",
+              "dest": "@eslint/config-array"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/config-helpers/-/config-helpers-0.4.2.tgz",
+              "sha256": "ce6808089af3ee67c17397f2950cea9d49b1e12db7efa5fccb23b5455e38e4e1",
+              "size": 11377,
+              "unpack": "npm",
+              "dest": "@eslint/config-helpers"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/core/-/core-0.17.0.tgz",
+              "sha256": "87dc1678d6b85736fee1918b42b8c52b3b6470f786e8120a0108a7834dc23d18",
+              "size": 22400,
+              "unpack": "npm",
+              "dest": "@eslint/core"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/eslintrc/-/eslintrc-3.3.7.tgz",
+              "sha256": "3a83591e61b3a84e2a35aad21b7e864e8ab4470d397f5e71a13dbbe9b1c17c47",
+              "size": 135823,
+              "unpack": "npm",
+              "dest": "@eslint/eslintrc"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/js/-/js-9.39.5.tgz",
+              "sha256": "76bb8901d39dd8b754f0eccfd36a1adf7e489da19f2380c6a210118bccc1d1b6",
+              "size": 4234,
+              "unpack": "npm",
+              "dest": "@eslint/js"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/object-schema/-/object-schema-2.1.7.tgz",
+              "sha256": "e3cbec8032fe7248b362cdf32bcba216303f39421700e4748ebe4fe934188fe3",
+              "size": 11106,
+              "unpack": "npm",
+              "dest": "@eslint/object-schema"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/plugin-kit/-/plugin-kit-0.4.1.tgz",
+              "sha256": "59df046122e0ab753b96c49d9246aa305e36893c7b6586e9c82d05f02ebee4c1",
+              "size": 22477,
+              "unpack": "npm",
+              "dest": "@eslint/plugin-kit"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanfs/core/-/core-0.19.2.tgz",
+              "sha256": "4d87476af7eb8e64fb45afebe22f09babd734122a430e64d40cee064ab8caeae",
+              "size": 14260,
+              "unpack": "npm",
+              "dest": "@humanfs/core"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanfs/node/-/node-0.16.8.tgz",
+              "sha256": "b7beb7c13d7cb80d5cf559973e89e24898414cc5ac2fb699341682e22540c6b6",
+              "size": 9398,
+              "unpack": "npm",
+              "dest": "@humanfs/node"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanfs/types/-/types-0.15.0.tgz",
+              "sha256": "3c2942da7ba321f6ba27255a5faceee76eae502403129d8aa50d2dc8400a94d5",
+              "size": 3866,
+              "unpack": "npm",
+              "dest": "@humanfs/types"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanwhocodes/module-importer/-/module-importer-1.0.1.tgz",
+              "sha256": "6916df30c976c50fb67af9d9693728b1d93e501f8fb4a46731b4ca3a0d1d0f1a",
+              "size": 7090,
+              "unpack": "npm",
+              "dest": "@humanwhocodes/module-importer"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanwhocodes/retry/-/retry-0.4.3.tgz",
+              "sha256": "7774adde8013a91e5502d550f071ab61b1077ce5cc3c4933fb853bba55a02280",
+              "size": 11398,
+              "unpack": "npm",
+              "dest": "@humanwhocodes/retry"
+            },
+            {
+              "url": "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz",
+              "sha256": "d8eab172188bcaa83b950160fcd7c0b9dc68f44f7c470660e5d7f4c8a437d658",
+              "size": 106359,
+              "unpack": "npm",
+              "dest": "@isaacs/nonrecursive-glob-match"
+            },
+            {
+              "url": "https://registry.npmjs.org/@types/estree/-/estree-1.0.11.tgz",
+              "sha256": "7a36d18f2a13dec9bf6b2f51ddfdefc9f7e11478a9d651f08149277f74b76850",
+              "size": 5988,
+              "unpack": "npm",
+              "dest": "@types/estree"
+            },
+            {
+              "url": "https://registry.npmjs.org/@types/json-schema/-/json-schema-7.0.15.tgz",
+              "sha256": "12dcb1dcff7099bff0663fc220551ba53fcf23c136a22375e323bb6626d95724",
+              "size": 6145,
+              "unpack": "npm",
+              "dest": "@types/json-schema"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/eslint-plugin/-/eslint-plugin-8.75.0.tgz",
+              "sha256": "38d73e5f6f49ce14e3f687393b50ae96afd0438fb7c306f7320b69ad9b25cdce",
+              "size": 356537,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/eslint-plugin"
+            },
+            {
+              "url": "https://registry.npmjs.org/ignore/-/ignore-7.0.17.tgz",
+              "sha256": "de1d9a97c51d2479e857eab798a4fcaa1927b4e80d0df15c6b63811d8ac9cce5",
+              "size": 43971,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/eslint-plugin/node_modules/ignore"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/parser/-/parser-8.75.0.tgz",
+              "sha256": "da7a663a9d6327f0a2fb0564f635c9204cee8df6a5b80a5377df6c03fd421043",
+              "size": 5386,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/parser"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/project-service/-/project-service-8.75.0.tgz",
+              "sha256": "573fa4eccf7a8101ab30b90a73cdd92d734c3b0dcf3793b2d42f622472f1fcff",
+              "size": 5651,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/project-service"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/scope-manager/-/scope-manager-8.75.0.tgz",
+              "sha256": "c9e9c30b2ac3984962bcedde73589e98be48802cf8ba21f98167ede53f252a4c",
+              "size": 67444,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/scope-manager"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/tsconfig-utils/-/tsconfig-utils-8.75.0.tgz",
+              "sha256": "d197b00a6aaa88f89d166bccca139c7d21a5214ca1c4921f6fa4649d8e48ff04",
+              "size": 3684,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/tsconfig-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/type-utils/-/type-utils-8.75.0.tgz",
+              "sha256": "6f54d62bc4390ffd98e1f6e0a7572599505c2edc01ca8b47feaf821a58849d8e",
+              "size": 19852,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/type-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/types/-/types-8.75.0.tgz",
+              "sha256": "9daec63e7dab5784d0156b0b8919c04691c9eeac75979ec945ab57198be1647f",
+              "size": 20839,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/types"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/typescript-estree/-/typescript-estree-8.75.0.tgz",
+              "sha256": "5dcf6f2d5e4af8eb7a1e1710f11a1356e293f3121c66a250729f9daca8dd571b",
+              "size": 102681,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree"
+            },
+            {
+              "url": "https://registry.npmjs.org/balanced-match/-/balanced-match-4.0.4.tgz",
+              "sha256": "9025508d9125eee531bbc49ce3ae560183975ad595f058c378bd56af4152fb16",
+              "size": 4199,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree/node_modules/balanced-match"
+            },
+            {
+              "url": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.4.tgz",
+              "sha256": "6f6cf999c98328b9da171ea8606e11b48bf59e0d46e8a3a86084fa4dfdf25e61",
+              "size": 37087,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree/node_modules/brace-expansion"
+            },
+            {
+              "url": "https://registry.npmjs.org/minimatch/-/minimatch-11.0.12.tgz",
+              "sha256": "f71e452f231d8f2530f6198aa88622753d3a34fbcac49a22a74d09275f80645a",
+              "size": 126366,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree/node_modules/minimatch"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/utils/-/utils-8.75.0.tgz",
+              "sha256": "b70b81923f41d611b08650ef4000c401f94183b84399bb74720466b4ae4f9c00",
+              "size": 44706,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/visitor-keys/-/visitor-keys-8.75.0.tgz",
+              "sha256": "90bbc6c3f21425d24a59e91f9cf464282e1c1147620368f5837a125c6e01a26f",
+              "size": 4310,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-visitor-keys/-/eslint-visitor-keys-5.0.1.tgz",
+              "sha256": "cc0945290fe3cc73aa7f04b03cdc0704ca7ac8d805ff19f43fa3f9e5e0b6728d",
+              "size": 8751,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/visitor-keys/node_modules/eslint-visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/acorn/-/acorn-8.19.0.tgz",
+              "sha256": "c6fad21ffa1f2ba20338bf1dde1de911c2093c1aaf7b3af17c477661bd3bfaaf",
+              "size": 134282,
+              "unpack": "npm",
+              "dest": "acorn"
+            },
+            {
+              "url": "https://registry.npmjs.org/acorn-jsx/-/acorn-jsx-5.3.2.tgz",
+              "sha256": "d967b05e40c5396a56d70e0d3150477b969cb6cc1058d68bc2b95ab0159158cc",
+              "size": 7635,
+              "unpack": "npm",
+              "dest": "acorn-jsx"
+            },
+            {
+              "url": "https://registry.npmjs.org/ajv/-/ajv-6.15.0.tgz",
+              "sha256": "f52192ad895dee468f1d1d5bf8972f7114e2459ff126632a1963e7bd2a38ed0a",
+              "size": 202724,
+              "unpack": "npm",
+              "dest": "ajv"
+            },
+            {
+              "url": "https://registry.npmjs.org/ansi-styles/-/ansi-styles-4.3.0.tgz",
+              "sha256": "2c539a46d85ab6033183997434d2d9a5ca2ceefc12b4db9022f564784cd7987f",
+              "size": 5849,
+              "unpack": "npm",
+              "dest": "ansi-styles"
+            },
+            {
+              "url": "https://registry.npmjs.org/argparse/-/argparse-2.0.1.tgz",
+              "sha256": "27903847fc8215e6fc5a33e81490f7baba66403f8aade33771b988cca097728c",
+              "size": 39740,
+              "unpack": "npm",
+              "dest": "argparse"
+            },
+            {
+              "url": "https://registry.npmjs.org/balanced-match/-/balanced-match-1.0.2.tgz",
+              "sha256": "d854f7abdd0c7a8120cf381e0ad5f972cbd0255f5d987424bd672c8c4fcebcc1",
+              "size": 2668,
+              "unpack": "npm",
+              "dest": "balanced-match"
+            },
+            {
+              "url": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-1.1.22.tgz",
+              "sha256": "ebb87e60228c95fbac20668052d13ab3bd17c12c76f80d59b720ef1aa871af97",
+              "size": 11525,
+              "unpack": "npm",
+              "dest": "brace-expansion"
+            },
+            {
+              "url": "https://registry.npmjs.org/callsites/-/callsites-3.1.0.tgz",
+              "sha256": "170242bd32bf6e70c8521caeaa375209ce9585273d346ac6245aecbe84e3c89d",
+              "size": 2433,
+              "unpack": "npm",
+              "dest": "callsites"
+            },
+            {
+              "url": "https://registry.npmjs.org/chalk/-/chalk-4.1.2.tgz",
+              "sha256": "e84c643aa53e87ace6c3d368b3cddda24a2d1434a06b6dfbdb628ad2107df90a",
+              "size": 11577,
+              "unpack": "npm",
+              "dest": "chalk"
+            },
+            {
+              "url": "https://registry.npmjs.org/color-convert/-/color-convert-2.0.1.tgz",
+              "sha256": "920fa43538c019a085dbbf04cb6f72cc337624e5f5217519f0e7b2ef784e7ce1",
+              "size": 8996,
+              "unpack": "npm",
+              "dest": "color-convert"
+            },
+            {
+              "url": "https://registry.npmjs.org/color-name/-/color-name-1.1.4.tgz",
+              "sha256": "507b7c4461e8eb941355af9a59e9a7e02cd0e7c6176b48d1809766344f3f1708",
+              "size": 2868,
+              "unpack": "npm",
+              "dest": "color-name"
+            },
+            {
+              "url": "https://registry.npmjs.org/concat-map/-/concat-map-0.0.1.tgz",
+              "sha256": "35902dd620cf0058c49ea614120f18a889d984269a90381b7622e79c2cfe4261",
+              "size": 2263,
+              "unpack": "npm",
+              "dest": "concat-map"
+            },
+            {
+              "url": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
+              "sha256": "0410553aef3843250cad63603c4d808217ac1ed9f16381879b8617696f64c101",
+              "size": 8790,
+              "unpack": "npm",
+              "dest": "cross-spawn"
+            },
+            {
+              "url": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
+              "sha256": "89c1ac9c946ee8905a875837114528e97eeae35e03be3190584b2216af43e4a7",
+              "size": 13449,
+              "unpack": "npm",
+              "dest": "debug"
+            },
+            {
+              "url": "https://registry.npmjs.org/deep-is/-/deep-is-0.1.4.tgz",
+              "sha256": "0c03aa83c6bf68e7c2cc2c5b5a2d732c1879e7711b08011b0bc48df10d10bf3c",
+              "size": 3400,
+              "unpack": "npm",
+              "dest": "deep-is"
+            },
+            {
+              "url": "https://registry.npmjs.org/escape-string-regexp/-/escape-string-regexp-4.0.0.tgz",
+              "sha256": "4b44a14da6987a3c0585c2ff16b3800425732ff35cad710c65e72d7f8e33b11b",
+              "size": 2017,
+              "unpack": "npm",
+              "dest": "escape-string-regexp"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint/-/eslint-9.39.5.tgz",
+              "sha256": "dd56c240fad33d417edc347c67949c8b429e560fe7d7e656085395f8774fe13a",
+              "size": 639690,
+              "unpack": "npm",
+              "dest": "eslint"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-scope/-/eslint-scope-8.4.0.tgz",
+              "sha256": "c3a28a402da98e9d83b9beb82c18a0194d78f1450cd84c0b1abc5621a1dddb4b",
+              "size": 30023,
+              "unpack": "npm",
+              "dest": "eslint-scope"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-visitor-keys/-/eslint-visitor-keys-4.2.1.tgz",
+              "sha256": "b77834169546330fa6ff3ea00a2d66c0cc15a0873f01e6dc4e7b2244d569d74f",
+              "size": 9146,
+              "unpack": "npm",
+              "dest": "eslint-visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/espree/-/espree-10.4.0.tgz",
+              "sha256": "4a5bbaef81b350ba5918fdd06e2081834401bbca14051d2276497caf200971d7",
+              "size": 17313,
+              "unpack": "npm",
+              "dest": "espree"
+            },
+            {
+              "url": "https://registry.npmjs.org/esquery/-/esquery-1.7.0.tgz",
+              "sha256": "19136a1e7ef183bc0f9757197de4a9539a380b70b930d1673ab2eb4097ba7aa5",
+              "size": 166185,
+              "unpack": "npm",
+              "dest": "esquery"
+            },
+            {
+              "url": "https://registry.npmjs.org/esrecurse/-/esrecurse-4.3.0.tgz",
+              "sha256": "3ecf9370d7296b47b570c88a11f70b35bb965af8d536536b259eb55f9b793b61",
+              "size": 4053,
+              "unpack": "npm",
+              "dest": "esrecurse"
+            },
+            {
+              "url": "https://registry.npmjs.org/estraverse/-/estraverse-5.3.0.tgz",
+              "sha256": "3e8d45da5b8085a4a8d51368ffead5b551a502c286978962a05d5c8e0d72fda6",
+              "size": 8052,
+              "unpack": "npm",
+              "dest": "estraverse"
+            },
+            {
+              "url": "https://registry.npmjs.org/esutils/-/esutils-2.0.3.tgz",
+              "sha256": "c5adbd730a495a3c635bbae9ee5f693b95c7e13b395f7036efab8232c5f0640f",
+              "size": 9542,
+              "unpack": "npm",
+              "dest": "esutils"
+            },
+            {
+              "url": "https://registry.npmjs.org/fast-deep-equal/-/fast-deep-equal-3.1.3.tgz",
+              "sha256": "b019a0980f27638dc3f85836b0e478f188e00d7a6e5852c0819fa86f56e47b8f",
+              "size": 3656,
+              "unpack": "npm",
+              "dest": "fast-deep-equal"
+            },
+            {
+              "url": "https://registry.npmjs.org/fast-json-stable-stringify/-/fast-json-stable-stringify-2.1.0.tgz",
+              "sha256": "1e2df822c43e0a2b448e5df79bf8e6d3e085c86e30456cd383a2f96215fd1687",
+              "size": 6318,
+              "unpack": "npm",
+              "dest": "fast-json-stable-stringify"
+            },
+            {
+              "url": "https://registry.npmjs.org/fast-levenshtein/-/fast-levenshtein-2.0.6.tgz",
+              "sha256": "bb4b50306b8b0f048475efddae11810e245937dca8ae85498ab4a171697bbf3c",
+              "size": 3699,
+              "unpack": "npm",
+              "dest": "fast-levenshtein"
+            },
+            {
+              "url": "https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz",
+              "sha256": "241ddcd9f31e2a1fca405326017dbb8333ce174198e887f0f96387c29f0d365e",
+              "size": 9742,
+              "unpack": "npm",
+              "dest": "fdir"
+            },
+            {
+              "url": "https://registry.npmjs.org/file-entry-cache/-/file-entry-cache-8.0.0.tgz",
+              "sha256": "67ac5a6cea2268114a1f8935ca3ad60fe634fed04dd7914939bf24ceaa2d57b8",
+              "size": 5512,
+              "unpack": "npm",
+              "dest": "file-entry-cache"
+            },
+            {
+              "url": "https://registry.npmjs.org/find-up/-/find-up-5.0.0.tgz",
+              "sha256": "f4a64efb583769c09638d81963fd3f7aa883b632f9992a256de3fbe962ca75b4",
+              "size": 3806,
+              "unpack": "npm",
+              "dest": "find-up"
+            },
+            {
+              "url": "https://registry.npmjs.org/flat-cache/-/flat-cache-4.0.1.tgz",
+              "sha256": "e2085ae2b084792812a4f4102f6b4967e93cfda8457361b7debe610cf2aedaf0",
+              "size": 8903,
+              "unpack": "npm",
+              "dest": "flat-cache"
+            },
+            {
+              "url": "https://registry.npmjs.org/flatted/-/flatted-3.6.1.tgz",
+              "sha256": "9f6e002494de40899e4be9832e892009dbb6be1c5fc9cbb8795c875a5e2e3a3d",
+              "size": 21066,
+              "unpack": "npm",
+              "dest": "flatted"
+            },
+            {
+              "url": "https://registry.npmjs.org/glob-parent/-/glob-parent-6.0.2.tgz",
+              "sha256": "345bb942f3be1fe234cab09ddc1df2c443cb2e84aaf5743c1862cf2b4e8d5066",
+              "size": 3449,
+              "unpack": "npm",
+              "dest": "glob-parent"
+            },
+            {
+              "url": "https://registry.npmjs.org/globals/-/globals-14.0.0.tgz",
+              "sha256": "fabbac02995dca1c432f08c675f3b40f871edd8d0609ac580a66cd7064f88e6a",
+              "size": 17235,
+              "unpack": "npm",
+              "dest": "globals"
+            },
+            {
+              "url": "https://registry.npmjs.org/has-flag/-/has-flag-4.0.0.tgz",
+              "sha256": "77a7eb1411d927bb8a5ca7069dbe168886d63c88f446f0b81500a2cf23ddb5b1",
+              "size": 2206,
+              "unpack": "npm",
+              "dest": "has-flag"
+            },
+            {
+              "url": "https://registry.npmjs.org/ignore/-/ignore-5.3.2.tgz",
+              "sha256": "8e9652205f5fca36dec78e11650ed998e639f5744600e1dbfc024cd627eed8bd",
+              "size": 15266,
+              "unpack": "npm",
+              "dest": "ignore"
+            },
+            {
+              "url": "https://registry.npmjs.org/import-fresh/-/import-fresh-3.3.1.tgz",
+              "sha256": "cd60f450e2b1a585d8f19c14307f0396f7920ecdc9f933b93d7c3473e6f74ff7",
+              "size": 2225,
+              "unpack": "npm",
+              "dest": "import-fresh"
+            },
+            {
+              "url": "https://registry.npmjs.org/imurmurhash/-/imurmurhash-0.1.4.tgz",
+              "sha256": "ac23a031966a7371d192e35c7852ab31c772b7d4e468ddd886ad3c014372cb60",
+              "size": 4312,
+              "unpack": "npm",
+              "dest": "imurmurhash"
+            },
+            {
+              "url": "https://registry.npmjs.org/is-extglob/-/is-extglob-2.1.1.tgz",
+              "sha256": "8c5d4286146ad62fc1096981700ce1c22a167708926fca01f9ca74f9bb50bc19",
+              "size": 2663,
+              "unpack": "npm",
+              "dest": "is-extglob"
+            },
+            {
+              "url": "https://registry.npmjs.org/is-glob/-/is-glob-4.0.3.tgz",
+              "sha256": "3fe453fb193bb58f6f0505dfb1151230935380b5b55e1f9864261c2aafc1bec6",
+              "size": 4255,
+              "unpack": "npm",
+              "dest": "is-glob"
+            },
+            {
+              "url": "https://registry.npmjs.org/isexe/-/isexe-2.0.0.tgz",
+              "sha256": "47cfe872e088e28c53b736fef305324b57cc1cfc9f72a9b0f769f92731cb8359",
+              "size": 3756,
+              "unpack": "npm",
+              "dest": "isexe"
+            },
+            {
+              "url": "https://registry.npmjs.org/js-yaml/-/js-yaml-4.3.3.tgz",
+              "sha256": "a8204ded396592e771777d42bf8772892b99cb5c785bff889e7a430cf761fb3c",
+              "size": 229948,
+              "unpack": "npm",
+              "dest": "js-yaml"
+            },
+            {
+              "url": "https://registry.npmjs.org/json-buffer/-/json-buffer-3.0.1.tgz",
+              "sha256": "d1f7464db9713c5f73c919da72de334fce0bcbd76fb08727d36712ef5dfef5a5",
+              "size": 2618,
+              "unpack": "npm",
+              "dest": "json-buffer"
+            },
+            {
+              "url": "https://registry.npmjs.org/json-schema-traverse/-/json-schema-traverse-0.4.1.tgz",
+              "sha256": "f735add93641842e13096c8b3239f54e9b0b10e8ffd8a377400f4d61eabec065",
+              "size": 5141,
+              "unpack": "npm",
+              "dest": "json-schema-traverse"
+            },
+            {
+              "url": "https://registry.npmjs.org/json-stable-stringify-without-jsonify/-/json-stable-stringify-without-jsonify-1.0.1.tgz",
+              "sha256": "5dbd60ac858b8eb9fb8219cd0dbe89cb866405749cbac90c2f8bc18acc77aeea",
+              "size": 4621,
+              "unpack": "npm",
+              "dest": "json-stable-stringify-without-jsonify"
+            },
+            {
+              "url": "https://registry.npmjs.org/keyv/-/keyv-4.5.4.tgz",
+              "sha256": "eb26f1c561e57af4a4365e6b54f5f3e745e3963747a93845af1f000a747b6098",
+              "size": 8620,
+              "unpack": "npm",
+              "dest": "keyv"
+            },
+            {
+              "url": "https://registry.npmjs.org/levn/-/levn-0.4.1.tgz",
+              "sha256": "1f4457d4df0f93521899c0fdee0263de0f243ecb90ea6bc6d744fadd132067d1",
+              "size": 7465,
+              "unpack": "npm",
+              "dest": "levn"
+            },
+            {
+              "url": "https://registry.npmjs.org/locate-path/-/locate-path-6.0.0.tgz",
+              "sha256": "71d20b2743581b997191a760edc54df51dcea7c53b12c613cabc360f636d832a",
+              "size": 2954,
+              "unpack": "npm",
+              "dest": "locate-path"
+            },
+            {
+              "url": "https://registry.npmjs.org/lodash.merge/-/lodash.merge-4.6.2.tgz",
+              "sha256": "a34e27a950d64a15ee31c652ff1f29c29b42eadaace1d203c680ca314959ef96",
+              "size": 13081,
+              "unpack": "npm",
+              "dest": "lodash.merge"
+            },
+            {
+              "url": "https://registry.npmjs.org/minimatch/-/minimatch-3.1.5.tgz",
+              "sha256": "d81817ecf72de3c8c5d3724407752d943c9e1a42af5c437d9cb923be8a72c648",
+              "size": 12860,
+              "unpack": "npm",
+              "dest": "minimatch"
+            },
+            {
+              "url": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
+              "sha256": "f6616e15e530ed552f9daa2d3ce71963947c6bc7c98c9b64fd3e673fd02622c6",
+              "size": 2967,
+              "unpack": "npm",
+              "dest": "ms"
+            },
+            {
+              "url": "https://registry.npmjs.org/natural-compare/-/natural-compare-1.4.0.tgz",
+              "sha256": "5e5569ecd12064f73632a8c18a45b1d1de4a27b699a671864801f1c35ee779ee",
+              "size": 2510,
+              "unpack": "npm",
+              "dest": "natural-compare"
+            },
+            {
+              "url": "https://registry.npmjs.org/optionator/-/optionator-0.9.4.tgz",
+              "sha256": "a772bbe141b4af2c1e65f7530353cd6e978f0349067ea3dc2b0aac2428c2826b",
+              "size": 14017,
+              "unpack": "npm",
+              "dest": "optionator"
+            },
+            {
+              "url": "https://registry.npmjs.org/p-limit/-/p-limit-3.1.0.tgz",
+              "sha256": "36e6519736cafaa158dc1bca8137683f5bf1bc1c476d40519028b3f3a96bc9e0",
+              "size": 3265,
+              "unpack": "npm",
+              "dest": "p-limit"
+            },
+            {
+              "url": "https://registry.npmjs.org/p-locate/-/p-locate-5.0.0.tgz",
+              "sha256": "2ec11480a90965a753b141be5432d24f4ca98860b844fd1b10cab0a1023423fc",
+              "size": 3151,
+              "unpack": "npm",
+              "dest": "p-locate"
+            },
+            {
+              "url": "https://registry.npmjs.org/parent-module/-/parent-module-1.0.1.tgz",
+              "sha256": "607e83127ea471fdf079c501148a17936cb4137ec779ce6ec52f083f149ae407",
+              "size": 2008,
+              "unpack": "npm",
+              "dest": "parent-module"
+            },
+            {
+              "url": "https://registry.npmjs.org/path-exists/-/path-exists-4.0.0.tgz",
+              "sha256": "dbb535c9302ce9b3f777ece3ff055cc8d88890a1e1deddc045340aef76fb775c",
+              "size": 2073,
+              "unpack": "npm",
+              "dest": "path-exists"
+            },
+            {
+              "url": "https://registry.npmjs.org/path-key/-/path-key-3.1.1.tgz",
+              "sha256": "4b8999acb914830edcd3c5b8fec632b32c6bc759ac3edc86336f5a9e08ba7b92",
+              "size": 2258,
+              "unpack": "npm",
+              "dest": "path-key"
+            },
+            {
+              "url": "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz",
+              "sha256": "697b463be3cdbd9ffc8f4194fd5019a69ddf95875fb703d78b2b115cc9e740a8",
+              "size": 24326,
+              "unpack": "npm",
+              "dest": "picomatch"
+            },
+            {
+              "url": "https://registry.npmjs.org/prelude-ls/-/prelude-ls-1.2.1.tgz",
+              "sha256": "14e8fc397f1f852ffda5bed29d012605add8866feff1790b388ad8f7abb8d291",
+              "size": 9408,
+              "unpack": "npm",
+              "dest": "prelude-ls"
+            },
+            {
+              "url": "https://registry.npmjs.org/punycode/-/punycode-2.3.1.tgz",
+              "sha256": "e4ce59f9fbac44349abab87279ab658f6b4614916bec5e088ae3be9323e193bb",
+              "size": 7603,
+              "unpack": "npm",
+              "dest": "punycode"
+            },
+            {
+              "url": "https://registry.npmjs.org/resolve-from/-/resolve-from-4.0.0.tgz",
+              "sha256": "244228f4c2bdeb058f2ceaac25e22124897145c400a7267aaa0da37fc10021dc",
+              "size": 2149,
+              "unpack": "npm",
+              "dest": "resolve-from"
+            },
+            {
+              "url": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz",
+              "sha256": "c6584c324e8b1e5d0403c6c16ee2b25dd61567c13f0449a58820350c21cd71bf",
+              "size": 33566,
+              "unpack": "npm",
+              "dest": "semver"
+            },
+            {
+              "url": "https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz",
+              "sha256": "9acba5bd18a51e9cdf5898380e4df63f803e1844def64ae1a46f88cff86d556e",
+              "size": 1506,
+              "unpack": "npm",
+              "dest": "shebang-command"
+            },
+            {
+              "url": "https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz",
+              "sha256": "fedbabaa6db26c6be0183f82777dfa852d59a62f8885de93bd32ebc28758958f",
+              "size": 1503,
+              "unpack": "npm",
+              "dest": "shebang-regex"
+            },
+            {
+              "url": "https://registry.npmjs.org/strip-json-comments/-/strip-json-comments-3.1.1.tgz",
+              "sha256": "0213fe6b1c1c470cf5c60ffca0d362142117c8e303ffbcabbd9a4c4700b6ceed",
+              "size": 2847,
+              "unpack": "npm",
+              "dest": "strip-json-comments"
+            },
+            {
+              "url": "https://registry.npmjs.org/supports-color/-/supports-color-7.2.0.tgz",
+              "sha256": "f16acafd1634624e60c24a5538004c4e168c82607f10dbe28395e9df3e7d5e4a",
+              "size": 3210,
+              "unpack": "npm",
+              "dest": "supports-color"
+            },
+            {
+              "url": "https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz",
+              "sha256": "afb4afae9175f8b873ac13e1d21cea0997a0bcb40c3598613a834490058cb562",
+              "size": 7873,
+              "unpack": "npm",
+              "dest": "tinyglobby"
+            },
+            {
+              "url": "https://registry.npmjs.org/ts-api-utils/-/ts-api-utils-2.5.0.tgz",
+              "sha256": "9fd0819602af4103a593d6def4a09a26446ec4c644246a511dc1cb3513d87994",
+              "size": 51162,
+              "unpack": "npm",
+              "dest": "ts-api-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/type-check/-/type-check-0.4.0.tgz",
+              "sha256": "8035d10cc48e2692358ac06cbadfa795279aaf6b3c04f29bd322f6df09513f8e",
+              "size": 6779,
+              "unpack": "npm",
+              "dest": "type-check"
+            },
+            {
+              "url": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
+              "sha256": "10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3",
+              "size": 4377468,
+              "unpack": "npm",
+              "dest": "typescript"
+            },
+            {
+              "url": "https://registry.npmjs.org/typescript-eslint/-/typescript-eslint-8.75.0.tgz",
+              "sha256": "14663069e2320d75a35152e97ef2bf88d06ce83f95a4743034a4638296b6dc0c",
+              "size": 9393,
+              "unpack": "npm",
+              "dest": "typescript-eslint"
+            },
+            {
+              "url": "https://registry.npmjs.org/uri-js/-/uri-js-4.4.1.tgz",
+              "sha256": "5612de52afe83da73e66b519e83aa56aa81151c844b90bcf8e045df5ecec8d2d",
+              "size": 132003,
+              "unpack": "npm",
+              "dest": "uri-js"
+            },
+            {
+              "url": "https://registry.npmjs.org/which/-/which-2.0.2.tgz",
+              "sha256": "a13adf5fddeb769655edce551e81fbb11904b9c9be76d95e41da8c4c499d4edc",
+              "size": 4496,
+              "unpack": "npm",
+              "dest": "which"
+            },
+            {
+              "url": "https://registry.npmjs.org/word-wrap/-/word-wrap-1.2.5.tgz",
+              "sha256": "d0d7cc3b19863faa09d3822d1386b6b62ccc4551f7190ffaa25c792bbaf59dec",
+              "size": 4409,
+              "unpack": "npm",
+              "dest": "word-wrap"
+            },
+            {
+              "url": "https://registry.npmjs.org/yocto-queue/-/yocto-queue-0.1.0.tgz",
+              "sha256": "c772bceca58f20f0ea08ac6121ba385f55db715cd3c2c46b2b38d06d3c6129f1",
+              "size": 2765,
+              "unpack": "npm",
+              "dest": "yocto-queue"
+            }
+          ]
+        },
+        {
+          "os": "darwin",
+          "arch": "amd64",
+          "kind": "file-set",
+          "entry": "embedded:eslint-entry.cjs",
+          "files": [
+            {
+              "url": "https://registry.npmjs.org/@eslint-community/eslint-utils/-/eslint-utils-4.10.1.tgz",
+              "sha256": "23bf153cb8d21f3a21e79cbf2654a2b9bfec73d6ce1c5827b53f810d0590e1fc",
+              "size": 80357,
+              "unpack": "npm",
+              "dest": "@eslint-community/eslint-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-visitor-keys/-/eslint-visitor-keys-3.4.3.tgz",
+              "sha256": "30ce592c610e46e141ffc5653545d33f24089e57316c1057e5a68d106841aaea",
+              "size": 8109,
+              "unpack": "npm",
+              "dest": "@eslint-community/eslint-utils/node_modules/eslint-visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint-community/regexpp/-/regexpp-4.12.4.tgz",
+              "sha256": "dc4c88a2580ba2437299c89fc874718f2781185b819c2442fbb91167556b0633",
+              "size": 73799,
+              "unpack": "npm",
+              "dest": "@eslint-community/regexpp"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/config-array/-/config-array-0.21.2.tgz",
+              "sha256": "d358e9d158bf96884ce0531748e536764a405dcf6343bff2eec5ebf4ccdff005",
+              "size": 74929,
+              "unpack": "npm",
+              "dest": "@eslint/config-array"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/config-helpers/-/config-helpers-0.4.2.tgz",
+              "sha256": "ce6808089af3ee67c17397f2950cea9d49b1e12db7efa5fccb23b5455e38e4e1",
+              "size": 11377,
+              "unpack": "npm",
+              "dest": "@eslint/config-helpers"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/core/-/core-0.17.0.tgz",
+              "sha256": "87dc1678d6b85736fee1918b42b8c52b3b6470f786e8120a0108a7834dc23d18",
+              "size": 22400,
+              "unpack": "npm",
+              "dest": "@eslint/core"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/eslintrc/-/eslintrc-3.3.7.tgz",
+              "sha256": "3a83591e61b3a84e2a35aad21b7e864e8ab4470d397f5e71a13dbbe9b1c17c47",
+              "size": 135823,
+              "unpack": "npm",
+              "dest": "@eslint/eslintrc"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/js/-/js-9.39.5.tgz",
+              "sha256": "76bb8901d39dd8b754f0eccfd36a1adf7e489da19f2380c6a210118bccc1d1b6",
+              "size": 4234,
+              "unpack": "npm",
+              "dest": "@eslint/js"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/object-schema/-/object-schema-2.1.7.tgz",
+              "sha256": "e3cbec8032fe7248b362cdf32bcba216303f39421700e4748ebe4fe934188fe3",
+              "size": 11106,
+              "unpack": "npm",
+              "dest": "@eslint/object-schema"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/plugin-kit/-/plugin-kit-0.4.1.tgz",
+              "sha256": "59df046122e0ab753b96c49d9246aa305e36893c7b6586e9c82d05f02ebee4c1",
+              "size": 22477,
+              "unpack": "npm",
+              "dest": "@eslint/plugin-kit"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanfs/core/-/core-0.19.2.tgz",
+              "sha256": "4d87476af7eb8e64fb45afebe22f09babd734122a430e64d40cee064ab8caeae",
+              "size": 14260,
+              "unpack": "npm",
+              "dest": "@humanfs/core"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanfs/node/-/node-0.16.8.tgz",
+              "sha256": "b7beb7c13d7cb80d5cf559973e89e24898414cc5ac2fb699341682e22540c6b6",
+              "size": 9398,
+              "unpack": "npm",
+              "dest": "@humanfs/node"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanfs/types/-/types-0.15.0.tgz",
+              "sha256": "3c2942da7ba321f6ba27255a5faceee76eae502403129d8aa50d2dc8400a94d5",
+              "size": 3866,
+              "unpack": "npm",
+              "dest": "@humanfs/types"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanwhocodes/module-importer/-/module-importer-1.0.1.tgz",
+              "sha256": "6916df30c976c50fb67af9d9693728b1d93e501f8fb4a46731b4ca3a0d1d0f1a",
+              "size": 7090,
+              "unpack": "npm",
+              "dest": "@humanwhocodes/module-importer"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanwhocodes/retry/-/retry-0.4.3.tgz",
+              "sha256": "7774adde8013a91e5502d550f071ab61b1077ce5cc3c4933fb853bba55a02280",
+              "size": 11398,
+              "unpack": "npm",
+              "dest": "@humanwhocodes/retry"
+            },
+            {
+              "url": "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz",
+              "sha256": "d8eab172188bcaa83b950160fcd7c0b9dc68f44f7c470660e5d7f4c8a437d658",
+              "size": 106359,
+              "unpack": "npm",
+              "dest": "@isaacs/nonrecursive-glob-match"
+            },
+            {
+              "url": "https://registry.npmjs.org/@types/estree/-/estree-1.0.11.tgz",
+              "sha256": "7a36d18f2a13dec9bf6b2f51ddfdefc9f7e11478a9d651f08149277f74b76850",
+              "size": 5988,
+              "unpack": "npm",
+              "dest": "@types/estree"
+            },
+            {
+              "url": "https://registry.npmjs.org/@types/json-schema/-/json-schema-7.0.15.tgz",
+              "sha256": "12dcb1dcff7099bff0663fc220551ba53fcf23c136a22375e323bb6626d95724",
+              "size": 6145,
+              "unpack": "npm",
+              "dest": "@types/json-schema"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/eslint-plugin/-/eslint-plugin-8.75.0.tgz",
+              "sha256": "38d73e5f6f49ce14e3f687393b50ae96afd0438fb7c306f7320b69ad9b25cdce",
+              "size": 356537,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/eslint-plugin"
+            },
+            {
+              "url": "https://registry.npmjs.org/ignore/-/ignore-7.0.17.tgz",
+              "sha256": "de1d9a97c51d2479e857eab798a4fcaa1927b4e80d0df15c6b63811d8ac9cce5",
+              "size": 43971,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/eslint-plugin/node_modules/ignore"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/parser/-/parser-8.75.0.tgz",
+              "sha256": "da7a663a9d6327f0a2fb0564f635c9204cee8df6a5b80a5377df6c03fd421043",
+              "size": 5386,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/parser"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/project-service/-/project-service-8.75.0.tgz",
+              "sha256": "573fa4eccf7a8101ab30b90a73cdd92d734c3b0dcf3793b2d42f622472f1fcff",
+              "size": 5651,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/project-service"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/scope-manager/-/scope-manager-8.75.0.tgz",
+              "sha256": "c9e9c30b2ac3984962bcedde73589e98be48802cf8ba21f98167ede53f252a4c",
+              "size": 67444,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/scope-manager"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/tsconfig-utils/-/tsconfig-utils-8.75.0.tgz",
+              "sha256": "d197b00a6aaa88f89d166bccca139c7d21a5214ca1c4921f6fa4649d8e48ff04",
+              "size": 3684,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/tsconfig-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/type-utils/-/type-utils-8.75.0.tgz",
+              "sha256": "6f54d62bc4390ffd98e1f6e0a7572599505c2edc01ca8b47feaf821a58849d8e",
+              "size": 19852,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/type-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/types/-/types-8.75.0.tgz",
+              "sha256": "9daec63e7dab5784d0156b0b8919c04691c9eeac75979ec945ab57198be1647f",
+              "size": 20839,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/types"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/typescript-estree/-/typescript-estree-8.75.0.tgz",
+              "sha256": "5dcf6f2d5e4af8eb7a1e1710f11a1356e293f3121c66a250729f9daca8dd571b",
+              "size": 102681,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree"
+            },
+            {
+              "url": "https://registry.npmjs.org/balanced-match/-/balanced-match-4.0.4.tgz",
+              "sha256": "9025508d9125eee531bbc49ce3ae560183975ad595f058c378bd56af4152fb16",
+              "size": 4199,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree/node_modules/balanced-match"
+            },
+            {
+              "url": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.4.tgz",
+              "sha256": "6f6cf999c98328b9da171ea8606e11b48bf59e0d46e8a3a86084fa4dfdf25e61",
+              "size": 37087,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree/node_modules/brace-expansion"
+            },
+            {
+              "url": "https://registry.npmjs.org/minimatch/-/minimatch-11.0.12.tgz",
+              "sha256": "f71e452f231d8f2530f6198aa88622753d3a34fbcac49a22a74d09275f80645a",
+              "size": 126366,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree/node_modules/minimatch"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/utils/-/utils-8.75.0.tgz",
+              "sha256": "b70b81923f41d611b08650ef4000c401f94183b84399bb74720466b4ae4f9c00",
+              "size": 44706,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/visitor-keys/-/visitor-keys-8.75.0.tgz",
+              "sha256": "90bbc6c3f21425d24a59e91f9cf464282e1c1147620368f5837a125c6e01a26f",
+              "size": 4310,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-visitor-keys/-/eslint-visitor-keys-5.0.1.tgz",
+              "sha256": "cc0945290fe3cc73aa7f04b03cdc0704ca7ac8d805ff19f43fa3f9e5e0b6728d",
+              "size": 8751,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/visitor-keys/node_modules/eslint-visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/acorn/-/acorn-8.19.0.tgz",
+              "sha256": "c6fad21ffa1f2ba20338bf1dde1de911c2093c1aaf7b3af17c477661bd3bfaaf",
+              "size": 134282,
+              "unpack": "npm",
+              "dest": "acorn"
+            },
+            {
+              "url": "https://registry.npmjs.org/acorn-jsx/-/acorn-jsx-5.3.2.tgz",
+              "sha256": "d967b05e40c5396a56d70e0d3150477b969cb6cc1058d68bc2b95ab0159158cc",
+              "size": 7635,
+              "unpack": "npm",
+              "dest": "acorn-jsx"
+            },
+            {
+              "url": "https://registry.npmjs.org/ajv/-/ajv-6.15.0.tgz",
+              "sha256": "f52192ad895dee468f1d1d5bf8972f7114e2459ff126632a1963e7bd2a38ed0a",
+              "size": 202724,
+              "unpack": "npm",
+              "dest": "ajv"
+            },
+            {
+              "url": "https://registry.npmjs.org/ansi-styles/-/ansi-styles-4.3.0.tgz",
+              "sha256": "2c539a46d85ab6033183997434d2d9a5ca2ceefc12b4db9022f564784cd7987f",
+              "size": 5849,
+              "unpack": "npm",
+              "dest": "ansi-styles"
+            },
+            {
+              "url": "https://registry.npmjs.org/argparse/-/argparse-2.0.1.tgz",
+              "sha256": "27903847fc8215e6fc5a33e81490f7baba66403f8aade33771b988cca097728c",
+              "size": 39740,
+              "unpack": "npm",
+              "dest": "argparse"
+            },
+            {
+              "url": "https://registry.npmjs.org/balanced-match/-/balanced-match-1.0.2.tgz",
+              "sha256": "d854f7abdd0c7a8120cf381e0ad5f972cbd0255f5d987424bd672c8c4fcebcc1",
+              "size": 2668,
+              "unpack": "npm",
+              "dest": "balanced-match"
+            },
+            {
+              "url": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-1.1.22.tgz",
+              "sha256": "ebb87e60228c95fbac20668052d13ab3bd17c12c76f80d59b720ef1aa871af97",
+              "size": 11525,
+              "unpack": "npm",
+              "dest": "brace-expansion"
+            },
+            {
+              "url": "https://registry.npmjs.org/callsites/-/callsites-3.1.0.tgz",
+              "sha256": "170242bd32bf6e70c8521caeaa375209ce9585273d346ac6245aecbe84e3c89d",
+              "size": 2433,
+              "unpack": "npm",
+              "dest": "callsites"
+            },
+            {
+              "url": "https://registry.npmjs.org/chalk/-/chalk-4.1.2.tgz",
+              "sha256": "e84c643aa53e87ace6c3d368b3cddda24a2d1434a06b6dfbdb628ad2107df90a",
+              "size": 11577,
+              "unpack": "npm",
+              "dest": "chalk"
+            },
+            {
+              "url": "https://registry.npmjs.org/color-convert/-/color-convert-2.0.1.tgz",
+              "sha256": "920fa43538c019a085dbbf04cb6f72cc337624e5f5217519f0e7b2ef784e7ce1",
+              "size": 8996,
+              "unpack": "npm",
+              "dest": "color-convert"
+            },
+            {
+              "url": "https://registry.npmjs.org/color-name/-/color-name-1.1.4.tgz",
+              "sha256": "507b7c4461e8eb941355af9a59e9a7e02cd0e7c6176b48d1809766344f3f1708",
+              "size": 2868,
+              "unpack": "npm",
+              "dest": "color-name"
+            },
+            {
+              "url": "https://registry.npmjs.org/concat-map/-/concat-map-0.0.1.tgz",
+              "sha256": "35902dd620cf0058c49ea614120f18a889d984269a90381b7622e79c2cfe4261",
+              "size": 2263,
+              "unpack": "npm",
+              "dest": "concat-map"
+            },
+            {
+              "url": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
+              "sha256": "0410553aef3843250cad63603c4d808217ac1ed9f16381879b8617696f64c101",
+              "size": 8790,
+              "unpack": "npm",
+              "dest": "cross-spawn"
+            },
+            {
+              "url": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
+              "sha256": "89c1ac9c946ee8905a875837114528e97eeae35e03be3190584b2216af43e4a7",
+              "size": 13449,
+              "unpack": "npm",
+              "dest": "debug"
+            },
+            {
+              "url": "https://registry.npmjs.org/deep-is/-/deep-is-0.1.4.tgz",
+              "sha256": "0c03aa83c6bf68e7c2cc2c5b5a2d732c1879e7711b08011b0bc48df10d10bf3c",
+              "size": 3400,
+              "unpack": "npm",
+              "dest": "deep-is"
+            },
+            {
+              "url": "https://registry.npmjs.org/escape-string-regexp/-/escape-string-regexp-4.0.0.tgz",
+              "sha256": "4b44a14da6987a3c0585c2ff16b3800425732ff35cad710c65e72d7f8e33b11b",
+              "size": 2017,
+              "unpack": "npm",
+              "dest": "escape-string-regexp"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint/-/eslint-9.39.5.tgz",
+              "sha256": "dd56c240fad33d417edc347c67949c8b429e560fe7d7e656085395f8774fe13a",
+              "size": 639690,
+              "unpack": "npm",
+              "dest": "eslint"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-scope/-/eslint-scope-8.4.0.tgz",
+              "sha256": "c3a28a402da98e9d83b9beb82c18a0194d78f1450cd84c0b1abc5621a1dddb4b",
+              "size": 30023,
+              "unpack": "npm",
+              "dest": "eslint-scope"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-visitor-keys/-/eslint-visitor-keys-4.2.1.tgz",
+              "sha256": "b77834169546330fa6ff3ea00a2d66c0cc15a0873f01e6dc4e7b2244d569d74f",
+              "size": 9146,
+              "unpack": "npm",
+              "dest": "eslint-visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/espree/-/espree-10.4.0.tgz",
+              "sha256": "4a5bbaef81b350ba5918fdd06e2081834401bbca14051d2276497caf200971d7",
+              "size": 17313,
+              "unpack": "npm",
+              "dest": "espree"
+            },
+            {
+              "url": "https://registry.npmjs.org/esquery/-/esquery-1.7.0.tgz",
+              "sha256": "19136a1e7ef183bc0f9757197de4a9539a380b70b930d1673ab2eb4097ba7aa5",
+              "size": 166185,
+              "unpack": "npm",
+              "dest": "esquery"
+            },
+            {
+              "url": "https://registry.npmjs.org/esrecurse/-/esrecurse-4.3.0.tgz",
+              "sha256": "3ecf9370d7296b47b570c88a11f70b35bb965af8d536536b259eb55f9b793b61",
+              "size": 4053,
+              "unpack": "npm",
+              "dest": "esrecurse"
+            },
+            {
+              "url": "https://registry.npmjs.org/estraverse/-/estraverse-5.3.0.tgz",
+              "sha256": "3e8d45da5b8085a4a8d51368ffead5b551a502c286978962a05d5c8e0d72fda6",
+              "size": 8052,
+              "unpack": "npm",
+              "dest": "estraverse"
+            },
+            {
+              "url": "https://registry.npmjs.org/esutils/-/esutils-2.0.3.tgz",
+              "sha256": "c5adbd730a495a3c635bbae9ee5f693b95c7e13b395f7036efab8232c5f0640f",
+              "size": 9542,
+              "unpack": "npm",
+              "dest": "esutils"
+            },
+            {
+              "url": "https://registry.npmjs.org/fast-deep-equal/-/fast-deep-equal-3.1.3.tgz",
+              "sha256": "b019a0980f27638dc3f85836b0e478f188e00d7a6e5852c0819fa86f56e47b8f",
+              "size": 3656,
+              "unpack": "npm",
+              "dest": "fast-deep-equal"
+            },
+            {
+              "url": "https://registry.npmjs.org/fast-json-stable-stringify/-/fast-json-stable-stringify-2.1.0.tgz",
+              "sha256": "1e2df822c43e0a2b448e5df79bf8e6d3e085c86e30456cd383a2f96215fd1687",
+              "size": 6318,
+              "unpack": "npm",
+              "dest": "fast-json-stable-stringify"
+            },
+            {
+              "url": "https://registry.npmjs.org/fast-levenshtein/-/fast-levenshtein-2.0.6.tgz",
+              "sha256": "bb4b50306b8b0f048475efddae11810e245937dca8ae85498ab4a171697bbf3c",
+              "size": 3699,
+              "unpack": "npm",
+              "dest": "fast-levenshtein"
+            },
+            {
+              "url": "https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz",
+              "sha256": "241ddcd9f31e2a1fca405326017dbb8333ce174198e887f0f96387c29f0d365e",
+              "size": 9742,
+              "unpack": "npm",
+              "dest": "fdir"
+            },
+            {
+              "url": "https://registry.npmjs.org/file-entry-cache/-/file-entry-cache-8.0.0.tgz",
+              "sha256": "67ac5a6cea2268114a1f8935ca3ad60fe634fed04dd7914939bf24ceaa2d57b8",
+              "size": 5512,
+              "unpack": "npm",
+              "dest": "file-entry-cache"
+            },
+            {
+              "url": "https://registry.npmjs.org/find-up/-/find-up-5.0.0.tgz",
+              "sha256": "f4a64efb583769c09638d81963fd3f7aa883b632f9992a256de3fbe962ca75b4",
+              "size": 3806,
+              "unpack": "npm",
+              "dest": "find-up"
+            },
+            {
+              "url": "https://registry.npmjs.org/flat-cache/-/flat-cache-4.0.1.tgz",
+              "sha256": "e2085ae2b084792812a4f4102f6b4967e93cfda8457361b7debe610cf2aedaf0",
+              "size": 8903,
+              "unpack": "npm",
+              "dest": "flat-cache"
+            },
+            {
+              "url": "https://registry.npmjs.org/flatted/-/flatted-3.6.1.tgz",
+              "sha256": "9f6e002494de40899e4be9832e892009dbb6be1c5fc9cbb8795c875a5e2e3a3d",
+              "size": 21066,
+              "unpack": "npm",
+              "dest": "flatted"
+            },
+            {
+              "url": "https://registry.npmjs.org/glob-parent/-/glob-parent-6.0.2.tgz",
+              "sha256": "345bb942f3be1fe234cab09ddc1df2c443cb2e84aaf5743c1862cf2b4e8d5066",
+              "size": 3449,
+              "unpack": "npm",
+              "dest": "glob-parent"
+            },
+            {
+              "url": "https://registry.npmjs.org/globals/-/globals-14.0.0.tgz",
+              "sha256": "fabbac02995dca1c432f08c675f3b40f871edd8d0609ac580a66cd7064f88e6a",
+              "size": 17235,
+              "unpack": "npm",
+              "dest": "globals"
+            },
+            {
+              "url": "https://registry.npmjs.org/has-flag/-/has-flag-4.0.0.tgz",
+              "sha256": "77a7eb1411d927bb8a5ca7069dbe168886d63c88f446f0b81500a2cf23ddb5b1",
+              "size": 2206,
+              "unpack": "npm",
+              "dest": "has-flag"
+            },
+            {
+              "url": "https://registry.npmjs.org/ignore/-/ignore-5.3.2.tgz",
+              "sha256": "8e9652205f5fca36dec78e11650ed998e639f5744600e1dbfc024cd627eed8bd",
+              "size": 15266,
+              "unpack": "npm",
+              "dest": "ignore"
+            },
+            {
+              "url": "https://registry.npmjs.org/import-fresh/-/import-fresh-3.3.1.tgz",
+              "sha256": "cd60f450e2b1a585d8f19c14307f0396f7920ecdc9f933b93d7c3473e6f74ff7",
+              "size": 2225,
+              "unpack": "npm",
+              "dest": "import-fresh"
+            },
+            {
+              "url": "https://registry.npmjs.org/imurmurhash/-/imurmurhash-0.1.4.tgz",
+              "sha256": "ac23a031966a7371d192e35c7852ab31c772b7d4e468ddd886ad3c014372cb60",
+              "size": 4312,
+              "unpack": "npm",
+              "dest": "imurmurhash"
+            },
+            {
+              "url": "https://registry.npmjs.org/is-extglob/-/is-extglob-2.1.1.tgz",
+              "sha256": "8c5d4286146ad62fc1096981700ce1c22a167708926fca01f9ca74f9bb50bc19",
+              "size": 2663,
+              "unpack": "npm",
+              "dest": "is-extglob"
+            },
+            {
+              "url": "https://registry.npmjs.org/is-glob/-/is-glob-4.0.3.tgz",
+              "sha256": "3fe453fb193bb58f6f0505dfb1151230935380b5b55e1f9864261c2aafc1bec6",
+              "size": 4255,
+              "unpack": "npm",
+              "dest": "is-glob"
+            },
+            {
+              "url": "https://registry.npmjs.org/isexe/-/isexe-2.0.0.tgz",
+              "sha256": "47cfe872e088e28c53b736fef305324b57cc1cfc9f72a9b0f769f92731cb8359",
+              "size": 3756,
+              "unpack": "npm",
+              "dest": "isexe"
+            },
+            {
+              "url": "https://registry.npmjs.org/js-yaml/-/js-yaml-4.3.3.tgz",
+              "sha256": "a8204ded396592e771777d42bf8772892b99cb5c785bff889e7a430cf761fb3c",
+              "size": 229948,
+              "unpack": "npm",
+              "dest": "js-yaml"
+            },
+            {
+              "url": "https://registry.npmjs.org/json-buffer/-/json-buffer-3.0.1.tgz",
+              "sha256": "d1f7464db9713c5f73c919da72de334fce0bcbd76fb08727d36712ef5dfef5a5",
+              "size": 2618,
+              "unpack": "npm",
+              "dest": "json-buffer"
+            },
+            {
+              "url": "https://registry.npmjs.org/json-schema-traverse/-/json-schema-traverse-0.4.1.tgz",
+              "sha256": "f735add93641842e13096c8b3239f54e9b0b10e8ffd8a377400f4d61eabec065",
+              "size": 5141,
+              "unpack": "npm",
+              "dest": "json-schema-traverse"
+            },
+            {
+              "url": "https://registry.npmjs.org/json-stable-stringify-without-jsonify/-/json-stable-stringify-without-jsonify-1.0.1.tgz",
+              "sha256": "5dbd60ac858b8eb9fb8219cd0dbe89cb866405749cbac90c2f8bc18acc77aeea",
+              "size": 4621,
+              "unpack": "npm",
+              "dest": "json-stable-stringify-without-jsonify"
+            },
+            {
+              "url": "https://registry.npmjs.org/keyv/-/keyv-4.5.4.tgz",
+              "sha256": "eb26f1c561e57af4a4365e6b54f5f3e745e3963747a93845af1f000a747b6098",
+              "size": 8620,
+              "unpack": "npm",
+              "dest": "keyv"
+            },
+            {
+              "url": "https://registry.npmjs.org/levn/-/levn-0.4.1.tgz",
+              "sha256": "1f4457d4df0f93521899c0fdee0263de0f243ecb90ea6bc6d744fadd132067d1",
+              "size": 7465,
+              "unpack": "npm",
+              "dest": "levn"
+            },
+            {
+              "url": "https://registry.npmjs.org/locate-path/-/locate-path-6.0.0.tgz",
+              "sha256": "71d20b2743581b997191a760edc54df51dcea7c53b12c613cabc360f636d832a",
+              "size": 2954,
+              "unpack": "npm",
+              "dest": "locate-path"
+            },
+            {
+              "url": "https://registry.npmjs.org/lodash.merge/-/lodash.merge-4.6.2.tgz",
+              "sha256": "a34e27a950d64a15ee31c652ff1f29c29b42eadaace1d203c680ca314959ef96",
+              "size": 13081,
+              "unpack": "npm",
+              "dest": "lodash.merge"
+            },
+            {
+              "url": "https://registry.npmjs.org/minimatch/-/minimatch-3.1.5.tgz",
+              "sha256": "d81817ecf72de3c8c5d3724407752d943c9e1a42af5c437d9cb923be8a72c648",
+              "size": 12860,
+              "unpack": "npm",
+              "dest": "minimatch"
+            },
+            {
+              "url": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
+              "sha256": "f6616e15e530ed552f9daa2d3ce71963947c6bc7c98c9b64fd3e673fd02622c6",
+              "size": 2967,
+              "unpack": "npm",
+              "dest": "ms"
+            },
+            {
+              "url": "https://registry.npmjs.org/natural-compare/-/natural-compare-1.4.0.tgz",
+              "sha256": "5e5569ecd12064f73632a8c18a45b1d1de4a27b699a671864801f1c35ee779ee",
+              "size": 2510,
+              "unpack": "npm",
+              "dest": "natural-compare"
+            },
+            {
+              "url": "https://registry.npmjs.org/optionator/-/optionator-0.9.4.tgz",
+              "sha256": "a772bbe141b4af2c1e65f7530353cd6e978f0349067ea3dc2b0aac2428c2826b",
+              "size": 14017,
+              "unpack": "npm",
+              "dest": "optionator"
+            },
+            {
+              "url": "https://registry.npmjs.org/p-limit/-/p-limit-3.1.0.tgz",
+              "sha256": "36e6519736cafaa158dc1bca8137683f5bf1bc1c476d40519028b3f3a96bc9e0",
+              "size": 3265,
+              "unpack": "npm",
+              "dest": "p-limit"
+            },
+            {
+              "url": "https://registry.npmjs.org/p-locate/-/p-locate-5.0.0.tgz",
+              "sha256": "2ec11480a90965a753b141be5432d24f4ca98860b844fd1b10cab0a1023423fc",
+              "size": 3151,
+              "unpack": "npm",
+              "dest": "p-locate"
+            },
+            {
+              "url": "https://registry.npmjs.org/parent-module/-/parent-module-1.0.1.tgz",
+              "sha256": "607e83127ea471fdf079c501148a17936cb4137ec779ce6ec52f083f149ae407",
+              "size": 2008,
+              "unpack": "npm",
+              "dest": "parent-module"
+            },
+            {
+              "url": "https://registry.npmjs.org/path-exists/-/path-exists-4.0.0.tgz",
+              "sha256": "dbb535c9302ce9b3f777ece3ff055cc8d88890a1e1deddc045340aef76fb775c",
+              "size": 2073,
+              "unpack": "npm",
+              "dest": "path-exists"
+            },
+            {
+              "url": "https://registry.npmjs.org/path-key/-/path-key-3.1.1.tgz",
+              "sha256": "4b8999acb914830edcd3c5b8fec632b32c6bc759ac3edc86336f5a9e08ba7b92",
+              "size": 2258,
+              "unpack": "npm",
+              "dest": "path-key"
+            },
+            {
+              "url": "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz",
+              "sha256": "697b463be3cdbd9ffc8f4194fd5019a69ddf95875fb703d78b2b115cc9e740a8",
+              "size": 24326,
+              "unpack": "npm",
+              "dest": "picomatch"
+            },
+            {
+              "url": "https://registry.npmjs.org/prelude-ls/-/prelude-ls-1.2.1.tgz",
+              "sha256": "14e8fc397f1f852ffda5bed29d012605add8866feff1790b388ad8f7abb8d291",
+              "size": 9408,
+              "unpack": "npm",
+              "dest": "prelude-ls"
+            },
+            {
+              "url": "https://registry.npmjs.org/punycode/-/punycode-2.3.1.tgz",
+              "sha256": "e4ce59f9fbac44349abab87279ab658f6b4614916bec5e088ae3be9323e193bb",
+              "size": 7603,
+              "unpack": "npm",
+              "dest": "punycode"
+            },
+            {
+              "url": "https://registry.npmjs.org/resolve-from/-/resolve-from-4.0.0.tgz",
+              "sha256": "244228f4c2bdeb058f2ceaac25e22124897145c400a7267aaa0da37fc10021dc",
+              "size": 2149,
+              "unpack": "npm",
+              "dest": "resolve-from"
+            },
+            {
+              "url": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz",
+              "sha256": "c6584c324e8b1e5d0403c6c16ee2b25dd61567c13f0449a58820350c21cd71bf",
+              "size": 33566,
+              "unpack": "npm",
+              "dest": "semver"
+            },
+            {
+              "url": "https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz",
+              "sha256": "9acba5bd18a51e9cdf5898380e4df63f803e1844def64ae1a46f88cff86d556e",
+              "size": 1506,
+              "unpack": "npm",
+              "dest": "shebang-command"
+            },
+            {
+              "url": "https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz",
+              "sha256": "fedbabaa6db26c6be0183f82777dfa852d59a62f8885de93bd32ebc28758958f",
+              "size": 1503,
+              "unpack": "npm",
+              "dest": "shebang-regex"
+            },
+            {
+              "url": "https://registry.npmjs.org/strip-json-comments/-/strip-json-comments-3.1.1.tgz",
+              "sha256": "0213fe6b1c1c470cf5c60ffca0d362142117c8e303ffbcabbd9a4c4700b6ceed",
+              "size": 2847,
+              "unpack": "npm",
+              "dest": "strip-json-comments"
+            },
+            {
+              "url": "https://registry.npmjs.org/supports-color/-/supports-color-7.2.0.tgz",
+              "sha256": "f16acafd1634624e60c24a5538004c4e168c82607f10dbe28395e9df3e7d5e4a",
+              "size": 3210,
+              "unpack": "npm",
+              "dest": "supports-color"
+            },
+            {
+              "url": "https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz",
+              "sha256": "afb4afae9175f8b873ac13e1d21cea0997a0bcb40c3598613a834490058cb562",
+              "size": 7873,
+              "unpack": "npm",
+              "dest": "tinyglobby"
+            },
+            {
+              "url": "https://registry.npmjs.org/ts-api-utils/-/ts-api-utils-2.5.0.tgz",
+              "sha256": "9fd0819602af4103a593d6def4a09a26446ec4c644246a511dc1cb3513d87994",
+              "size": 51162,
+              "unpack": "npm",
+              "dest": "ts-api-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/type-check/-/type-check-0.4.0.tgz",
+              "sha256": "8035d10cc48e2692358ac06cbadfa795279aaf6b3c04f29bd322f6df09513f8e",
+              "size": 6779,
+              "unpack": "npm",
+              "dest": "type-check"
+            },
+            {
+              "url": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
+              "sha256": "10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3",
+              "size": 4377468,
+              "unpack": "npm",
+              "dest": "typescript"
+            },
+            {
+              "url": "https://registry.npmjs.org/typescript-eslint/-/typescript-eslint-8.75.0.tgz",
+              "sha256": "14663069e2320d75a35152e97ef2bf88d06ce83f95a4743034a4638296b6dc0c",
+              "size": 9393,
+              "unpack": "npm",
+              "dest": "typescript-eslint"
+            },
+            {
+              "url": "https://registry.npmjs.org/uri-js/-/uri-js-4.4.1.tgz",
+              "sha256": "5612de52afe83da73e66b519e83aa56aa81151c844b90bcf8e045df5ecec8d2d",
+              "size": 132003,
+              "unpack": "npm",
+              "dest": "uri-js"
+            },
+            {
+              "url": "https://registry.npmjs.org/which/-/which-2.0.2.tgz",
+              "sha256": "a13adf5fddeb769655edce551e81fbb11904b9c9be76d95e41da8c4c499d4edc",
+              "size": 4496,
+              "unpack": "npm",
+              "dest": "which"
+            },
+            {
+              "url": "https://registry.npmjs.org/word-wrap/-/word-wrap-1.2.5.tgz",
+              "sha256": "d0d7cc3b19863faa09d3822d1386b6b62ccc4551f7190ffaa25c792bbaf59dec",
+              "size": 4409,
+              "unpack": "npm",
+              "dest": "word-wrap"
+            },
+            {
+              "url": "https://registry.npmjs.org/yocto-queue/-/yocto-queue-0.1.0.tgz",
+              "sha256": "c772bceca58f20f0ea08ac6121ba385f55db715cd3c2c46b2b38d06d3c6129f1",
+              "size": 2765,
+              "unpack": "npm",
+              "dest": "yocto-queue"
+            }
+          ]
+        },
+        {
+          "os": "windows",
+          "arch": "amd64",
+          "kind": "file-set",
+          "entry": "embedded:eslint-entry.cjs",
+          "files": [
+            {
+              "url": "https://registry.npmjs.org/@eslint-community/eslint-utils/-/eslint-utils-4.10.1.tgz",
+              "sha256": "23bf153cb8d21f3a21e79cbf2654a2b9bfec73d6ce1c5827b53f810d0590e1fc",
+              "size": 80357,
+              "unpack": "npm",
+              "dest": "@eslint-community/eslint-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-visitor-keys/-/eslint-visitor-keys-3.4.3.tgz",
+              "sha256": "30ce592c610e46e141ffc5653545d33f24089e57316c1057e5a68d106841aaea",
+              "size": 8109,
+              "unpack": "npm",
+              "dest": "@eslint-community/eslint-utils/node_modules/eslint-visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint-community/regexpp/-/regexpp-4.12.4.tgz",
+              "sha256": "dc4c88a2580ba2437299c89fc874718f2781185b819c2442fbb91167556b0633",
+              "size": 73799,
+              "unpack": "npm",
+              "dest": "@eslint-community/regexpp"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/config-array/-/config-array-0.21.2.tgz",
+              "sha256": "d358e9d158bf96884ce0531748e536764a405dcf6343bff2eec5ebf4ccdff005",
+              "size": 74929,
+              "unpack": "npm",
+              "dest": "@eslint/config-array"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/config-helpers/-/config-helpers-0.4.2.tgz",
+              "sha256": "ce6808089af3ee67c17397f2950cea9d49b1e12db7efa5fccb23b5455e38e4e1",
+              "size": 11377,
+              "unpack": "npm",
+              "dest": "@eslint/config-helpers"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/core/-/core-0.17.0.tgz",
+              "sha256": "87dc1678d6b85736fee1918b42b8c52b3b6470f786e8120a0108a7834dc23d18",
+              "size": 22400,
+              "unpack": "npm",
+              "dest": "@eslint/core"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/eslintrc/-/eslintrc-3.3.7.tgz",
+              "sha256": "3a83591e61b3a84e2a35aad21b7e864e8ab4470d397f5e71a13dbbe9b1c17c47",
+              "size": 135823,
+              "unpack": "npm",
+              "dest": "@eslint/eslintrc"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/js/-/js-9.39.5.tgz",
+              "sha256": "76bb8901d39dd8b754f0eccfd36a1adf7e489da19f2380c6a210118bccc1d1b6",
+              "size": 4234,
+              "unpack": "npm",
+              "dest": "@eslint/js"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/object-schema/-/object-schema-2.1.7.tgz",
+              "sha256": "e3cbec8032fe7248b362cdf32bcba216303f39421700e4748ebe4fe934188fe3",
+              "size": 11106,
+              "unpack": "npm",
+              "dest": "@eslint/object-schema"
+            },
+            {
+              "url": "https://registry.npmjs.org/@eslint/plugin-kit/-/plugin-kit-0.4.1.tgz",
+              "sha256": "59df046122e0ab753b96c49d9246aa305e36893c7b6586e9c82d05f02ebee4c1",
+              "size": 22477,
+              "unpack": "npm",
+              "dest": "@eslint/plugin-kit"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanfs/core/-/core-0.19.2.tgz",
+              "sha256": "4d87476af7eb8e64fb45afebe22f09babd734122a430e64d40cee064ab8caeae",
+              "size": 14260,
+              "unpack": "npm",
+              "dest": "@humanfs/core"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanfs/node/-/node-0.16.8.tgz",
+              "sha256": "b7beb7c13d7cb80d5cf559973e89e24898414cc5ac2fb699341682e22540c6b6",
+              "size": 9398,
+              "unpack": "npm",
+              "dest": "@humanfs/node"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanfs/types/-/types-0.15.0.tgz",
+              "sha256": "3c2942da7ba321f6ba27255a5faceee76eae502403129d8aa50d2dc8400a94d5",
+              "size": 3866,
+              "unpack": "npm",
+              "dest": "@humanfs/types"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanwhocodes/module-importer/-/module-importer-1.0.1.tgz",
+              "sha256": "6916df30c976c50fb67af9d9693728b1d93e501f8fb4a46731b4ca3a0d1d0f1a",
+              "size": 7090,
+              "unpack": "npm",
+              "dest": "@humanwhocodes/module-importer"
+            },
+            {
+              "url": "https://registry.npmjs.org/@humanwhocodes/retry/-/retry-0.4.3.tgz",
+              "sha256": "7774adde8013a91e5502d550f071ab61b1077ce5cc3c4933fb853bba55a02280",
+              "size": 11398,
+              "unpack": "npm",
+              "dest": "@humanwhocodes/retry"
+            },
+            {
+              "url": "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz",
+              "sha256": "d8eab172188bcaa83b950160fcd7c0b9dc68f44f7c470660e5d7f4c8a437d658",
+              "size": 106359,
+              "unpack": "npm",
+              "dest": "@isaacs/nonrecursive-glob-match"
+            },
+            {
+              "url": "https://registry.npmjs.org/@types/estree/-/estree-1.0.11.tgz",
+              "sha256": "7a36d18f2a13dec9bf6b2f51ddfdefc9f7e11478a9d651f08149277f74b76850",
+              "size": 5988,
+              "unpack": "npm",
+              "dest": "@types/estree"
+            },
+            {
+              "url": "https://registry.npmjs.org/@types/json-schema/-/json-schema-7.0.15.tgz",
+              "sha256": "12dcb1dcff7099bff0663fc220551ba53fcf23c136a22375e323bb6626d95724",
+              "size": 6145,
+              "unpack": "npm",
+              "dest": "@types/json-schema"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/eslint-plugin/-/eslint-plugin-8.75.0.tgz",
+              "sha256": "38d73e5f6f49ce14e3f687393b50ae96afd0438fb7c306f7320b69ad9b25cdce",
+              "size": 356537,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/eslint-plugin"
+            },
+            {
+              "url": "https://registry.npmjs.org/ignore/-/ignore-7.0.17.tgz",
+              "sha256": "de1d9a97c51d2479e857eab798a4fcaa1927b4e80d0df15c6b63811d8ac9cce5",
+              "size": 43971,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/eslint-plugin/node_modules/ignore"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/parser/-/parser-8.75.0.tgz",
+              "sha256": "da7a663a9d6327f0a2fb0564f635c9204cee8df6a5b80a5377df6c03fd421043",
+              "size": 5386,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/parser"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/project-service/-/project-service-8.75.0.tgz",
+              "sha256": "573fa4eccf7a8101ab30b90a73cdd92d734c3b0dcf3793b2d42f622472f1fcff",
+              "size": 5651,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/project-service"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/scope-manager/-/scope-manager-8.75.0.tgz",
+              "sha256": "c9e9c30b2ac3984962bcedde73589e98be48802cf8ba21f98167ede53f252a4c",
+              "size": 67444,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/scope-manager"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/tsconfig-utils/-/tsconfig-utils-8.75.0.tgz",
+              "sha256": "d197b00a6aaa88f89d166bccca139c7d21a5214ca1c4921f6fa4649d8e48ff04",
+              "size": 3684,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/tsconfig-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/type-utils/-/type-utils-8.75.0.tgz",
+              "sha256": "6f54d62bc4390ffd98e1f6e0a7572599505c2edc01ca8b47feaf821a58849d8e",
+              "size": 19852,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/type-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/types/-/types-8.75.0.tgz",
+              "sha256": "9daec63e7dab5784d0156b0b8919c04691c9eeac75979ec945ab57198be1647f",
+              "size": 20839,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/types"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/typescript-estree/-/typescript-estree-8.75.0.tgz",
+              "sha256": "5dcf6f2d5e4af8eb7a1e1710f11a1356e293f3121c66a250729f9daca8dd571b",
+              "size": 102681,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree"
+            },
+            {
+              "url": "https://registry.npmjs.org/balanced-match/-/balanced-match-4.0.4.tgz",
+              "sha256": "9025508d9125eee531bbc49ce3ae560183975ad595f058c378bd56af4152fb16",
+              "size": 4199,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree/node_modules/balanced-match"
+            },
+            {
+              "url": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.4.tgz",
+              "sha256": "6f6cf999c98328b9da171ea8606e11b48bf59e0d46e8a3a86084fa4dfdf25e61",
+              "size": 37087,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree/node_modules/brace-expansion"
+            },
+            {
+              "url": "https://registry.npmjs.org/minimatch/-/minimatch-11.0.12.tgz",
+              "sha256": "f71e452f231d8f2530f6198aa88622753d3a34fbcac49a22a74d09275f80645a",
+              "size": 126366,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/typescript-estree/node_modules/minimatch"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/utils/-/utils-8.75.0.tgz",
+              "sha256": "b70b81923f41d611b08650ef4000c401f94183b84399bb74720466b4ae4f9c00",
+              "size": 44706,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/@typescript-eslint/visitor-keys/-/visitor-keys-8.75.0.tgz",
+              "sha256": "90bbc6c3f21425d24a59e91f9cf464282e1c1147620368f5837a125c6e01a26f",
+              "size": 4310,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-visitor-keys/-/eslint-visitor-keys-5.0.1.tgz",
+              "sha256": "cc0945290fe3cc73aa7f04b03cdc0704ca7ac8d805ff19f43fa3f9e5e0b6728d",
+              "size": 8751,
+              "unpack": "npm",
+              "dest": "@typescript-eslint/visitor-keys/node_modules/eslint-visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/acorn/-/acorn-8.19.0.tgz",
+              "sha256": "c6fad21ffa1f2ba20338bf1dde1de911c2093c1aaf7b3af17c477661bd3bfaaf",
+              "size": 134282,
+              "unpack": "npm",
+              "dest": "acorn"
+            },
+            {
+              "url": "https://registry.npmjs.org/acorn-jsx/-/acorn-jsx-5.3.2.tgz",
+              "sha256": "d967b05e40c5396a56d70e0d3150477b969cb6cc1058d68bc2b95ab0159158cc",
+              "size": 7635,
+              "unpack": "npm",
+              "dest": "acorn-jsx"
+            },
+            {
+              "url": "https://registry.npmjs.org/ajv/-/ajv-6.15.0.tgz",
+              "sha256": "f52192ad895dee468f1d1d5bf8972f7114e2459ff126632a1963e7bd2a38ed0a",
+              "size": 202724,
+              "unpack": "npm",
+              "dest": "ajv"
+            },
+            {
+              "url": "https://registry.npmjs.org/ansi-styles/-/ansi-styles-4.3.0.tgz",
+              "sha256": "2c539a46d85ab6033183997434d2d9a5ca2ceefc12b4db9022f564784cd7987f",
+              "size": 5849,
+              "unpack": "npm",
+              "dest": "ansi-styles"
+            },
+            {
+              "url": "https://registry.npmjs.org/argparse/-/argparse-2.0.1.tgz",
+              "sha256": "27903847fc8215e6fc5a33e81490f7baba66403f8aade33771b988cca097728c",
+              "size": 39740,
+              "unpack": "npm",
+              "dest": "argparse"
+            },
+            {
+              "url": "https://registry.npmjs.org/balanced-match/-/balanced-match-1.0.2.tgz",
+              "sha256": "d854f7abdd0c7a8120cf381e0ad5f972cbd0255f5d987424bd672c8c4fcebcc1",
+              "size": 2668,
+              "unpack": "npm",
+              "dest": "balanced-match"
+            },
+            {
+              "url": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-1.1.22.tgz",
+              "sha256": "ebb87e60228c95fbac20668052d13ab3bd17c12c76f80d59b720ef1aa871af97",
+              "size": 11525,
+              "unpack": "npm",
+              "dest": "brace-expansion"
+            },
+            {
+              "url": "https://registry.npmjs.org/callsites/-/callsites-3.1.0.tgz",
+              "sha256": "170242bd32bf6e70c8521caeaa375209ce9585273d346ac6245aecbe84e3c89d",
+              "size": 2433,
+              "unpack": "npm",
+              "dest": "callsites"
+            },
+            {
+              "url": "https://registry.npmjs.org/chalk/-/chalk-4.1.2.tgz",
+              "sha256": "e84c643aa53e87ace6c3d368b3cddda24a2d1434a06b6dfbdb628ad2107df90a",
+              "size": 11577,
+              "unpack": "npm",
+              "dest": "chalk"
+            },
+            {
+              "url": "https://registry.npmjs.org/color-convert/-/color-convert-2.0.1.tgz",
+              "sha256": "920fa43538c019a085dbbf04cb6f72cc337624e5f5217519f0e7b2ef784e7ce1",
+              "size": 8996,
+              "unpack": "npm",
+              "dest": "color-convert"
+            },
+            {
+              "url": "https://registry.npmjs.org/color-name/-/color-name-1.1.4.tgz",
+              "sha256": "507b7c4461e8eb941355af9a59e9a7e02cd0e7c6176b48d1809766344f3f1708",
+              "size": 2868,
+              "unpack": "npm",
+              "dest": "color-name"
+            },
+            {
+              "url": "https://registry.npmjs.org/concat-map/-/concat-map-0.0.1.tgz",
+              "sha256": "35902dd620cf0058c49ea614120f18a889d984269a90381b7622e79c2cfe4261",
+              "size": 2263,
+              "unpack": "npm",
+              "dest": "concat-map"
+            },
+            {
+              "url": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
+              "sha256": "0410553aef3843250cad63603c4d808217ac1ed9f16381879b8617696f64c101",
+              "size": 8790,
+              "unpack": "npm",
+              "dest": "cross-spawn"
+            },
+            {
+              "url": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
+              "sha256": "89c1ac9c946ee8905a875837114528e97eeae35e03be3190584b2216af43e4a7",
+              "size": 13449,
+              "unpack": "npm",
+              "dest": "debug"
+            },
+            {
+              "url": "https://registry.npmjs.org/deep-is/-/deep-is-0.1.4.tgz",
+              "sha256": "0c03aa83c6bf68e7c2cc2c5b5a2d732c1879e7711b08011b0bc48df10d10bf3c",
+              "size": 3400,
+              "unpack": "npm",
+              "dest": "deep-is"
+            },
+            {
+              "url": "https://registry.npmjs.org/escape-string-regexp/-/escape-string-regexp-4.0.0.tgz",
+              "sha256": "4b44a14da6987a3c0585c2ff16b3800425732ff35cad710c65e72d7f8e33b11b",
+              "size": 2017,
+              "unpack": "npm",
+              "dest": "escape-string-regexp"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint/-/eslint-9.39.5.tgz",
+              "sha256": "dd56c240fad33d417edc347c67949c8b429e560fe7d7e656085395f8774fe13a",
+              "size": 639690,
+              "unpack": "npm",
+              "dest": "eslint"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-scope/-/eslint-scope-8.4.0.tgz",
+              "sha256": "c3a28a402da98e9d83b9beb82c18a0194d78f1450cd84c0b1abc5621a1dddb4b",
+              "size": 30023,
+              "unpack": "npm",
+              "dest": "eslint-scope"
+            },
+            {
+              "url": "https://registry.npmjs.org/eslint-visitor-keys/-/eslint-visitor-keys-4.2.1.tgz",
+              "sha256": "b77834169546330fa6ff3ea00a2d66c0cc15a0873f01e6dc4e7b2244d569d74f",
+              "size": 9146,
+              "unpack": "npm",
+              "dest": "eslint-visitor-keys"
+            },
+            {
+              "url": "https://registry.npmjs.org/espree/-/espree-10.4.0.tgz",
+              "sha256": "4a5bbaef81b350ba5918fdd06e2081834401bbca14051d2276497caf200971d7",
+              "size": 17313,
+              "unpack": "npm",
+              "dest": "espree"
+            },
+            {
+              "url": "https://registry.npmjs.org/esquery/-/esquery-1.7.0.tgz",
+              "sha256": "19136a1e7ef183bc0f9757197de4a9539a380b70b930d1673ab2eb4097ba7aa5",
+              "size": 166185,
+              "unpack": "npm",
+              "dest": "esquery"
+            },
+            {
+              "url": "https://registry.npmjs.org/esrecurse/-/esrecurse-4.3.0.tgz",
+              "sha256": "3ecf9370d7296b47b570c88a11f70b35bb965af8d536536b259eb55f9b793b61",
+              "size": 4053,
+              "unpack": "npm",
+              "dest": "esrecurse"
+            },
+            {
+              "url": "https://registry.npmjs.org/estraverse/-/estraverse-5.3.0.tgz",
+              "sha256": "3e8d45da5b8085a4a8d51368ffead5b551a502c286978962a05d5c8e0d72fda6",
+              "size": 8052,
+              "unpack": "npm",
+              "dest": "estraverse"
+            },
+            {
+              "url": "https://registry.npmjs.org/esutils/-/esutils-2.0.3.tgz",
+              "sha256": "c5adbd730a495a3c635bbae9ee5f693b95c7e13b395f7036efab8232c5f0640f",
+              "size": 9542,
+              "unpack": "npm",
+              "dest": "esutils"
+            },
+            {
+              "url": "https://registry.npmjs.org/fast-deep-equal/-/fast-deep-equal-3.1.3.tgz",
+              "sha256": "b019a0980f27638dc3f85836b0e478f188e00d7a6e5852c0819fa86f56e47b8f",
+              "size": 3656,
+              "unpack": "npm",
+              "dest": "fast-deep-equal"
+            },
+            {
+              "url": "https://registry.npmjs.org/fast-json-stable-stringify/-/fast-json-stable-stringify-2.1.0.tgz",
+              "sha256": "1e2df822c43e0a2b448e5df79bf8e6d3e085c86e30456cd383a2f96215fd1687",
+              "size": 6318,
+              "unpack": "npm",
+              "dest": "fast-json-stable-stringify"
+            },
+            {
+              "url": "https://registry.npmjs.org/fast-levenshtein/-/fast-levenshtein-2.0.6.tgz",
+              "sha256": "bb4b50306b8b0f048475efddae11810e245937dca8ae85498ab4a171697bbf3c",
+              "size": 3699,
+              "unpack": "npm",
+              "dest": "fast-levenshtein"
+            },
+            {
+              "url": "https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz",
+              "sha256": "241ddcd9f31e2a1fca405326017dbb8333ce174198e887f0f96387c29f0d365e",
+              "size": 9742,
+              "unpack": "npm",
+              "dest": "fdir"
+            },
+            {
+              "url": "https://registry.npmjs.org/file-entry-cache/-/file-entry-cache-8.0.0.tgz",
+              "sha256": "67ac5a6cea2268114a1f8935ca3ad60fe634fed04dd7914939bf24ceaa2d57b8",
+              "size": 5512,
+              "unpack": "npm",
+              "dest": "file-entry-cache"
+            },
+            {
+              "url": "https://registry.npmjs.org/find-up/-/find-up-5.0.0.tgz",
+              "sha256": "f4a64efb583769c09638d81963fd3f7aa883b632f9992a256de3fbe962ca75b4",
+              "size": 3806,
+              "unpack": "npm",
+              "dest": "find-up"
+            },
+            {
+              "url": "https://registry.npmjs.org/flat-cache/-/flat-cache-4.0.1.tgz",
+              "sha256": "e2085ae2b084792812a4f4102f6b4967e93cfda8457361b7debe610cf2aedaf0",
+              "size": 8903,
+              "unpack": "npm",
+              "dest": "flat-cache"
+            },
+            {
+              "url": "https://registry.npmjs.org/flatted/-/flatted-3.6.1.tgz",
+              "sha256": "9f6e002494de40899e4be9832e892009dbb6be1c5fc9cbb8795c875a5e2e3a3d",
+              "size": 21066,
+              "unpack": "npm",
+              "dest": "flatted"
+            },
+            {
+              "url": "https://registry.npmjs.org/glob-parent/-/glob-parent-6.0.2.tgz",
+              "sha256": "345bb942f3be1fe234cab09ddc1df2c443cb2e84aaf5743c1862cf2b4e8d5066",
+              "size": 3449,
+              "unpack": "npm",
+              "dest": "glob-parent"
+            },
+            {
+              "url": "https://registry.npmjs.org/globals/-/globals-14.0.0.tgz",
+              "sha256": "fabbac02995dca1c432f08c675f3b40f871edd8d0609ac580a66cd7064f88e6a",
+              "size": 17235,
+              "unpack": "npm",
+              "dest": "globals"
+            },
+            {
+              "url": "https://registry.npmjs.org/has-flag/-/has-flag-4.0.0.tgz",
+              "sha256": "77a7eb1411d927bb8a5ca7069dbe168886d63c88f446f0b81500a2cf23ddb5b1",
+              "size": 2206,
+              "unpack": "npm",
+              "dest": "has-flag"
+            },
+            {
+              "url": "https://registry.npmjs.org/ignore/-/ignore-5.3.2.tgz",
+              "sha256": "8e9652205f5fca36dec78e11650ed998e639f5744600e1dbfc024cd627eed8bd",
+              "size": 15266,
+              "unpack": "npm",
+              "dest": "ignore"
+            },
+            {
+              "url": "https://registry.npmjs.org/import-fresh/-/import-fresh-3.3.1.tgz",
+              "sha256": "cd60f450e2b1a585d8f19c14307f0396f7920ecdc9f933b93d7c3473e6f74ff7",
+              "size": 2225,
+              "unpack": "npm",
+              "dest": "import-fresh"
+            },
+            {
+              "url": "https://registry.npmjs.org/imurmurhash/-/imurmurhash-0.1.4.tgz",
+              "sha256": "ac23a031966a7371d192e35c7852ab31c772b7d4e468ddd886ad3c014372cb60",
+              "size": 4312,
+              "unpack": "npm",
+              "dest": "imurmurhash"
+            },
+            {
+              "url": "https://registry.npmjs.org/is-extglob/-/is-extglob-2.1.1.tgz",
+              "sha256": "8c5d4286146ad62fc1096981700ce1c22a167708926fca01f9ca74f9bb50bc19",
+              "size": 2663,
+              "unpack": "npm",
+              "dest": "is-extglob"
+            },
+            {
+              "url": "https://registry.npmjs.org/is-glob/-/is-glob-4.0.3.tgz",
+              "sha256": "3fe453fb193bb58f6f0505dfb1151230935380b5b55e1f9864261c2aafc1bec6",
+              "size": 4255,
+              "unpack": "npm",
+              "dest": "is-glob"
+            },
+            {
+              "url": "https://registry.npmjs.org/isexe/-/isexe-2.0.0.tgz",
+              "sha256": "47cfe872e088e28c53b736fef305324b57cc1cfc9f72a9b0f769f92731cb8359",
+              "size": 3756,
+              "unpack": "npm",
+              "dest": "isexe"
+            },
+            {
+              "url": "https://registry.npmjs.org/js-yaml/-/js-yaml-4.3.3.tgz",
+              "sha256": "a8204ded396592e771777d42bf8772892b99cb5c785bff889e7a430cf761fb3c",
+              "size": 229948,
+              "unpack": "npm",
+              "dest": "js-yaml"
+            },
+            {
+              "url": "https://registry.npmjs.org/json-buffer/-/json-buffer-3.0.1.tgz",
+              "sha256": "d1f7464db9713c5f73c919da72de334fce0bcbd76fb08727d36712ef5dfef5a5",
+              "size": 2618,
+              "unpack": "npm",
+              "dest": "json-buffer"
+            },
+            {
+              "url": "https://registry.npmjs.org/json-schema-traverse/-/json-schema-traverse-0.4.1.tgz",
+              "sha256": "f735add93641842e13096c8b3239f54e9b0b10e8ffd8a377400f4d61eabec065",
+              "size": 5141,
+              "unpack": "npm",
+              "dest": "json-schema-traverse"
+            },
+            {
+              "url": "https://registry.npmjs.org/json-stable-stringify-without-jsonify/-/json-stable-stringify-without-jsonify-1.0.1.tgz",
+              "sha256": "5dbd60ac858b8eb9fb8219cd0dbe89cb866405749cbac90c2f8bc18acc77aeea",
+              "size": 4621,
+              "unpack": "npm",
+              "dest": "json-stable-stringify-without-jsonify"
+            },
+            {
+              "url": "https://registry.npmjs.org/keyv/-/keyv-4.5.4.tgz",
+              "sha256": "eb26f1c561e57af4a4365e6b54f5f3e745e3963747a93845af1f000a747b6098",
+              "size": 8620,
+              "unpack": "npm",
+              "dest": "keyv"
+            },
+            {
+              "url": "https://registry.npmjs.org/levn/-/levn-0.4.1.tgz",
+              "sha256": "1f4457d4df0f93521899c0fdee0263de0f243ecb90ea6bc6d744fadd132067d1",
+              "size": 7465,
+              "unpack": "npm",
+              "dest": "levn"
+            },
+            {
+              "url": "https://registry.npmjs.org/locate-path/-/locate-path-6.0.0.tgz",
+              "sha256": "71d20b2743581b997191a760edc54df51dcea7c53b12c613cabc360f636d832a",
+              "size": 2954,
+              "unpack": "npm",
+              "dest": "locate-path"
+            },
+            {
+              "url": "https://registry.npmjs.org/lodash.merge/-/lodash.merge-4.6.2.tgz",
+              "sha256": "a34e27a950d64a15ee31c652ff1f29c29b42eadaace1d203c680ca314959ef96",
+              "size": 13081,
+              "unpack": "npm",
+              "dest": "lodash.merge"
+            },
+            {
+              "url": "https://registry.npmjs.org/minimatch/-/minimatch-3.1.5.tgz",
+              "sha256": "d81817ecf72de3c8c5d3724407752d943c9e1a42af5c437d9cb923be8a72c648",
+              "size": 12860,
+              "unpack": "npm",
+              "dest": "minimatch"
+            },
+            {
+              "url": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
+              "sha256": "f6616e15e530ed552f9daa2d3ce71963947c6bc7c98c9b64fd3e673fd02622c6",
+              "size": 2967,
+              "unpack": "npm",
+              "dest": "ms"
+            },
+            {
+              "url": "https://registry.npmjs.org/natural-compare/-/natural-compare-1.4.0.tgz",
+              "sha256": "5e5569ecd12064f73632a8c18a45b1d1de4a27b699a671864801f1c35ee779ee",
+              "size": 2510,
+              "unpack": "npm",
+              "dest": "natural-compare"
+            },
+            {
+              "url": "https://registry.npmjs.org/optionator/-/optionator-0.9.4.tgz",
+              "sha256": "a772bbe141b4af2c1e65f7530353cd6e978f0349067ea3dc2b0aac2428c2826b",
+              "size": 14017,
+              "unpack": "npm",
+              "dest": "optionator"
+            },
+            {
+              "url": "https://registry.npmjs.org/p-limit/-/p-limit-3.1.0.tgz",
+              "sha256": "36e6519736cafaa158dc1bca8137683f5bf1bc1c476d40519028b3f3a96bc9e0",
+              "size": 3265,
+              "unpack": "npm",
+              "dest": "p-limit"
+            },
+            {
+              "url": "https://registry.npmjs.org/p-locate/-/p-locate-5.0.0.tgz",
+              "sha256": "2ec11480a90965a753b141be5432d24f4ca98860b844fd1b10cab0a1023423fc",
+              "size": 3151,
+              "unpack": "npm",
+              "dest": "p-locate"
+            },
+            {
+              "url": "https://registry.npmjs.org/parent-module/-/parent-module-1.0.1.tgz",
+              "sha256": "607e83127ea471fdf079c501148a17936cb4137ec779ce6ec52f083f149ae407",
+              "size": 2008,
+              "unpack": "npm",
+              "dest": "parent-module"
+            },
+            {
+              "url": "https://registry.npmjs.org/path-exists/-/path-exists-4.0.0.tgz",
+              "sha256": "dbb535c9302ce9b3f777ece3ff055cc8d88890a1e1deddc045340aef76fb775c",
+              "size": 2073,
+              "unpack": "npm",
+              "dest": "path-exists"
+            },
+            {
+              "url": "https://registry.npmjs.org/path-key/-/path-key-3.1.1.tgz",
+              "sha256": "4b8999acb914830edcd3c5b8fec632b32c6bc759ac3edc86336f5a9e08ba7b92",
+              "size": 2258,
+              "unpack": "npm",
+              "dest": "path-key"
+            },
+            {
+              "url": "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz",
+              "sha256": "697b463be3cdbd9ffc8f4194fd5019a69ddf95875fb703d78b2b115cc9e740a8",
+              "size": 24326,
+              "unpack": "npm",
+              "dest": "picomatch"
+            },
+            {
+              "url": "https://registry.npmjs.org/prelude-ls/-/prelude-ls-1.2.1.tgz",
+              "sha256": "14e8fc397f1f852ffda5bed29d012605add8866feff1790b388ad8f7abb8d291",
+              "size": 9408,
+              "unpack": "npm",
+              "dest": "prelude-ls"
+            },
+            {
+              "url": "https://registry.npmjs.org/punycode/-/punycode-2.3.1.tgz",
+              "sha256": "e4ce59f9fbac44349abab87279ab658f6b4614916bec5e088ae3be9323e193bb",
+              "size": 7603,
+              "unpack": "npm",
+              "dest": "punycode"
+            },
+            {
+              "url": "https://registry.npmjs.org/resolve-from/-/resolve-from-4.0.0.tgz",
+              "sha256": "244228f4c2bdeb058f2ceaac25e22124897145c400a7267aaa0da37fc10021dc",
+              "size": 2149,
+              "unpack": "npm",
+              "dest": "resolve-from"
+            },
+            {
+              "url": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz",
+              "sha256": "c6584c324e8b1e5d0403c6c16ee2b25dd61567c13f0449a58820350c21cd71bf",
+              "size": 33566,
+              "unpack": "npm",
+              "dest": "semver"
+            },
+            {
+              "url": "https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz",
+              "sha256": "9acba5bd18a51e9cdf5898380e4df63f803e1844def64ae1a46f88cff86d556e",
+              "size": 1506,
+              "unpack": "npm",
+              "dest": "shebang-command"
+            },
+            {
+              "url": "https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz",
+              "sha256": "fedbabaa6db26c6be0183f82777dfa852d59a62f8885de93bd32ebc28758958f",
+              "size": 1503,
+              "unpack": "npm",
+              "dest": "shebang-regex"
+            },
+            {
+              "url": "https://registry.npmjs.org/strip-json-comments/-/strip-json-comments-3.1.1.tgz",
+              "sha256": "0213fe6b1c1c470cf5c60ffca0d362142117c8e303ffbcabbd9a4c4700b6ceed",
+              "size": 2847,
+              "unpack": "npm",
+              "dest": "strip-json-comments"
+            },
+            {
+              "url": "https://registry.npmjs.org/supports-color/-/supports-color-7.2.0.tgz",
+              "sha256": "f16acafd1634624e60c24a5538004c4e168c82607f10dbe28395e9df3e7d5e4a",
+              "size": 3210,
+              "unpack": "npm",
+              "dest": "supports-color"
+            },
+            {
+              "url": "https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz",
+              "sha256": "afb4afae9175f8b873ac13e1d21cea0997a0bcb40c3598613a834490058cb562",
+              "size": 7873,
+              "unpack": "npm",
+              "dest": "tinyglobby"
+            },
+            {
+              "url": "https://registry.npmjs.org/ts-api-utils/-/ts-api-utils-2.5.0.tgz",
+              "sha256": "9fd0819602af4103a593d6def4a09a26446ec4c644246a511dc1cb3513d87994",
+              "size": 51162,
+              "unpack": "npm",
+              "dest": "ts-api-utils"
+            },
+            {
+              "url": "https://registry.npmjs.org/type-check/-/type-check-0.4.0.tgz",
+              "sha256": "8035d10cc48e2692358ac06cbadfa795279aaf6b3c04f29bd322f6df09513f8e",
+              "size": 6779,
+              "unpack": "npm",
+              "dest": "type-check"
+            },
+            {
+              "url": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
+              "sha256": "10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3",
+              "size": 4377468,
+              "unpack": "npm",
+              "dest": "typescript"
+            },
+            {
+              "url": "https://registry.npmjs.org/typescript-eslint/-/typescript-eslint-8.75.0.tgz",
+              "sha256": "14663069e2320d75a35152e97ef2bf88d06ce83f95a4743034a4638296b6dc0c",
+              "size": 9393,
+              "unpack": "npm",
+              "dest": "typescript-eslint"
+            },
+            {
+              "url": "https://registry.npmjs.org/uri-js/-/uri-js-4.4.1.tgz",
+              "sha256": "5612de52afe83da73e66b519e83aa56aa81151c844b90bcf8e045df5ecec8d2d",
+              "size": 132003,
+              "unpack": "npm",
+              "dest": "uri-js"
+            },
+            {
+              "url": "https://registry.npmjs.org/which/-/which-2.0.2.tgz",
+              "sha256": "a13adf5fddeb769655edce551e81fbb11904b9c9be76d95e41da8c4c499d4edc",
+              "size": 4496,
+              "unpack": "npm",
+              "dest": "which"
+            },
+            {
+              "url": "https://registry.npmjs.org/word-wrap/-/word-wrap-1.2.5.tgz",
+              "sha256": "d0d7cc3b19863faa09d3822d1386b6b62ccc4551f7190ffaa25c792bbaf59dec",
+              "size": 4409,
+              "unpack": "npm",
+              "dest": "word-wrap"
+            },
+            {
+              "url": "https://registry.npmjs.org/yocto-queue/-/yocto-queue-0.1.0.tgz",
+              "sha256": "c772bceca58f20f0ea08ac6121ba385f55db715cd3c2c46b2b38d06d3c6129f1",
+              "size": 2765,
+              "unpack": "npm",
+              "dest": "yocto-queue"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "roslyn-analyzers",
       "version": "10.0.202",
       "license": "MIT",
@@ -672,6 +4537,58 @@
           "size": 22422103,
           "archive": "tar.gz",
           "executable": "python/python.exe"
+        }
+      ]
+    },
+    {
+      "name": "node",
+      "version": "26.15.0",
+      "license": "MIT",
+      "artifacts": [
+        {
+          "os": "linux",
+          "arch": "amd64",
+          "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.gz",
+          "sha256": "a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0",
+          "size": 63894106,
+          "archive": "tar.gz",
+          "executable": "node-v26.15.0-linux-x64/bin/node"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-arm64.tar.gz",
+          "sha256": "7fee839b2ac4e5f1ed4cf56c2e484b317e9ca8e06b7829fa10ba465a98251e67",
+          "size": 63135532,
+          "archive": "tar.gz",
+          "executable": "node-v26.15.0-linux-arm64/bin/node"
+        },
+        {
+          "os": "darwin",
+          "arch": "arm64",
+          "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-darwin-arm64.tar.gz",
+          "sha256": "6de622de10ad1bd66a25d6d5d9cef09aafc9b9985a79e83dfa0d52f0c93be406",
+          "size": 58355930,
+          "archive": "tar.gz",
+          "executable": "node-v26.15.0-darwin-arm64/bin/node"
+        },
+        {
+          "os": "darwin",
+          "arch": "amd64",
+          "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-darwin-x64.tar.gz",
+          "sha256": "4cb7bb2d4757f21159359588d340a77df31c6055af4948e0891de910474f7f06",
+          "size": 59860348,
+          "archive": "tar.gz",
+          "executable": "node-v26.15.0-darwin-x64/bin/node"
+        },
+        {
+          "os": "windows",
+          "arch": "amd64",
+          "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip",
+          "sha256": "879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53",
+          "size": 41178511,
+          "archive": "zip",
+          "executable": "node-v26.15.0-win-x64/node.exe"
         }
       ]
     }

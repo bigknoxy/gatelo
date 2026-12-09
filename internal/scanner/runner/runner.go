@@ -58,6 +58,14 @@ type RawPathReporter interface {
 	RawPaths() bool
 }
 
+// StdinProvider is implemented by adapters whose engine reads its input from
+// standard input. StdinFile names a plain file in the run's private directory,
+// written by Prepare; the runner opens it read-only and gives it to the engine
+// as standard input. Without the hook the engine reads the null device.
+type StdinProvider interface {
+	StdinFile() string
+}
+
 // Preparer is implemented by adapters that must check the analysed tree or
 // write files before the engine starts. dir is the run's private temporary
 // directory, the one that holds the out path later given to Argv. An error
@@ -322,6 +330,14 @@ func run(ctx context.Context, a Adapter, exe, root string, opts Options, stderr 
 	cmd.Dir = root
 	cmd.Env = env
 	cmd.Stdin = nil // the null device: the engine reads EOF
+	if p, ok := a.(StdinProvider); ok {
+		f, err := openStdinFile(dir, p.StdinFile())
+		if err != nil {
+			return fail("stdin: %s", reasonText(err.Error()))
+		}
+		defer f.Close()
+		cmd.Stdin = f
+	}
 	cmd.Stdout = nil
 	mode := StdoutDiscard
 	if s, ok := a.(StdoutReporter); ok {
@@ -1002,14 +1018,21 @@ func sameDirectory(parent *os.Root, name string, before os.FileInfo, sub *os.Roo
 // component is stored under exactly that name. The name check matters on
 // case-insensitive file systems, where Lstat alone accepts a wrong case.
 func (c *pathChecker) check(path string) error {
+	_, _, _, err := c.locate(path)
+	return err
+}
+
+// locate runs the checks of check and returns the verified directory that
+// holds the file, the file's name in it and the file's Lstat result.
+func (c *pathChecker) locate(path string) (*checkedDir, string, os.FileInfo, error) {
 	shown := sanitize(path)
 	local, err := filepath.Localize(path)
 	if err != nil {
-		return fmt.Errorf("finding path %q is not a valid local path", shown)
+		return nil, "", nil, fmt.Errorf("finding path %q is not a valid local path", shown)
 	}
 	parts := strings.Split(local, string(filepath.Separator))
 	if len(parts) > maxPathComponents {
-		return fmt.Errorf("finding path %q has more than %d components", shown, maxPathComponents)
+		return nil, "", nil, fmt.Errorf("finding path %q has more than %d components", shown, maxPathComponents)
 	}
 	fail := func(err error) error {
 		return fmt.Errorf("finding path %q: %w", shown, cleanError{err})
@@ -1027,15 +1050,15 @@ func (c *pathChecker) check(path string) error {
 		}
 		names, err := dir.entries(&c.budget)
 		if err != nil {
-			return fail(err)
+			return nil, "", nil, fail(err)
 		}
 		if !names[name] {
-			return fmt.Errorf("finding path %q: %q is not stored under that name", shown, sanitize(name))
+			return nil, "", nil, fmt.Errorf("finding path %q: %q is not stored under that name", shown, sanitize(name))
 		}
 		if !last {
 			sub, err := c.openDir(dir.handle, name, key)
 			if err != nil {
-				return fail(err)
+				return nil, "", nil, fail(err)
 			}
 			dir = &checkedDir{handle: sub}
 			c.dirs[key] = dir
@@ -1043,13 +1066,14 @@ func (c *pathChecker) check(path string) error {
 		}
 		info, err := dir.handle.Lstat(name)
 		if err != nil {
-			return fail(err)
+			return nil, "", nil, fail(err)
 		}
 		if !info.Mode().IsRegular() {
-			return fmt.Errorf("finding path %q is not a regular file", shown)
+			return nil, "", nil, fmt.Errorf("finding path %q is not a regular file", shown)
 		}
+		return dir, name, info, nil
 	}
-	return nil
+	return nil, "", nil, fmt.Errorf("finding path %q is empty", shown)
 }
 
 // within reports whether path is root or lies below it, after resolving links.

@@ -115,7 +115,12 @@ type extractor struct {
 	root string
 	// strip, if set, is a directory every tar member must be under; it is
 	// removed from member names.
-	strip      string
+	strip string
+	// autoStrip, with strip empty, makes the first tar member name the one
+	// top-level directory every member must share (npm: "package", or the
+	// package basename for DefinitelyTyped). inside counts members beneath it.
+	autoStrip  bool
+	inside     int
 	maxBytes   int64
 	maxEntries int
 	bytes      int64
@@ -354,6 +359,9 @@ func extractTarGz(r io.Reader, x *extractor) error {
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
+			if x.autoStrip && x.inside == 0 {
+				return unsafe("archive has no files under a top-level directory")
+			}
 			return nil
 		}
 		if err != nil {
@@ -363,6 +371,11 @@ func extractTarGz(r io.Reader, x *extractor) error {
 			return err
 		}
 		name := strings.TrimSuffix(h.Name, "/")
+		if x.autoStrip && x.strip == "" {
+			if err := x.pickRoot(name, h.Typeflag); err != nil {
+				return err
+			}
+		}
 		if x.strip != "" && h.Typeflag == tar.TypeDir && name == x.strip {
 			continue // the stripped directory is the extraction root
 		}
@@ -370,6 +383,7 @@ func extractTarGz(r io.Reader, x *extractor) error {
 		if err != nil {
 			return err
 		}
+		x.inside++
 		switch h.Typeflag {
 		case tar.TypeDir:
 			err = x.mkdir(rel)
@@ -392,6 +406,21 @@ func extractTarGz(r io.Reader, x *extractor) error {
 			return err
 		}
 	}
+}
+
+// pickRoot fixes x.strip from the first tar member: its first path element,
+// which must be a directory (the member itself, or a parent of it).
+func (x *extractor) pickRoot(name string, typ byte) error {
+	rel, err := cleanArchivePath(name)
+	if err != nil {
+		return err
+	}
+	root, _, nested := strings.Cut(rel, "/")
+	if !nested && typ != tar.TypeDir {
+		return unsafe("entry %q is not under a top-level directory", name)
+	}
+	x.strip = root
+	return nil
 }
 
 func extractZip(r io.ReaderAt, size int64, x *extractor) error {

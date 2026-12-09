@@ -508,7 +508,7 @@ func (a *Artifact) validateFileSet(opts ParseOptions) error {
 	var total, plain int64
 	// Keyed by lower case: names differing only in case are one file on the
 	// default macOS and Windows filesystems.
-	folded := map[string]bool{}
+	folded := map[string]*SetFile{}
 	dests := map[string]bool{}
 	for i := range a.Files {
 		f := &a.Files[i]
@@ -516,10 +516,10 @@ func (a *Artifact) validateFileSet(opts ParseOptions) error {
 			return fmt.Errorf("files[%d]: %v", i, err)
 		}
 		k := strings.ToLower(f.Dest)
-		if folded[k] {
+		if folded[k] != nil {
 			return fmt.Errorf("files[%d]: duplicate dest %s", i, clip(f.Dest))
 		}
-		folded[k] = true
+		folded[k] = f
 		dests[f.Dest] = true
 		// Each size is at most maxSetFileSize and the totals are checked after
 		// every addition, so neither sum can overflow.
@@ -535,11 +535,22 @@ func (a *Artifact) validateFileSet(opts ParseOptions) error {
 		}
 	}
 	// No dest may be a directory of another: both cannot be files in one tree.
+	// The one exception is npm nesting: a package that needs its own copy of a
+	// dependency lives in <parent>/node_modules/<name>, and both are npm
+	// unpacks into disjoint directories.
 	for i := range a.Files {
-		k := strings.ToLower(a.Files[i].Dest)
+		f := &a.Files[i]
+		k := strings.ToLower(f.Dest)
 		for j := 0; j < len(k); j++ {
-			if k[j] == '/' && folded[k[:j]] {
-				return fmt.Errorf("files[%d]: dest %s is inside the dest of another file", i, clip(a.Files[i].Dest))
+			if k[j] != '/' {
+				continue
+			}
+			parent := folded[k[:j]]
+			if parent == nil {
+				continue
+			}
+			if !nestsInNodeModules(parent, f) {
+				return fmt.Errorf("files[%d]: dest %s is inside the dest of another file", i, clip(f.Dest))
 			}
 		}
 	}
@@ -559,6 +570,17 @@ func (a *Artifact) validateFileSet(opts ParseOptions) error {
 		}
 	}
 	return nil
+}
+
+// nestsInNodeModules reports whether child is an npm package nested under the
+// npm package parent, as <parent>/node_modules/<name>. The parent's dest must
+// match exactly, not only after case folding.
+func nestsInNodeModules(parent, child *SetFile) bool {
+	if parent.Unpack != UnpackNPM || child.Unpack != UnpackNPM {
+		return false
+	}
+	rest, ok := strings.CutPrefix(child.Dest, parent.Dest+"/node_modules/")
+	return ok && rest != ""
 }
 
 func (f *SetFile) validate(opts ParseOptions) error {
