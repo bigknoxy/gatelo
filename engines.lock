@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "engines": [
     {
       "name": "gitleaks",
@@ -102,6 +102,170 @@
           "size": 10307801,
           "archive": "zip",
           "executable": "ruff.exe"
+        }
+      ]
+    },
+    {
+      "name": "staticcheck",
+      "version": "2026.2.2",
+      "license": "MIT",
+      "requires": [
+        "go"
+      ],
+      "artifacts": [
+        {
+          "os": "linux",
+          "arch": "amd64",
+          "url": "https://github.com/dominikh/go-tools/releases/download/2026.2.2/staticcheck_linux_amd64.tar.gz",
+          "sha256": "14c081e0f0d05b5a4d4c53fd3d357d4a5af9d20501465fefc9024ee828d3aa5c",
+          "size": 9440403,
+          "archive": "tar.gz",
+          "executable": "staticcheck/staticcheck"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "url": "https://github.com/dominikh/go-tools/releases/download/2026.2.2/staticcheck_linux_arm64.tar.gz",
+          "sha256": "ccbdaaf81c37eb246a6063f811ee3b89e02ff042cb068cd1ca73a7377e2f7045",
+          "size": 8552783,
+          "archive": "tar.gz",
+          "executable": "staticcheck/staticcheck"
+        },
+        {
+          "os": "darwin",
+          "arch": "arm64",
+          "url": "https://github.com/dominikh/go-tools/releases/download/2026.2.2/staticcheck_darwin_arm64.tar.gz",
+          "sha256": "c054bf7f561f5668175d31ec8770f6104b89ccb41f0f0b4ce92d423c34365417",
+          "size": 8971675,
+          "archive": "tar.gz",
+          "executable": "staticcheck/staticcheck"
+        },
+        {
+          "os": "darwin",
+          "arch": "amd64",
+          "url": "https://github.com/dominikh/go-tools/releases/download/2026.2.2/staticcheck_darwin_amd64.tar.gz",
+          "sha256": "400ce48d6069432c632cc32e2e54d63000f6037413024310fdc20c930f1df836",
+          "size": 9654614,
+          "archive": "tar.gz",
+          "executable": "staticcheck/staticcheck"
+        },
+        {
+          "os": "windows",
+          "arch": "amd64",
+          "url": "https://github.com/dominikh/go-tools/releases/download/2026.2.2/staticcheck_windows_amd64.tar.gz",
+          "sha256": "5f4f9491b41301e6a9d4de6f7542bd2efc1bfaf39e7cc52802d4db9e4a54e677",
+          "size": 9531419,
+          "archive": "tar.gz",
+          "executable": "staticcheck/staticcheck.exe"
+        }
+      ]
+    },
+    {
+      "name": "gosec",
+      "version": "2.30.0",
+      "license": "Apache-2.0",
+      "requires": [
+        "go"
+      ],
+      "artifacts": [
+        {
+          "os": "linux",
+          "arch": "amd64",
+          "url": "https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_linux_amd64.tar.gz",
+          "sha256": "3fcce2c4e802ff4169217874602a7df355e9a37bcb6ffaa34b08f3d5f336cdfb",
+          "size": 35347159,
+          "archive": "tar.gz",
+          "executable": "gosec"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "url": "https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_linux_arm64.tar.gz",
+          "sha256": "0867994920453070a5d6a713e35921a3058473e5c3bf777fdd5a2d6f95313fda",
+          "size": 33633989,
+          "archive": "tar.gz",
+          "executable": "gosec"
+        },
+        {
+          "os": "darwin",
+          "arch": "arm64",
+          "url": "https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_darwin_arm64.tar.gz",
+          "sha256": "cac8c480673fc179798402b6d86efc12b6bcf11c18bcf377fda02cc55846dd97",
+          "size": 36757576,
+          "archive": "tar.gz",
+          "executable": "gosec"
+        },
+        {
+          "os": "darwin",
+          "arch": "amd64",
+          "url": "https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_darwin_amd64.tar.gz",
+          "sha256": "1b10b496954791f4b57448722f0cb93c0fa4aba24e9d286c0459dfde593e0898",
+          "size": 37496630,
+          "archive": "tar.gz",
+          "executable": "gosec"
+        },
+        {
+          "os": "windows",
+          "arch": "amd64",
+          "url": "https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_windows_amd64.tar.gz",
+          "sha256": "503bdfe6155584f2497ef855846b66406bce5b574ce1a9c7a7bb171aff2caa02",
+          "size": 35810457,
+          "archive": "tar.gz",
+          "executable": "gosec.exe"
+        }
+      ]
+    }
+  ],
+  "runtimes": [
+    {
+      "name": "go",
+      "version": "1.27.5",
+      "license": "BSD-3-Clause",
+      "artifacts": [
+        {
+          "os": "linux",
+          "arch": "amd64",
+          "url": "https://go.dev/dl/go1.27.5.linux-amd64.tar.gz",
+          "sha256": "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91",
+          "size": 70771336,
+          "archive": "tar.gz",
+          "executable": "go/bin/go"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "url": "https://go.dev/dl/go1.27.5.linux-arm64.tar.gz",
+          "sha256": "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb",
+          "size": 67208130,
+          "archive": "tar.gz",
+          "executable": "go/bin/go"
+        },
+        {
+          "os": "darwin",
+          "arch": "arm64",
+          "url": "https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz",
+          "sha256": "fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0",
+          "size": 68324942,
+          "archive": "tar.gz",
+          "executable": "go/bin/go"
+        },
+        {
+          "os": "darwin",
+          "arch": "amd64",
+          "url": "https://go.dev/dl/go1.27.5.darwin-amd64.tar.gz",
+          "sha256": "830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597",
+          "size": 71849432,
+          "archive": "tar.gz",
+          "executable": "go/bin/go"
+        },
+        {
+          "os": "windows",
+          "arch": "amd64",
+          "url": "https://go.dev/dl/go1.27.5.windows-amd64.zip",
+          "sha256": "d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847",
+          "size": 79174232,
+          "archive": "zip",
+          "executable": "go/bin/go.exe"
         }
       ]
     }
