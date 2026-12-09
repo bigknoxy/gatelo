@@ -116,8 +116,8 @@ steps:
   - template: templates/gatelo-scan.yml
     parameters:
       feed: <project>/gatelo
-      version: 0.1.3
-      sha256sums: fe0406fa040ce0cf3224d39afc85d46e37c3a37f90470c59c23fea70ecfccd76
+      version: 0.1.4
+      sha256sums: 5c0d6df4b75ab32cc9767b63414b178b6b18d51a15902a286e4d67adf21df79f
       engines: ${{ parameters.engines }}
       root: ${{ parameters.root }}
       args: ${{ parameters.args }}
@@ -142,7 +142,7 @@ resources:
     - repository: gatelo
       type: git
       name: <project>/<template repository>
-      ref: refs/tags/v0.1.3
+      ref: refs/tags/v0.1.4
 
 jobs:
   - job: Gatelo
