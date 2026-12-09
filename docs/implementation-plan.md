@@ -198,7 +198,7 @@ Each phase ends with a tagged release that is usable on its own. Durations assum
 - Exit: `gatelo version` and an empty server run from one `docker compose up`.
 
 **Phase 1 — Serverless scanner with PR feedback on both platforms (5–7 weeks)**
-- Engine adapters: Ruff, Bandit (Python); ESLint + typescript-eslint (JS/TS); staticcheck, gosec (Go); Roslyn analyzers through `gatelo exec` (C#); Gitleaks (secrets). SARIF normalization, canonical-rule deduplication, generic SARIF import.
+- Engine adapters: Ruff, Bandit (Python); ESLint + typescript-eslint (JS/TS); staticcheck, gosec (Go; built, with a pinned Go runtime and offline module checks, issue 28 done); Roslyn analyzers through `gatelo exec` (C#); Gitleaks (secrets). SARIF normalization, canonical-rule deduplication, generic SARIF import.
 - Changed-line set, coverage import (LCOV, Cobertura, OpenCover/Coverlet, Go cover), local gate, `gatelo.yml`.
 - GitHub Action with check run, in-diff review comments and summary comment using `GITHUB_TOKEN`; fork PR pattern.
 - Azure Pipelines task (first version of the extension) posting PR status and threads with `System.AccessToken`; `CodeAnalysisLogs` artifact.

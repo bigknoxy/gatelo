@@ -1,0 +1,10 @@
+package m
+
+import "os"
+
+const password = "q9Xk3Pw8LmZ2vB7nR4tY6uJ1" // #nosec G101
+
+func Run() string {
+	os.Remove("x") // #nosec G104
+	return password
+}

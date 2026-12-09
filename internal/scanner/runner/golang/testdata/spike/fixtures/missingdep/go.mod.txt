@@ -1,0 +1,5 @@
+module example.com/m
+
+go 1.27
+
+require example.org/ext v1.0.0

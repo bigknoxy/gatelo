@@ -36,8 +36,8 @@ func TestEnv(t *testing.T) {
 		"XDG_CACHE_HOME=" + filepath.Join(in.Dir, "xdgcache"),
 		"LocalAppData=" + filepath.Join(in.Dir, "localappdata"),
 		"AppData=" + filepath.Join(in.Dir, "appdata"),
-		"PATH=" + filepath.Join(in.Runtimes["go"], "bin"),
-		"GOROOT=" + in.Runtimes["go"],
+		"PATH=" + filepath.Join(in.Runtimes["go"], "go", "bin"),
+		"GOROOT=" + filepath.Join(in.Runtimes["go"], "go"),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Env() = %#v, want %#v", got, want)

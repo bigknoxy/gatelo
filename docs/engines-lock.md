@@ -46,7 +46,7 @@ Rules enforced at parse time:
 
 ## Schema 2
 
-Schema 2 adds runtimes, `requires` and file-set artifacts. Everything above still applies. `Manager.Provision` installs them (see [Provisioning](#provisioning-managerprovision)); `gatelo scan` uses it, and the committed lock is schema 1.
+Schema 2 adds runtimes, `requires` and file-set artifacts. Everything above still applies. `Manager.Provision` installs them (see [Provisioning](#provisioning-managerprovision)); `gatelo scan` uses it, and the committed lock is schema 2 (it pins a runtime and engines that require it).
 
 ```json
 {
@@ -81,7 +81,7 @@ Schema 2 adds runtimes, `requires` and file-set artifacts. Everything above stil
 
 The repository-root `engines.lock` is embedded in the `gatelo` binary (`engineslock.go`, `go:embed`). `gatelo scan --engine` reads only that embedded copy; there is no option to use another file, so changing a pin means rebuilding. Checksums must come from real release artifacts, never be invented.
 
-It pins two engines, Gitleaks 8.30.1 (MIT) and Ruff 0.17.6 (MIT, Linux builds are the static musl ones), each for `linux/amd64`, `linux/arm64`, `darwin/arm64`, `darwin/amd64` and `windows/amd64`. One artifact, as an example:
+It pins four engines, Gitleaks 8.30.1 (MIT), Ruff 0.17.6 (MIT, Linux builds are the static musl ones), staticcheck 2026.2.2 (MIT) and gosec 2.30.0 (Apache-2.0), and one runtime, Go 1.27.5 (BSD-3-Clause). The engines and the runtime each cover `linux/amd64`, `linux/arm64`, `darwin/arm64`, `darwin/amd64` and `windows/amd64`. staticcheck and gosec are native executables (`staticcheck/staticcheck`, `gosec`, with `.exe` on Windows) that name the runtime in `requires`; the runtime's executable is `go/bin/go` (`go/bin/go.exe` on Windows, a zip archive). The `schema_version` is 2 because of the runtime and `requires`. One artifact, as an example (schema 1 shape; the committed file is schema 2):
 
 ```json
 {
@@ -107,7 +107,13 @@ It pins two engines, Gitleaks 8.30.1 (MIT) and Ruff 0.17.6 (MIT, Linux builds ar
 }
 ```
 
-On a version bump, recompute every size and digest, compare with the release's checksums file, and recheck the flags in `internal/scanner/runner/gitleaks` and those in `internal/scanner/runner/ruff`.
+On a version bump, for each changed engine and the runtime:
+
+- recompute every artifact `size` and `sha256` from the release bytes and compare with the release's checksums file; never invent a digest;
+- recheck the flags against the new version's defaults and SARIF output: `internal/scanner/runner/gitleaks`, `ruff`, `staticcheck` and `gosec`. The Go engines share the module layout checks, the file inventory, the skip reasons and the load-error wording (offline markers, gosec's stderr wording, which can drift with the Go toolchain) in `internal/scanner/runner/golang`, and the environment in `internal/scanner/runner/goenv`. Re-run the spike in `internal/scanner/runner/golang/testdata/spike` on any Go runtime, staticcheck or gosec bump;
+- for a runtime bump, check that the engines' `requires` still resolves for every platform and that the `VERSION` file in the archive still starts with `go<version>`, which the layout check reads;
+- confirm the executable path inside each archive still matches the lock;
+- run the full CI before committing the bump.
 
 ## Verification steps (`Manager.Ensure`)
 
@@ -147,6 +153,10 @@ Wheels are only unzipped: no `.data` directory handling, entry-point scripts, `R
 
 The run fails before the engine starts if the runtime name is not listed, a path is not clean and absolute, the entry is outside the engine install or the interpreter outside the runtime install (by name and after resolving links), or either install lies inside the analysed root. No `PYTHON*` or `NODE_*` variable is in the engine environment.
 
+### The Go runtime
+
+The Go runtime is a toolchain, not an interpreter for a file set: staticcheck and gosec are their own executables, and `Provision` returns the runtime's install directory so the adapter can set `GOROOT` (`<install>/go`) and put `<install>/go/bin` on `PATH`. Gatelo itself starts only the engine; the engine runs the Go tool through its package loader. The environment is fixed and offline (`GOPROXY=off`, `GOTOOLCHAIN=local`, `GOWORK=off`, `GOFLAGS=-mod=vendor|readonly`; the full list and the module layout rules are in the README under Go projects). The runtime is checked and extracted like any other archive, and a reused install is trusted only on its completion manifest. The first line of the runtime's `VERSION` file names the toolchain; a module whose `go` directive is newer fails the run before the engine starts. Local `replace` directives, `go.work` workspaces and nested `go.mod` files are refused by the engine adapter, not by the lock.
+
 ## Threat notes
 
 - Protects against: tampered or substituted download (digest pin), compromised CDN serving different bytes under the same URL, oversize/endless responses, zip-slip and symlink escapes, decompression bombs, replacement of the archive path between hashing and extraction, a symlinked or other-user/world-writable cache directory (unix), a tampered or half-written extracted tree, interrupted extraction after a crash, plain-HTTP and redirect downgrade, JSON key smuggling in the lock file.
@@ -163,5 +173,5 @@ The run fails before the engine starts if the runtime name is not listed, a path
 - The manifest is the reference for a reused file set; it is not signed or derived again from the pinned files (see the same-uid attacker above).
 - fsync durability depends on the filesystem and device honouring it; directory fsync is a no-op on Windows.
 - **Mirrors / fallback URLs** and an offline or air-gapped cache seeding flow (the `gatelo/scanner` image is the intended air-gap path).
-- **Running file-set engines** and any pinned runtime: the package provisions them, but the runner and `gatelo scan` cannot launch them yet, and no runtime is pinned.
+- **Script engines:** `gatelo scan` can launch a file-set engine through its runtime, but none is pinned. The only pinned runtime is Go, used by native engines.
 - Sandboxing and network isolation of running engines (later phases). Execution itself is in `internal/scanner/runner`: environment allow-list, time limit, private output directory.

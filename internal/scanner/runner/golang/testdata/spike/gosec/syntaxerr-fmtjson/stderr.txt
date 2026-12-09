@@ -1,0 +1,8 @@
+[gosec] 2026/12/08 23:52:08 Including rules: default
+[gosec] 2026/12/08 23:52:08 Excluding rules: default
+[gosec] 2026/12/08 23:52:08 Including analyzers: default
+[gosec] 2026/12/08 23:52:08 Excluding analyzers: default
+[gosec] 2026/12/08 23:52:08 Import directory: ROOT/syntaxerr
+[gosec] 2026/12/08 23:52:09 Checking package: m
+[gosec] 2026/12/08 23:52:09 Checking file: ROOT/syntaxerr/m.go
+[gosec] 2026/12/08 23:52:09 Error building the SSA representation of the package m: package m has type errors, skipping SSA analysis, no ssa result

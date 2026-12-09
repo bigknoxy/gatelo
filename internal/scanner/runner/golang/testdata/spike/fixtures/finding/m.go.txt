@@ -1,0 +1,16 @@
+package m
+
+import (
+	"fmt"
+	"os"
+)
+
+var password = "q9Xk3Pw8LmZ2vB7nR4tY6uJ1"
+
+func Run() string {
+	os.Remove("x")
+	if 1 == 1 {
+		fmt.Sprintf("%d", 1)
+	}
+	return password
+}

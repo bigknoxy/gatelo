@@ -447,3 +447,11 @@ func TestConcurrentEnsure(t *testing.T) {
 		t.Errorf("tmp leftovers: %v", ents)
 	}
 }
+
+// The pinned Go toolchain archive holds about 17k entries; the default cap
+// must leave room for it and its growth across releases.
+func TestDefaultMaxEntriesFitsGoToolchain(t *testing.T) {
+	if DefaultMaxEntries < 40000 {
+		t.Fatalf("DefaultMaxEntries = %d, want >= 40000 to extract the Go toolchain", DefaultMaxEntries)
+	}
+}

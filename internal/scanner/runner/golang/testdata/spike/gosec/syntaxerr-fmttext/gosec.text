@@ -1,0 +1,27 @@
+Results:
+
+Golang errors in file: []:
+
+  > [line 0 : column 0] - # command-line-arguments
+./m.go:3:11: syntax error: unexpected {, expected )
+
+
+Golang errors in file: [ROOT/syntaxerr/m.go]:
+
+  > [line 3 : column 11] - expected ')', found '{'
+
+  > [line 3 : column 13] - missing ',' in parameter list
+
+  > [line 3 : column 13] - expected ';', found 'EOF'
+
+  > [line 3 : column 13] - expected ')', found 'EOF'
+
+
+
+Summary:
+  Gosec  : 2.30.0
+  Files  : 1
+  Lines  : 3
+  Nosec  : 0
+  Issues : 0
+

@@ -22,7 +22,6 @@ import (
 // Skip reasons.
 const (
 	reasonExtension   = "extension"
-	reasonSymlink     = "symlink"
 	reasonIgnoredDir  = "go-ignored-dir"
 	reasonConstraints = "build-constraints"
 	reasonCgo         = "cgo"
@@ -54,9 +53,9 @@ func hostContext() build.Context {
 // Scan walks root without following symlinks and classifies every Go file.
 //
 // vendor directories are not counted at all: they are third-party code the
-// engines do not report on. A symlinked .go file is an error, because Go reads
-// through it and the target may lie outside root; a symlinked directory is
-// Skipped, because "./..." does not follow it.
+// engines do not report on. A symlink to a directory, or one named go.mod,
+// go.sum, staticcheck.conf or *.go in any case, is an error, because the engines
+// read through it and the target may lie outside root.
 func Scan(root string) (Inventory, error) {
 	var inv Inventory
 	ctxt := hostContext()
@@ -74,13 +73,19 @@ func Scan(root string) (Inventory, error) {
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
 			if d.Name() == "vendor" {
+				if err := checkVendorSymlinks(root, p); err != nil {
+					return err
+				}
 				return filepath.SkipDir
 			}
 			return nil
 		}
+		if rel == "vendor" && d.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("symlink in vendor unsupported: %s", rel)
+		}
 		ext := path.Ext(d.Name())
 		if d.Type()&fs.ModeSymlink != 0 {
-			return scanSymlink(&inv, p, rel, ext)
+			return scanSymlink(p, rel)
 		}
 		if !d.Type().IsRegular() || !strings.EqualFold(ext, ".go") {
 			return nil
@@ -103,21 +108,49 @@ func Scan(root string) (Inventory, error) {
 	return inv, err
 }
 
-// scanSymlink handles a symlink found by Scan.
-func scanSymlink(inv *Inventory, p, rel, ext string) error {
-	if ext == ".go" {
-		return fmt.Errorf("%s is a symlinked Go file: it is read through the link and may point outside the tree", rel)
+// checkVendorSymlinks rejects links without analysing any files in vendor.
+// WalkDir uses Lstat semantics and never follows a symlinked directory.
+func checkVendorSymlinks(root, vendor string) error {
+	return filepath.WalkDir(vendor, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == vendor || d.Type()&fs.ModeSymlink == 0 {
+			return nil
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("symlink in vendor unsupported: %s", filepath.ToSlash(rel))
+	})
+}
+
+// symlinkInputKind names what an engine reads from a file with this base name,
+// or "" when the name is not one an engine consumes. Names compare without
+// case, because the file system may.
+func symlinkInputKind(name string) string {
+	switch strings.ToLower(name) {
+	case "go.mod", "go.sum", "staticcheck.conf":
+		return strings.ToLower(name)
 	}
-	if strings.EqualFold(ext, ".go") {
-		inv.Skipped = append(inv.Skipped, runner.SkippedFile{Path: rel, Reason: reasonExtension})
-		return nil
+	if strings.EqualFold(path.Ext(name), ".go") {
+		return "Go file"
 	}
-	// A link to a directory hides every Go file below it; a link to anything
-	// else, or a broken one, hides no Go source.
-	if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-		return nil
+	return ""
+}
+
+// scanSymlink handles a symlink found by Scan. The Go tool and the engines read
+// go.mod, go.sum, staticcheck.conf and Go files through a link, and a directory
+// link hides every file below it from the inventory, so each of these fails the
+// run. Any other link, or a dangling one, hides no Go input.
+func scanSymlink(p, rel string) error {
+	if kind := symlinkInputKind(path.Base(rel)); kind != "" {
+		return fmt.Errorf("%s is a symlinked %s: it is read through the link and may point outside the tree", rel, kind)
 	}
-	inv.Skipped = append(inv.Skipped, runner.SkippedFile{Path: rel, Reason: reasonSymlink})
+	if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+		return fmt.Errorf("symlinked directory unsupported: %s", rel)
+	}
 	return nil
 }
 

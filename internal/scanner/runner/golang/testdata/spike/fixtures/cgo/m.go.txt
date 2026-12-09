@@ -1,0 +1,8 @@
+package m
+
+/*
+int add(int a, int b) { return a + b; }
+*/
+import "C"
+
+func F() int { return int(C.add(1, 2)) }

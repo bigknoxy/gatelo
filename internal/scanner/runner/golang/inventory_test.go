@@ -104,23 +104,67 @@ func TestScanSymlinkedFileFails(t *testing.T) {
 	}
 }
 
-func TestScanSymlinkedDirSkipped(t *testing.T) {
+func TestScanSymlinkedDirFails(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlinks")
 	}
 	outside := t.TempDir()
 	write(t, outside, map[string]string{"x.go": "package a\n"})
+	for _, rel := range []string{"lnk", "sub/lnk", "testdata/lnk", ".hidden/lnk"} {
+		t.Run(rel, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, map[string]string{"a.go": "package a\n", "sub/b.go": "package b\n", "testdata/t.go": "package t\n", ".hidden/h.go": "package h\n"})
+			if err := os.Symlink(outside, filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+				t.Fatal(err)
+			}
+			_, err := Scan(root)
+			if err == nil || err.Error() != "symlinked directory unsupported: "+rel {
+				t.Fatalf("err=%v", err)
+			}
+		})
+	}
+}
+
+func TestScanSymlinkedEngineInputsFail(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks")
+	}
+	outside := t.TempDir()
+	write(t, outside, map[string]string{"f": "x\n"})
+	for _, name := range []string{"go.mod", "go.sum", "staticcheck.conf", "sub/go.sum", "z.GO", "b.Go", "sub/c.gO", "GO.SUM"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, map[string]string{"a.go": "package a\n", "sub/b.go": "package b\n"})
+			if err := os.Symlink(filepath.Join(outside, "f"), filepath.Join(root, filepath.FromSlash(name))); err != nil {
+				t.Fatal(err)
+			}
+			_, err := Scan(root)
+			if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "symlink") {
+				t.Fatalf("err=%v", err)
+			}
+		})
+	}
+}
+
+func TestScanSymlinkedOtherFileAllowed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks")
+	}
+	outside := t.TempDir()
+	write(t, outside, map[string]string{"f": "x\n"})
 	root := t.TempDir()
 	write(t, root, map[string]string{"a.go": "package a\n"})
-	if err := os.Symlink(outside, filepath.Join(root, "lnk")); err != nil {
+	if err := os.Symlink(filepath.Join(outside, "f"), filepath.Join(root, "README.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "missing"), filepath.Join(root, "dangling")); err != nil {
 		t.Fatal(err)
 	}
 	inv, err := Scan(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []runner.SkippedFile{{Path: "lnk", Reason: "symlink"}}
-	if !slices.Equal(inv.Analysed, []string{"a.go"}) || !slices.Equal(inv.Skipped, want) {
+	if !slices.Equal(inv.Analysed, []string{"a.go"}) || len(inv.Skipped) != 0 {
 		t.Fatalf("%+v", inv)
 	}
 }
@@ -135,8 +179,23 @@ func TestScanSymlinkInVendorIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	inv, err := Scan(root)
-	if err != nil || len(inv.Analysed)+len(inv.Skipped) != 0 {
-		t.Fatalf("%+v %v", inv, err)
+	if err == nil || err.Error() != "symlink in vendor unsupported: vendor/evil.go" {
+		t.Fatalf("inventory=%+v err=%v", inv, err)
+	}
+}
+
+func TestScanSymlinkDirInVendor(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks")
+	}
+	root := t.TempDir()
+	write(t, root, map[string]string{"vendor/x.txt": ""})
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "vendor", "linked")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Scan(root)
+	if err == nil || err.Error() != "symlink in vendor unsupported: vendor/linked" {
+		t.Fatalf("err=%v", err)
 	}
 }
 

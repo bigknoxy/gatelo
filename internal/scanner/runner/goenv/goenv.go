@@ -16,7 +16,9 @@ func hasUnsafePathChars(p string) bool {
 	return strings.ContainsAny(p, string(filepath.ListSeparator)+"\x00\r\n")
 }
 
-// Env returns the allow-listed environment for a Go toolchain. When modCache
+// Env returns the allow-listed environment for a Go toolchain. The runtime
+// directory is where the engines.lock archive was extracted; the toolchain is
+// in its go/ subdirectory (executable go/bin/go), which becomes GOROOT. When modCache
 // is non-empty it must be an absolute, clean, separator-free path and becomes
 // GOMODCACHE; otherwise GOMODCACHE defaults inside in.Dir.
 func Env(in runner.EnvInput, modMode, modCache string) ([]string, error) {
@@ -56,6 +58,8 @@ func Env(in runner.EnvInput, modMode, modCache string) ([]string, error) {
 		modCacheDir = modCache
 	}
 
+	// The archive extracts under go/, so the toolchain root is runtime/go.
+	goHome := filepath.Join(goRoot, "go")
 	goPath := filepath.Join(in.Dir, "gopath")
 	return []string{
 		"GOTOOLCHAIN=local",
@@ -74,8 +78,8 @@ func Env(in runner.EnvInput, modMode, modCache string) ([]string, error) {
 		"XDG_CACHE_HOME=" + filepath.Join(in.Dir, "xdgcache"),
 		"LocalAppData=" + filepath.Join(in.Dir, "localappdata"),
 		"AppData=" + filepath.Join(in.Dir, "appdata"),
-		"PATH=" + filepath.Join(goRoot, "bin"),
-		"GOROOT=" + goRoot,
+		"PATH=" + filepath.Join(goHome, "bin"),
+		"GOROOT=" + goHome,
 	}, nil
 }
 

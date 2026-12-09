@@ -1,0 +1,8 @@
+[gosec] 2026/12/08 23:52:05 Including rules: default
+[gosec] 2026/12/08 23:52:05 Excluding rules: default
+[gosec] 2026/12/08 23:52:05 Including analyzers: default
+[gosec] 2026/12/08 23:52:05 Excluding analyzers: default
+[gosec] 2026/12/08 23:52:05 Import directory: ROOT/missingdep
+[gosec] 2026/12/08 23:52:05 Checking package: m
+[gosec] 2026/12/08 23:52:05 Checking file: ROOT/missingdep/m.go
+[gosec] 2026/12/08 23:52:05 Error building the SSA representation of the package m: package m has type errors, skipping SSA analysis, no ssa result
