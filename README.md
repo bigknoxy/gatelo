@@ -378,7 +378,10 @@ Evidence is fail-closed, and `gatelo exec` exits `2` when:
   `.editorconfig`, `.globalconfig` or ruleset, `generated_code = true`, `WarningLevel=0`, or an
   `AnalysisLevel`/`AnalysisMode` of none. A UTF-16 configuration file or a ruleset with `<Include>` also fails, because
   gatelo does not read it;
-- a source file changed after it was compiled, or a result's primary location cannot be mapped to a path.
+- a source file changed after it was compiled, or a result's primary location cannot be mapped to a path;
+- a project compiles a file under the root that gatelo's source inventory does not cover: one in `bin`, `obj`,
+  `node_modules`, `.git` or `.gatelo`, or reached through a symlinked directory. The exception is the project's own
+  `BaseIntermediateOutputPath` and `BaseOutputPath` (generated files), unless that folder also holds the project.
 
 `gatelo scan` accepts the bundle only if it matches the checkout: the SARIF hash, the SHA-256 of every `.cs` file and
 repository analyzer configuration file (none added, removed or changed), and the digest of the build files this gatelo

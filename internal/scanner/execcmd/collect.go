@@ -146,6 +146,32 @@ func (c canon) rel(uri string) (string, bool) {
 	return "", false
 }
 
+// buildOutput reports whether rel lies under the project's own base output
+// paths. A path that holds the project directory is not an output directory.
+func (c canon) buildOutput(rel string, m *manifest) bool {
+	lower := func(s string) string {
+		if c.fold != nil {
+			return strings.ToLower(s)
+		}
+		return s
+	}
+	project, inRoot := c.rel(m.Project)
+	if !inRoot {
+		project = ""
+	}
+	for _, out := range m.OutputPaths {
+		dir, ok := c.rel(out)
+		if !ok {
+			continue // outside the root, or the root itself
+		}
+		prefix := lower(dir) + "/"
+		if !strings.HasPrefix(lower(project), prefix) && strings.HasPrefix(lower(rel), prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 func isFalse(v string) bool { return strings.EqualFold(strings.TrimSpace(v), "false") }
 
 func sortedKeys(m map[string]bool) []string {
@@ -309,7 +335,14 @@ func Collect(o CollectOptions) (*Bundle, error) {
 		}
 		for _, f := range u.m.Compile {
 			rel, ok := c.rel(f)
-			if !ok || b.Sources[rel] == "" {
+			if !ok {
+				continue // a result there cannot be mapped and fails the run
+			}
+			if b.Sources[rel] == "" {
+				if !c.buildOutput(rel, u.m) {
+					return nil, fmt.Errorf("project %s compiles %s, which is neither in the source inventory nor in the project's build output: "+
+						"gatelo does not look in bin, obj, node_modules, .git, .gatelo or symlinked directories", u.m.Project, rel)
+				}
 				continue
 			}
 			if !strings.EqualFold(hashed[rel], b.Sources[rel]) {

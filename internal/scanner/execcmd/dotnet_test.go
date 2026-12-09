@@ -147,3 +147,53 @@ func TestDotnetDisabledRuleFails(t *testing.T) {
 		})
 	}
 }
+
+// A file the SDK compiles from a folder gatelo does not look in fails the run,
+// while a repository using the artifacts output layout still completes.
+func TestDotnetCompiledFilesAndOutputPaths(t *testing.T) {
+	dn, err := exec.LookPath("dotnet")
+	if err != nil {
+		t.Skip("dotnet not on PATH")
+	}
+	const src = "namespace Lib;\npublic static class Hidden { }\n"
+	put := func(t *testing.T, p, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(t *testing.T, setup func(root string), want int, mention string) {
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		copyTree(t, filepath.Join("testdata", "sample"), root)
+		setup(root)
+		var so, se bytes.Buffer
+		code := Run(context.Background(), []string{"--root", root, "--", dn, "build", "Sample.sln"}, &so, &se)
+		if code != want || !strings.Contains(se.String(), mention) {
+			t.Errorf("exit %d, want %d mentioning %q:\n%s", code, want, mention, se.String())
+		}
+	}
+	t.Run("node_modules", func(t *testing.T) {
+		run(t, func(root string) { put(t, filepath.Join(root, "Lib", "node_modules", "Hidden.cs"), src) },
+			2, "Lib/node_modules/Hidden.cs")
+	})
+	t.Run("symlinked-directory", func(t *testing.T) {
+		run(t, func(root string) {
+			put(t, filepath.Join(root, "bin", "shared", "Hidden.cs"), src)
+			if err := os.Symlink(filepath.Join(root, "bin", "shared"), filepath.Join(root, "Lib", "linked")); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+		}, 2, "Lib/linked/Hidden.cs")
+	})
+	t.Run("artifacts-output", func(t *testing.T) {
+		run(t, func(root string) {
+			put(t, filepath.Join(root, "Directory.Build.props"),
+				"<Project><PropertyGroup><UseArtifactsOutput>true</UseArtifactsOutput></PropertyGroup></Project>\n")
+		}, 0, "")
+	})
+}

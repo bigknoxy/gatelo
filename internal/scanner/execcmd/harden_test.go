@@ -471,3 +471,52 @@ func TestRequiredRulesMustBeEnabled(t *testing.T) {
 		t.Errorf("enabled by override: %v", err)
 	}
 }
+
+// A compiled file inside the root is either in the inventory or the project's
+// own build output; anything else would have its results dropped unseen.
+func TestCompiledFileOutsideInventory(t *testing.T) {
+	outputs := func(f fx, intermediate, output string) []string {
+		return []string{"baseintermediateoutputpath=" + abs(f.root, intermediate) + "/",
+			"baseoutputpath=" + abs(f.root, output) + "/"}
+	}
+	for _, rel := range []string{"node_modules/x.cs", "obj/x.cs", "src/bin/x.cs", ".git/x.cs", ".gatelo/x.cs"} {
+		t.Run("fails-"+rel, func(t *testing.T) {
+			f := newFx(t, "src/a.cs", rel)
+			p := f.good("k1", "src/a.cs", rel)
+			p.project = abs(f.root, "src/app.csproj")
+			p.extra = outputs(f, "src/obj", "src/obj")
+			wantErr(t, f, rel, p)
+		})
+	}
+	t.Run("build-output-allowed", func(t *testing.T) {
+		f := newFx(t, "a.cs", "obj/Debug/x.g.cs", "bin/y.cs")
+		p := f.good("k1", "a.cs", "obj/Debug/x.g.cs", "bin/y.cs")
+		p.extra = outputs(f, "obj", "bin")
+		if _, err := f.collect(t, 0, p); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("no-output-paths-recorded", func(t *testing.T) {
+		f := newFx(t, "a.cs", "obj/x.cs")
+		wantErr(t, f, "obj/x.cs", f.good("k1", "a.cs", "obj/x.cs"))
+	})
+	// An output path that holds the project would excuse any of its folders.
+	for name, out := range map[string]string{"project-dir": "src", "above-project": "."} {
+		t.Run("output-is-"+name, func(t *testing.T) {
+			f := newFx(t, "src/a.cs", "src/node_modules/x.cs")
+			p := f.good("k1", "src/a.cs", "src/node_modules/x.cs")
+			p.project = abs(f.root, "src/app.csproj")
+			p.extra = outputs(f, out, out)
+			wantErr(t, f, "src/node_modules/x.cs", p)
+		})
+	}
+	t.Run("symlinked-directory", func(t *testing.T) {
+		f := newFx(t, "a.cs", "bin/shared/x.cs")
+		if err := os.Symlink(abs(f.root, "bin/shared"), abs(f.root, "linked")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		p := f.good("k1", "a.cs", "linked/x.cs")
+		p.extra = outputs(f, "obj", "bin")
+		wantErr(t, f, "linked/x.cs", p)
+	})
+}

@@ -67,6 +67,8 @@
       <_GateloLine Include="repo-nowarn=$(GateloRepoNoWarn.Replace(';','|'))" />
       <_GateloLine Include="sdkversion=$(NETCoreSdkVersion)" />
       <_GateloLine Include="compile=%(Compile.FullPath)" />
+      <_GateloLine Include="baseintermediateoutputpath=$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)'))" />
+      <_GateloLine Include="baseoutputpath=$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseOutputPath)'))" />
       <_GateloLine Include="analyzer=%(Analyzer.FullPath)" />
       <_GateloLine Include="analysismode=$(AnalysisMode)" />
       <_GateloLine Include="sdkspath=$(MSBuildSDKsPath)" />

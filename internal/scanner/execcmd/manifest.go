@@ -26,6 +26,7 @@ type manifest struct {
 	AnalysisMode            string
 	SDKsPath                string
 	Ruleset                 string
+	OutputPaths             []string          // BaseIntermediateOutputPath, BaseOutputPath
 	EditorConfig            []string          // analyzer-config files the compiler received
 	Hashes                  map[string]string // source path -> SHA-256 at compile time
 }
@@ -83,6 +84,10 @@ func parseManifest(text string) (*manifest, error) {
 			m.SDKsPath = v
 		case "ruleset":
 			m.Ruleset = v
+		case "baseintermediateoutputpath", "baseoutputpath":
+			if v != "" {
+				m.OutputPaths = append(m.OutputPaths, v)
+			}
 		case "editorconfig":
 			if v != "" {
 				m.EditorConfig = append(m.EditorConfig, v)
