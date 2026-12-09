@@ -7,6 +7,10 @@ GOWORK=off GOTELEMETRY=off CGO_ENABLED=0 GOFLAGS=-mod=readonly GOCACHE GOPATH GO
 `ROOT` = fixture root, `HOME` = home dir (scrubbed). Fixture sources: `fixtures/<case>/*.txt`
 (strip `.txt`; every fixture is module `example.com/m`, go 1.27). gosec stderr carries timestamps.
 
+The `finding` and `nosec` fixtures had a random 24-character password literal (gosec G101 needs one with
+high entropy). It is replaced by `FAKE_SECRET_PLACEHOLDER_` here and in the captures so the repository's
+own secret scan stays clean; substitute any random 24-character string before re-capturing.
+
 Commands:
 - staticcheck: `staticcheck -f sarif -tests=true -show-ignored -checks all ./...` (stdout = SARIF)
 - gosec: `gosec -fmt sarif -out gosec.sarif -no-fail -tests -nosec -exclude-generated=false ./...`

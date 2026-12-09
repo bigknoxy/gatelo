@@ -5,7 +5,7 @@ import (
 	"os"
 )
 
-var password = "q9Xk3Pw8LmZ2vB7nR4tY6uJ1"
+var password = "FAKE_SECRET_PLACEHOLDER_"
 
 func Run() string {
 	os.Remove("x")

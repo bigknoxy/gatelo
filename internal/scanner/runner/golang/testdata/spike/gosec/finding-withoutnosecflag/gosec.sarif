@@ -14,7 +14,7 @@
 									"endColumn": 5,
 									"endLine": 8,
 									"snippet": {
-										"text": "var password = \"q9Xk3Pw8LmZ2vB7nR4tY6uJ1\""
+										"text": "var password = \"FAKE_SECRET_PLACEHOLDER_\""
 									},
 									"sourceLanguage": "go",
 									"startColumn": 5,

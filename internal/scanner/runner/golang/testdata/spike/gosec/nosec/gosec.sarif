@@ -14,7 +14,7 @@
 									"endColumn": 7,
 									"endLine": 5,
 									"snippet": {
-										"text": "const password = \"q9Xk3Pw8LmZ2vB7nR4tY6uJ1\" // #nosec G101"
+										"text": "const password = \"FAKE_SECRET_PLACEHOLDER_\" // #nosec G101"
 									},
 									"sourceLanguage": "go",
 									"startColumn": 7,
