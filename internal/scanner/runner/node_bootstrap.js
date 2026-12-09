@@ -8,7 +8,9 @@
 // lies under the user's home directory, so that walk would load
 // $HOME/node_modules and every other ancestor node_modules. This confines
 // CommonJS resolution to node_modules directories at or below the install root,
-// then starts the entry with an argv as if node had been given it directly.
+// then, for every module loaded, requires its real path to lie inside the root
+// (this does not cover ES module imports, which the entry must not use; the
+// entry itself must be CommonJS), then starts the entry with an argv as if node had been given it directly.
 // An entry that is part of the gatelo binary lies in a private temporary
 // directory outside the install; its own directory (and only that one outside
 // the root) resolves to <root>/node_modules, so it reaches the packages of its
@@ -48,6 +50,24 @@ Module._nodeModulePaths = function (from) {
   return out;
 };
 Module.globalPaths = [];
+
+// Resolution by search path is not the only way out of the install: an absolute
+// or relative request, or a symlink inside the install, can name a file
+// elsewhere. Whatever way a request was resolved, the real path of the file
+// must lie inside the install, or be the entry itself, or the load fails.
+let entryReal = null;
+try { entryReal = fs.realpathSync(path.resolve(entry)); } catch (e) { /* node reports the entry */ }
+const resolveFilename = Module._resolveFilename;
+Module._resolveFilename = function (request, parent, isMain, options) {
+  const filename = resolveFilename.call(this, request, parent, isMain, options);
+  if (Module.isBuiltin(filename)) return filename;
+  let real;
+  try { real = fs.realpathSync(filename); } catch (e) { real = null; }
+  if (real === null || !(inside(real) || real === entryReal)) {
+    throw new Error('gatelo bootstrap: a module resolves outside the install');
+  }
+  return filename;
+};
 // The paths node computed for the bootstrap itself lie outside the root.
 if (require.main) require.main.paths = [];
 

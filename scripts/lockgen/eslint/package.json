@@ -1,0 +1,12 @@
+{
+  "name": "gatelo-eslint-closure",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Input of scripts/lockgen -npm: the pinned ESLint closure. Never installed; only resolved.",
+  "dependencies": {
+    "@eslint/js": "9.39.5",
+    "eslint": "9.39.5",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.75.0"
+  }
+}

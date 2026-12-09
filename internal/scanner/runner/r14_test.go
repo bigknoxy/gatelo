@@ -449,3 +449,37 @@ func TestWriteBootstrapEmbeddedBytes(t *testing.T) {
 		t.Fatal("a second bootstrap replaced the first")
 	}
 }
+
+// The bootstrap checks the real path of every module it is asked to load: an
+// absolute path outside the install, and a symlink inside the install that
+// leads outside, are both refused, while a package of the install and a node
+// built-in still load.
+func TestNodeBootstrapRealpathGuard(t *testing.T) {
+	opts, repo, entry := nodeInstall(t)
+	home := filepath.Dir(repo)
+	outside := filepath.Join(home, "outside.js")
+	r14write(t, outside, "module.exports = 'outside'\n")
+	if err := os.Symlink(outside, filepath.Join(opts.InstallDir, "link.js")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	r14write(t, entry, "const path = require('path'), fs = require('fs')\n"+
+		"const out = process.argv.indexOf('--out') + 1\n"+
+		"const tryLoad = (label, f) => { try { require(f); console.error('LOADED', label) } catch (e) { console.error('BLOCKED', label) } }\n"+
+		"tryLoad('abs', "+quoteJS(outside)+")\n"+
+		"tryLoad('link', path.join(__dirname, 'link.js'))\n"+
+		"tryLoad('good', 'good')\n"+
+		"tryLoad('builtin', 'node:os')\n"+
+		"fs.writeFileSync(process.argv[out], '"+emptySARIF+"')\n")
+	res := Run(context.Background(), r14adapter{argv0: entry}, "", repo, opts)
+	if res.Status != StatusOK {
+		t.Fatal(res.Status, res.Reason, res.StderrTail)
+	}
+	want := "BLOCKED abs\nBLOCKED link\nLOADED good\nLOADED builtin"
+	if got := strings.TrimSpace(res.StderrTail); got != want {
+		t.Fatalf("stderr = %q, want %q", got, want)
+	}
+}
+
+func quoteJS(s string) string {
+	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s) + "'"
+}
