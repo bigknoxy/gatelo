@@ -2,6 +2,7 @@ package golang
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,4 +86,21 @@ func TestGoListRunnerCapsStdout(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "exceeds") {
 		t.Fatalf("got %v, want output size error", err)
 	}
+}
+
+func TestCheckGoListStripsControlCharacters(t *testing.T) {
+	root := t.TempDir()
+	data := `{"Dir":` + jsonString(root) + `,"GoFiles":["a.go"],"Error":{"Err":"bad\u001b]52;c;x\u0007pkg"}}`
+	err := checkGoList(strings.NewReader(data), root, []string{"a.go"})
+	if err == nil {
+		t.Fatal("want error")
+	}
+	if strings.ContainsAny(err.Error(), "\x1b\x07") {
+		t.Fatalf("control characters leaked: %q", err.Error())
+	}
+}
+
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }

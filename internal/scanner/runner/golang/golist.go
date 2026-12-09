@@ -54,16 +54,16 @@ func checkGoList(r io.Reader, root string, analysed []string) error {
 		dir := filepath.Clean(filepath.Dir(full))
 		p, ok := packages[dir]
 		if !ok {
-			return fmt.Errorf("go list did not load inventory package for %s", name)
+			return fmt.Errorf("go list did not load inventory package for %s", diagnosticText(name))
 		}
 		if p.Error != nil {
-			return fmt.Errorf("go list package error for %s: %s", name, p.Error.Err)
+			return fmt.Errorf("go list package error for %s: %s", diagnosticText(name), diagnosticText(p.Error.Err))
 		}
 		if len(p.DepsErrors) > 0 {
-			return fmt.Errorf("go list dependency error for %s: %s", name, p.DepsErrors[0].Err)
+			return fmt.Errorf("go list dependency error for %s: %s", diagnosticText(name), diagnosticText(p.DepsErrors[0].Err))
 		}
 		if !seen[filepath.ToSlash(name)] {
-			return fmt.Errorf("inventory file %s is not listed by go list", name)
+			return fmt.Errorf("inventory file %s is not listed by go list", diagnosticText(name))
 		}
 	}
 	return nil

@@ -273,7 +273,7 @@ func run(ctx context.Context, a Adapter, exe, root string, opts Options, stderr 
 	defer cancel()
 	if preflight, ok := a.(Preflight); ok {
 		if err := preflight.Preflight(runCtx, root, input); err != nil {
-			return fail("preflight: %w", err)
+			return fail("preflight: %s", reasonText(err.Error()))
 		}
 	}
 
