@@ -189,7 +189,10 @@ func relativeURI(filename, absRoot string) (string, error) {
 		return "", errors.New("eslint convert: file missing filePath")
 	}
 	abs := filename
-	if !filepath.IsAbs(abs) {
+	// A rooted path without a drive letter is not absolute on Windows, but
+	// filepath.Abs anchors it to the current drive, as the root was.
+	rooted := strings.HasPrefix(abs, "/") || strings.HasPrefix(abs, string(filepath.Separator))
+	if !filepath.IsAbs(abs) && !rooted {
 		abs = filepath.Join(absRoot, abs)
 	}
 	abs, err := filepath.Abs(abs)

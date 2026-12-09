@@ -35,7 +35,7 @@ func (r *FileReader) Close() { r.c.close() }
 // fails with ErrTooLarge. The open never blocks on a FIFO swapped in for the
 // file.
 func (r *FileReader) Read(rel string, max int64) ([]byte, os.FileInfo, error) {
-	dir, name, before, err := r.c.locate(filepath.FromSlash(rel))
+	dir, name, before, err := r.c.locate(rel)
 	if err != nil {
 		return nil, nil, err
 	}
