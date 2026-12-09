@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // interpreterFlags are the fixed options per runtime kind, which is the name of
@@ -40,18 +41,30 @@ func checkLaunch(exe string, o Options) error {
 			return fmt.Errorf("the directory of runtime %q is not an absolute path", name)
 		}
 	}
-	if (o.Interpreter == "") != (o.Entry == "") {
+	embedded := len(o.EntryContent) > 0
+	if embedded && o.Entry != "" {
+		return errors.New("launch options: Entry and EntryContent are exclusive")
+	}
+	if embedded != (o.EntryFile != "") {
+		return errors.New("launch options: EntryContent and EntryFile must be set together")
+	}
+	if (o.Interpreter == "") != (o.Entry == "" && !embedded) {
 		return errors.New("launch options: Interpreter and Entry must be set together")
 	}
-	if o.Entry == "" {
+	if o.Entry == "" && !embedded {
 		return nil
+	}
+	if embedded && (o.EntryFile != filepath.Base(o.EntryFile) || o.EntryFile == "." || o.EntryFile == ".." || strings.ContainsAny(o.EntryFile, `/\:`)) {
+		return errors.New("EntryFile must be a plain file name")
 	}
 	if exe != "" {
 		return errors.New("an engine has either an executable or an Entry, not both")
 	}
-	for _, p := range []struct{ what, path string }{
-		{"Interpreter", o.Interpreter}, {"Entry", o.Entry}, {"InstallDir", o.InstallDir},
-	} {
+	paths := []struct{ what, path string }{{"Interpreter", o.Interpreter}, {"InstallDir", o.InstallDir}}
+	if !embedded {
+		paths = append(paths, struct{ what, path string }{"Entry", o.Entry})
+	}
+	for _, p := range paths {
 		// An unclean path may name another file than the one checked by name.
 		if !filepath.IsAbs(p.path) || filepath.Clean(p.path) != p.path {
 			return fmt.Errorf("%s must be a clean absolute path", p.what)
@@ -64,8 +77,10 @@ func checkLaunch(exe string, o Options) error {
 }
 
 // interpreterLaunch checks the files of a script launch, which checkLaunch has
-// accepted, and returns the interpreter flags. root is absolute.
-func interpreterLaunch(root string, o Options) ([]string, error) {
+// accepted, and returns the interpreter flags. root is absolute, and dir is the
+// per-run directory of the launch (see launchDirectory), where a Node
+// bootstrap is written.
+func interpreterLaunch(root string, o Options, dir string) ([]string, error) {
 	var kind, runtimeDir string
 	for kind, runtimeDir = range o.Runtimes { // exactly one
 	}
@@ -73,8 +88,10 @@ func interpreterLaunch(root string, o Options) ([]string, error) {
 	if !ok {
 		return nil, fmt.Errorf("no interpreter flags are defined for runtime %q", kind)
 	}
-	if err := installed("Entry", o.Entry, "the engine install directory", o.InstallDir); err != nil {
-		return nil, err
+	if len(o.EntryContent) == 0 {
+		if err := installed("Entry", o.Entry, "the engine install directory", o.InstallDir); err != nil {
+			return nil, err
+		}
 	}
 	if err := installed("Interpreter", o.Interpreter, "the runtime install directory", runtimeDir); err != nil {
 		return nil, err
@@ -91,13 +108,55 @@ func interpreterLaunch(root string, o Options) ([]string, error) {
 	}
 	flags = slices.Clone(flags)
 	if kind == "node" {
-		boot, err := ensureBootstrap(o.InstallDir)
+		boot, err := writeBootstrap(dir)
 		if err != nil {
 			return nil, err
 		}
 		flags = append(flags, boot, o.InstallDir)
 	}
 	return flags, nil
+}
+
+// launchDirectory makes the private directory for one interpreted launch,
+// outside the analysed root. An embedded entry and the Node bootstrap are
+// written into it, so the interpreter opens files that only this process could
+// create, in a directory only its user can enter. That relies on the OS
+// temporary directory being private to the user (on Windows, the per-user
+// %TEMP% ACL); the 0700 mode alone does not give that on Windows. The cleanup
+// is never nil and removes the directory, even after an error.
+func launchDirectory(root string) (string, func(), error) {
+	made, err := os.MkdirTemp("", "gatelo-entry-*") // created 0700
+	if err != nil {
+		return "", func() {}, fmt.Errorf("entry directory: %w", err)
+	}
+	cleanup := func() { os.RemoveAll(made) }
+	dir, err := filepath.Abs(made)
+	if err != nil {
+		return "", cleanup, fmt.Errorf("entry directory: %w", err)
+	}
+	inside, err := within(root, dir)
+	if err != nil {
+		return "", cleanup, fmt.Errorf("entry directory: %w", err)
+	}
+	if inside {
+		return "", cleanup, errors.New("the temporary directory is inside the analysed root; set TMPDIR (TMP on Windows) outside it")
+	}
+	return dir, cleanup, nil
+}
+
+// writeEntry writes the embedded script of a launch into dir, a directory from
+// launchDirectory, and returns its path.
+func writeEntry(dir string, o Options) (string, error) {
+	path := filepath.Join(dir, o.EntryFile)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o400)
+	if err != nil {
+		return "", fmt.Errorf("entry: %w", err)
+	}
+	_, werr := f.Write(o.EntryContent)
+	if err := errors.Join(werr, f.Close()); err != nil {
+		return "", fmt.Errorf("entry: %w", err)
+	}
+	return path, nil
 }
 
 // installed requires path to be a regular file inside dir, both by name and

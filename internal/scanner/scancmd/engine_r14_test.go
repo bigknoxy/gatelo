@@ -52,7 +52,10 @@ func TestR14LaunchOptions(t *testing.T) {
 		"file set": {engines.Provisioned{Version: "1", Dir: "/c/e", Entry: "/c/e/boot.py", Interpreter: "/c/r/python3", Runtimes: runtimes},
 			"", runner.Options{Version: "1", Runtimes: runtimes, InstallDir: "/c/e", Entry: "/c/e/boot.py", Interpreter: "/c/r/python3"}},
 	} {
-		exe, got := launch(c.in)
+		exe, got, err := launch(c.in)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if exe != c.exe || !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: launch = %q %+v, want %q %+v", name, exe, got, c.exe, c.want)
 		}

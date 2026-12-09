@@ -214,6 +214,308 @@
           "executable": "gosec.exe"
         }
       ]
+    },
+    {
+      "name": "bandit",
+      "version": "1.9.4",
+      "license": "Apache-2.0",
+      "requires": [
+        "python"
+      ],
+      "artifacts": [
+        {
+          "os": "linux",
+          "arch": "amd64",
+          "kind": "file-set",
+          "entry": "embedded:bandit-entry.py",
+          "files": [
+            {
+              "url": "https://files.pythonhosted.org/packages/05/a4/a26d5b25671d27e03afb5401a0be5899d94ff8fab6a698b1ac5be3ec29ef/bandit-1.9.4-py3-none-any.whl",
+              "sha256": "f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e",
+              "size": 134741,
+              "unpack": "wheel",
+              "dest": "bandit-1.9.4-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/c9/31/5f0ac2f1a1c67423c995c731a11cd4ad05d081a2be969d74f868bdb9cc70/markdown_it_py-4.3.0-py3-none-any.whl",
+              "sha256": "7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa",
+              "size": 96951,
+              "unpack": "wheel",
+              "dest": "markdown_it_py-4.3.0-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl",
+              "sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
+              "size": 9979,
+              "unpack": "wheel",
+              "dest": "mdurl-0.1.2-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl",
+              "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+              "size": 1250147,
+              "unpack": "wheel",
+              "dest": "pygments-2.21.0-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/74/27/e5b8f34d02d9995b80abcef563ea1f8b56d20134d8f4e5e81733b1feceb2/pyyaml-6.0.3-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+              "sha256": "0f29edc409a6392443abf94b9cf89ce99889a1dd5376d94316ae5145dfedd5d6",
+              "size": 801626,
+              "unpack": "wheel",
+              "dest": "pyyaml-6.0.3-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl",
+              "sha256": "33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb",
+              "size": 310654,
+              "unpack": "wheel",
+              "dest": "rich-15.0.0-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/10/78/918aaff2864a8829d061db40acb9da04c89e5c3a01d65932b34432ebd78b/stevedore-5.10.0-py3-none-any.whl",
+              "sha256": "47c48dc09e75933106c1bba0a7690eef3b5acecdb807df6d47cc40b2532fa927",
+              "size": 56789,
+              "unpack": "wheel",
+              "dest": "stevedore-5.10.0-py3-none-any.whl"
+            }
+          ]
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "kind": "file-set",
+          "entry": "embedded:bandit-entry.py",
+          "files": [
+            {
+              "url": "https://files.pythonhosted.org/packages/05/a4/a26d5b25671d27e03afb5401a0be5899d94ff8fab6a698b1ac5be3ec29ef/bandit-1.9.4-py3-none-any.whl",
+              "sha256": "f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e",
+              "size": 134741,
+              "unpack": "wheel",
+              "dest": "bandit-1.9.4-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/c9/31/5f0ac2f1a1c67423c995c731a11cd4ad05d081a2be969d74f868bdb9cc70/markdown_it_py-4.3.0-py3-none-any.whl",
+              "sha256": "7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa",
+              "size": 96951,
+              "unpack": "wheel",
+              "dest": "markdown_it_py-4.3.0-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl",
+              "sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
+              "size": 9979,
+              "unpack": "wheel",
+              "dest": "mdurl-0.1.2-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl",
+              "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+              "size": 1250147,
+              "unpack": "wheel",
+              "dest": "pygments-2.21.0-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/50/31/b20f376d3f810b9b2371e72ef5adb33879b25edb7a6d072cb7ca0c486398/pyyaml-6.0.3-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+              "sha256": "ee2922902c45ae8ccada2c5b501ab86c36525b883eff4255313a253a3160861c",
+              "size": 767081,
+              "unpack": "wheel",
+              "dest": "pyyaml-6.0.3-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl",
+              "sha256": "33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb",
+              "size": 310654,
+              "unpack": "wheel",
+              "dest": "rich-15.0.0-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/10/78/918aaff2864a8829d061db40acb9da04c89e5c3a01d65932b34432ebd78b/stevedore-5.10.0-py3-none-any.whl",
+              "sha256": "47c48dc09e75933106c1bba0a7690eef3b5acecdb807df6d47cc40b2532fa927",
+              "size": 56789,
+              "unpack": "wheel",
+              "dest": "stevedore-5.10.0-py3-none-any.whl"
+            }
+          ]
+        },
+        {
+          "os": "darwin",
+          "arch": "arm64",
+          "kind": "file-set",
+          "entry": "embedded:bandit-entry.py",
+          "files": [
+            {
+              "url": "https://files.pythonhosted.org/packages/05/a4/a26d5b25671d27e03afb5401a0be5899d94ff8fab6a698b1ac5be3ec29ef/bandit-1.9.4-py3-none-any.whl",
+              "sha256": "f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e",
+              "size": 134741,
+              "unpack": "wheel",
+              "dest": "bandit-1.9.4-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/c9/31/5f0ac2f1a1c67423c995c731a11cd4ad05d081a2be969d74f868bdb9cc70/markdown_it_py-4.3.0-py3-none-any.whl",
+              "sha256": "7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa",
+              "size": 96951,
+              "unpack": "wheel",
+              "dest": "markdown_it_py-4.3.0-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl",
+              "sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
+              "size": 9979,
+              "unpack": "wheel",
+              "dest": "mdurl-0.1.2-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl",
+              "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+              "size": 1250147,
+              "unpack": "wheel",
+              "dest": "pygments-2.21.0-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/b1/16/95309993f1d3748cd644e02e38b75d50cbc0d9561d21f390a76242ce073f/pyyaml-6.0.3-cp313-cp313-macosx_11_0_arm64.whl",
+              "sha256": "2283a07e2c21a2aa78d9c4442724ec1eb15f5e42a723b99cb3d822d48f5f7ad1",
+              "size": 173252,
+              "unpack": "wheel",
+              "dest": "pyyaml-6.0.3-cp313-cp313-macosx_11_0_arm64.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl",
+              "sha256": "33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb",
+              "size": 310654,
+              "unpack": "wheel",
+              "dest": "rich-15.0.0-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/10/78/918aaff2864a8829d061db40acb9da04c89e5c3a01d65932b34432ebd78b/stevedore-5.10.0-py3-none-any.whl",
+              "sha256": "47c48dc09e75933106c1bba0a7690eef3b5acecdb807df6d47cc40b2532fa927",
+              "size": 56789,
+              "unpack": "wheel",
+              "dest": "stevedore-5.10.0-py3-none-any.whl"
+            }
+          ]
+        },
+        {
+          "os": "darwin",
+          "arch": "amd64",
+          "kind": "file-set",
+          "entry": "embedded:bandit-entry.py",
+          "files": [
+            {
+              "url": "https://files.pythonhosted.org/packages/05/a4/a26d5b25671d27e03afb5401a0be5899d94ff8fab6a698b1ac5be3ec29ef/bandit-1.9.4-py3-none-any.whl",
+              "sha256": "f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e",
+              "size": 134741,
+              "unpack": "wheel",
+              "dest": "bandit-1.9.4-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/c9/31/5f0ac2f1a1c67423c995c731a11cd4ad05d081a2be969d74f868bdb9cc70/markdown_it_py-4.3.0-py3-none-any.whl",
+              "sha256": "7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa",
+              "size": 96951,
+              "unpack": "wheel",
+              "dest": "markdown_it_py-4.3.0-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl",
+              "sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
+              "size": 9979,
+              "unpack": "wheel",
+              "dest": "mdurl-0.1.2-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl",
+              "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+              "size": 1250147,
+              "unpack": "wheel",
+              "dest": "pygments-2.21.0-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/d1/11/0fd08f8192109f7169db964b5707a2f1e8b745d4e239b784a5a1dd80d1db/pyyaml-6.0.3-cp313-cp313-macosx_10_13_x86_64.whl",
+              "sha256": "8da9669d359f02c0b91ccc01cac4a67f16afec0dac22c2ad09f46bee0697eba8",
+              "size": 181669,
+              "unpack": "wheel",
+              "dest": "pyyaml-6.0.3-cp313-cp313-macosx_10_13_x86_64.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl",
+              "sha256": "33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb",
+              "size": 310654,
+              "unpack": "wheel",
+              "dest": "rich-15.0.0-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/10/78/918aaff2864a8829d061db40acb9da04c89e5c3a01d65932b34432ebd78b/stevedore-5.10.0-py3-none-any.whl",
+              "sha256": "47c48dc09e75933106c1bba0a7690eef3b5acecdb807df6d47cc40b2532fa927",
+              "size": 56789,
+              "unpack": "wheel",
+              "dest": "stevedore-5.10.0-py3-none-any.whl"
+            }
+          ]
+        },
+        {
+          "os": "windows",
+          "arch": "amd64",
+          "kind": "file-set",
+          "entry": "embedded:bandit-entry.py",
+          "files": [
+            {
+              "url": "https://files.pythonhosted.org/packages/05/a4/a26d5b25671d27e03afb5401a0be5899d94ff8fab6a698b1ac5be3ec29ef/bandit-1.9.4-py3-none-any.whl",
+              "sha256": "f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e",
+              "size": 134741,
+              "unpack": "wheel",
+              "dest": "bandit-1.9.4-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl",
+              "sha256": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6",
+              "size": 25335,
+              "unpack": "wheel",
+              "dest": "colorama-0.4.6-py2.py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/c9/31/5f0ac2f1a1c67423c995c731a11cd4ad05d081a2be969d74f868bdb9cc70/markdown_it_py-4.3.0-py3-none-any.whl",
+              "sha256": "7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa",
+              "size": 96951,
+              "unpack": "wheel",
+              "dest": "markdown_it_py-4.3.0-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl",
+              "sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
+              "size": 9979,
+              "unpack": "wheel",
+              "dest": "mdurl-0.1.2-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl",
+              "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+              "size": 1250147,
+              "unpack": "wheel",
+              "dest": "pygments-2.21.0-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/97/c9/39d5b874e8b28845e4ec2202b5da735d0199dbe5b8fb85f91398814a9a46/pyyaml-6.0.3-cp313-cp313-win_amd64.whl",
+              "sha256": "79005a0d97d5ddabfeeea4cf676af11e647e41d81c9a7722a193022accdb6b7c",
+              "size": 154090,
+              "unpack": "wheel",
+              "dest": "pyyaml-6.0.3-cp313-cp313-win_amd64.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl",
+              "sha256": "33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb",
+              "size": 310654,
+              "unpack": "wheel",
+              "dest": "rich-15.0.0-py3-none-any.whl"
+            },
+            {
+              "url": "https://files.pythonhosted.org/packages/10/78/918aaff2864a8829d061db40acb9da04c89e5c3a01d65932b34432ebd78b/stevedore-5.10.0-py3-none-any.whl",
+              "sha256": "47c48dc09e75933106c1bba0a7690eef3b5acecdb807df6d47cc40b2532fa927",
+              "size": 56789,
+              "unpack": "wheel",
+              "dest": "stevedore-5.10.0-py3-none-any.whl"
+            }
+          ]
+        }
+      ]
     }
   ],
   "runtimes": [
@@ -266,6 +568,58 @@
           "size": 79174232,
           "archive": "zip",
           "executable": "go/bin/go.exe"
+        }
+      ]
+    },
+    {
+      "name": "python",
+      "version": "3.13.18",
+      "license": "PSF-2.0",
+      "artifacts": [
+        {
+          "os": "linux",
+          "arch": "amd64",
+          "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.13.18+20261208-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+          "sha256": "7bbc44ee15a9fc40f164506682064d1014695a9cbec99e3c1cba7ae7e37a2f4b",
+          "size": 31121343,
+          "archive": "tar.gz",
+          "executable": "python/bin/python3.13"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.13.18+20261208-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+          "sha256": "a430cb35e503b93af0722a968e98e04eeb708b088de08b5c9961efe345cd7083",
+          "size": 26821183,
+          "archive": "tar.gz",
+          "executable": "python/bin/python3.13"
+        },
+        {
+          "os": "darwin",
+          "arch": "arm64",
+          "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.13.18+20261208-aarch64-apple-darwin-install_only_stripped.tar.gz",
+          "sha256": "84822e190b61355cb221ae0f376a29e386f0017e908876914c6bc0a15886b45a",
+          "size": 22533496,
+          "archive": "tar.gz",
+          "executable": "python/bin/python3.13"
+        },
+        {
+          "os": "darwin",
+          "arch": "amd64",
+          "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.13.18+20261208-x86_64-apple-darwin-install_only_stripped.tar.gz",
+          "sha256": "6680a3d717b40d522eb4b5bc3ee564b12d78e1b9dfb4a04630d8f158640aa1d0",
+          "size": 22007255,
+          "archive": "tar.gz",
+          "executable": "python/bin/python3.13"
+        },
+        {
+          "os": "windows",
+          "arch": "amd64",
+          "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.13.18+20261208-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+          "sha256": "6d098792842b513c60c6e96f087257553cc705b9e06e8d7a200e10021eaf1c05",
+          "size": 22422103,
+          "archive": "tar.gz",
+          "executable": "python/python.exe"
         }
       ]
     }

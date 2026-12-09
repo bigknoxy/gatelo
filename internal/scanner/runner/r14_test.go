@@ -3,6 +3,8 @@ package runner
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,8 +110,13 @@ func TestR14ArgvOrder(t *testing.T) {
 			got := in.lines(t, "argv")
 			want := append([]string{in.interpreter}, flags...)
 			if kind == "node" {
-				// The embedded bootstrap, then the install it confines to.
-				want = append(want, bootstrapPath(in.dir), in.dir)
+				// The bootstrap, then the install it confines to. Its location is
+				// checked by TestNodeBootstrapInPerRunDir.
+				boot := got[1+len(flags)]
+				if filepath.Base(boot) != nodeBootstrapName {
+					t.Fatalf("bootstrap %q is not %s", boot, nodeBootstrapName)
+				}
+				want = append(want, boot, in.dir)
 			}
 			want = append(want, in.entry, "--out")
 			n := len(want)
@@ -387,37 +394,50 @@ func TestR14NodeConfinedToInstall(t *testing.T) {
 	}
 }
 
-// A bootstrap that differs from the embedded one is never run, and not
-// replaced either; a symlink in its place is refused too.
-func TestR14NodeBootstrapTamperedRefused(t *testing.T) {
-	opts, repo, entry := nodeInstall(t)
-	boot := bootstrapPath(opts.InstallDir)
-	for name, plant := range map[string]func() error{
-		"changed content": func() error { return os.WriteFile(boot, []byte("console.error('PWNED')\n"), 0o600) },
-		"symlink":         func() error { return os.Symlink(filepath.Join(opts.InstallDir, "entry.js"), boot) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			os.Remove(boot)
-			if err := plant(); err != nil {
-				t.Fatal(err)
-			}
-			res := Run(context.Background(), r14adapter{argv0: entry}, "", repo, opts)
-			if res.Status == StatusOK || strings.Contains(res.StderrTail, "PWNED") || !strings.Contains(res.Reason, "bootstrap") {
-				t.Fatalf("status %v reason %q stderr %q", res.Status, res.Reason, res.StderrTail)
-			}
-			if name == "changed content" {
-				if got, _ := os.ReadFile(boot); !strings.Contains(string(got), "PWNED") {
-					t.Fatal("the tampered file was overwritten")
-				}
-			}
-		})
+// The Node bootstrap is written into the per-run directory of the launch, the
+// one that holds an embedded entry, and removed with it. The run never reads or
+// writes the old shared cache path, so a file planted there has no effect.
+func TestNodeBootstrapInPerRunDir(t *testing.T) {
+	in := r14new(t)
+	base := t.TempDir()
+	t.Setenv("TMPDIR", base) // os.MkdirTemp("") uses this on every platform
+	if res := Run(context.Background(), r14adapter{}, "", in.root, in.options("node")); res.Status != StatusOK {
+		t.Fatal(res.Status, res.Reason)
+	}
+	boot := in.lines(t, "argv")[1+len(interpreterFlags["node"])]
+	if filepath.Base(boot) != nodeBootstrapName {
+		t.Fatalf("bootstrap %q is not %s", boot, nodeBootstrapName)
+	}
+	if dir := filepath.Dir(boot); filepath.Dir(dir) != base || !strings.HasPrefix(filepath.Base(dir), "gatelo-entry-") {
+		t.Fatalf("bootstrap %q is not in a per-run directory under %q", boot, base)
+	}
+	if _, err := os.Lstat(filepath.Dir(boot)); !os.IsNotExist(err) {
+		t.Fatalf("per-run directory survived the run (%v)", err)
 	}
 }
 
-// A missing bootstrap is written, read-only, with the embedded bytes.
-func TestR14NodeBootstrapWritten(t *testing.T) {
-	opts, _, _ := nodeInstall(t)
-	path, err := ensureBootstrap(opts.InstallDir)
+// The file at the old shared cache path is neither run nor replaced.
+func TestNodeBootstrapOldCachePathIgnored(t *testing.T) {
+	opts, repo, entry := nodeInstall(t)
+	sum := sha256.Sum256(nodeBootstrap)
+	old := filepath.Join(filepath.Dir(opts.InstallDir), ".gatelo-node-bootstrap-"+hex.EncodeToString(sum[:8])+".js")
+	const planted = "console.error('PWNED')\n"
+	if err := os.WriteFile(old, []byte(planted), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := Run(context.Background(), r14adapter{argv0: entry}, "", repo, opts)
+	if res.Status != StatusOK || strings.Contains(res.StderrTail, "PWNED") {
+		t.Fatalf("status %v reason %q stderr %q", res.Status, res.Reason, res.StderrTail)
+	}
+	if got, _ := os.ReadFile(old); string(got) != planted {
+		t.Fatal("the file at the old cache path was changed")
+	}
+}
+
+// The bootstrap written for a launch is exactly the embedded bytes, read-only.
+func TestWriteBootstrapEmbeddedBytes(t *testing.T) {
+	dir := t.TempDir()
+	path, err := writeBootstrap(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +445,7 @@ func TestR14NodeBootstrapWritten(t *testing.T) {
 	if err != nil || !bytes.Equal(got, nodeBootstrap) {
 		t.Fatalf("content differs (%v)", err)
 	}
-	if again, err := ensureBootstrap(opts.InstallDir); err != nil || again != path {
-		t.Fatalf("second call: %q %v", again, err)
+	if _, err := writeBootstrap(dir); err == nil {
+		t.Fatal("a second bootstrap replaced the first")
 	}
 }

@@ -30,6 +30,12 @@ type Provisioned struct {
 	// Entry is the script of a file set that Interpreter runs; empty for an
 	// archive artifact.
 	Entry string
+	// EntryName and EntrySHA256 name the entry and give the hex digest of its
+	// bytes when it is embedded in the gatelo binary; Entry is then empty and
+	// the runner writes the script from the binary for each launch (see
+	// EmbeddedEntry). Both are empty when Entry is a file of the install.
+	EntryName   string
+	EntrySHA256 string
 	// Interpreter is the executable of the required runtime; empty when the
 	// engine requires none. A native engine may require a runtime too (a
 	// toolchain), so launch through Interpreter only when Entry is set.
@@ -49,6 +55,11 @@ func (m *Manager) Provision(ctx context.Context, name string) (Provisioned, erro
 	}
 	if a.kind() == KindFileSet && len(e.Requires) == 0 {
 		return none, fmt.Errorf("engine %q: a file set needs a required runtime to run its entry", e.Name)
+	}
+	if name, ok := embeddedName(a.Entry); ok {
+		if _, ok := lookupEmbeddedEntry(name); !ok {
+			return none, fmt.Errorf("engine %q: embedded entry %q is not registered", e.Name, name)
+		}
 	}
 	root, err := filepath.Abs(m.opts.CacheDir)
 	if err != nil {
@@ -94,6 +105,13 @@ func (m *Manager) provision(ctx context.Context, e *Engine, a *Artifact) (Provis
 			return none, err
 		}
 		p.Dir, p.Entry = m.installDir(key), entry
+		if name, ok := embeddedName(a.Entry); ok {
+			re, ok := lookupEmbeddedEntry(name)
+			if !ok {
+				return none, fmt.Errorf("engine %q: embedded entry %q is not registered", e.Name, name)
+			}
+			p.EntryName, p.EntrySHA256 = name, re.digest
+		}
 		return p, nil
 	}
 	exe, err := m.installArchive(ctx, e, a)
@@ -131,12 +149,16 @@ func setKey(a *Artifact) string {
 // setAnchor is the file named as the executable in the manifest of a set. It
 // depends only on what setKey covers, not on Entry, so engines that differ only
 // in their entry share one install without invalidating it for each other. The
-// lock guarantees a verbatim file: the entry is one.
+// lock guarantees a verbatim file: the entry is one, unless it is embedded, which
+// gives the empty anchor when the set has no such file.
 func setAnchor(a *Artifact) string {
 	for _, f := range sortedFiles(a) {
 		if f.Unpack == UnpackNone {
 			return f.Dest
 		}
+	}
+	if _, embedded := embeddedName(a.Entry); embedded {
+		return "" // writeManifest then names the first file
 	}
 	return a.Entry
 }
@@ -160,6 +182,9 @@ func (m *Manager) installSet(ctx context.Context, e *Engine, a *Artifact, key st
 
 	dir := m.installDir(key)
 	entry := filepath.Join(dir, filepath.FromSlash(a.Entry))
+	if _, embedded := embeddedName(a.Entry); embedded {
+		entry = "" // the script is written by the runner at launch
+	}
 	if _, err := os.Lstat(dir); err == nil {
 		if verifySetTree(dir, key, setAnchor(a)) == nil {
 			return entry, nil

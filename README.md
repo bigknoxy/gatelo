@@ -22,12 +22,12 @@ store analysis results yet. The table lists only what has been built and verifie
 | PostgreSQL schema (migration `0001_init`: 29 tables, 48 partitions; applied on start) | Built |
 | Job queue library (leases, heartbeat, fencing token, backoff) | Built; no worker loop yet |
 | `gatelo` CLI: `gatelo version`, `gatelo scan --local` | Built. `gatelo scan --local` imports SARIF and coverage files that other tools produced, and can run Gitleaks, Ruff, staticcheck and gosec with `--engine`; it does not upload to a server |
-| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built; used by `gatelo scan --engine`; Gitleaks 8.30.1, Ruff 0.17.6, staticcheck 2026.2.2 and gosec 2.30.0 are listed, with one runtime (Go 1.27.5); no signature verification. It can also provision pinned runtimes and file-set engines (wheel and npm unpack), and `scan` can launch a script engine through its runtime; no script engine is pinned yet. staticcheck and gosec need the pinned Go runtime and run offline; see [Go projects](#go-projects) |
+| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built; used by `gatelo scan --engine`; Gitleaks 8.30.1, Ruff 0.17.6, staticcheck 2026.2.2 and gosec 2.30.0 are listed, with two runtimes (Go 1.27.5 and Python); no signature verification. It can also provision pinned runtimes and file-set engines (wheel and npm unpack), and `scan` can launch a script engine through its runtime; Bandit 1.9.4 is the first script engine, on the pinned Python runtime, with its entry script embedded in the binary. staticcheck and gosec need the pinned Go runtime and run offline; see [Go projects](#go-projects) |
 | Tree-sitter spike (`spikes/treesitter/`) | Done: pure-Go runtime chosen, behind an interface |
 | Issue-tracking matcher (`internal/server/tracking`) | Prototype: a pure library with unit tests and a replay on real git history (`spikes/tracking/`); not connected to the server |
 | MSBuild analyzer injection spike (`spikes/msbuild/`) | Done on macOS with the .NET SDK; not tested on Windows or with `msbuild.exe` |
 | Scanner libraries (`internal/scanner/`): finding model, SARIF 2.1.0 import and export, changed-line (new code) set from `git diff`, coverage import (LCOV, Cobertura, OpenCover, Go cover), `gatelo.yml` parsing, local quality gate, cross-engine deduplication | Built with unit and fuzz tests; called by `gatelo scan --local`. SARIF and coverage test fixtures are hand-written, not captured engine output. Deduplication merges findings from different engines when they share a canonical rule ID; the rule map and engine precedence come from the `dedup:` section of `gatelo.yml`. No built-in rule map ships yet |
-| Engine adapters (`internal/scanner/runner`) | Gitleaks (directory tree, not git history), Ruff, staticcheck and gosec (Go modules; see [Go projects](#go-projects)). Tested with fake engines; Ruff 0.17.6, staticcheck 2026.2.2 and gosec 2.30.0 also against the real binaries (opt-in tests); the real Gitleaks binary has not yet been run through it |
+| Engine adapters (`internal/scanner/runner`) | Gitleaks (directory tree, not git history), Ruff, Bandit (Python tree; see below), staticcheck and gosec (Go modules; see [Go projects](#go-projects)). Tested with fake engines; Ruff 0.17.6, staticcheck 2026.2.2 and gosec 2.30.0 also against the real binaries (opt-in tests); the real Gitleaks binary has not yet been run through it |
 | `gatelo report`: files SARIF findings as GitHub issues or Azure DevOps work items (`internal/tracker`, `internal/scanner/reportcmd`) | Built. Dry run by default; creates, updates and reopens items, and with `close_missing: true` closes items whose finding is gone, but only when the producing engine ran completely. Tested against fake backends only; not yet run against a live GitHub or Azure DevOps. Needs a release that includes `report`; releases cut before it was merged do not have it |
 | Server upload from `gatelo scan`, ingest | Not started |
 | GitHub integration | Not started |
@@ -65,7 +65,7 @@ bin/gatelo scan --local --sarif results.sarif --coverage lcov.info --base origin
 | `--sarif FILE` | SARIF 2.1.0 input; repeatable. |
 | `--allow-skipped-sarif` | Import `--sarif` files that may be incomplete: skipped failure results, results in external property files, or a tool that reported unsuccessful execution or error-level notifications. Without it such a file fails the scan (exit `2`). An error notification whose location is outside the root always fails. |
 | `--coverage FILE` | LCOV, Cobertura, OpenCover or Go cover input; repeatable. |
-| `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. `gitleaks`, `ruff`, `staticcheck` or `gosec`. The two Go engines need the module's dependencies available offline; see [Go projects](#go-projects). |
+| `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. `gitleaks`, `ruff`, `bandit`, `staticcheck` or `gosec`. The two Go engines need the module's dependencies available offline; see [Go projects](#go-projects). |
 | `--base REF` | Git ref to diff against (merge base). Without it, every finding counts as new code, and coverage on new code has no data, so a new-line coverage condition is reported as `NO DATA` and does not fail the gate. |
 | `--out FILE` | Write the merged, deduplicated findings as SARIF 2.1.0, with engine file coverage in the run properties (see Engines). |
 | `--root DIR` | Directory to analyse; default is the current directory. It can be a subdirectory of the git repository. Paths in SARIF and coverage files, and relative `--config`, `--sarif`, `--coverage` and `--out` paths, are relative to it. |
@@ -114,7 +114,7 @@ an invalid name, sets `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `NODE_PATH`, `PYTHONPATH
 element that is not an absolute path, without `..`, inside the engine executable's directory or a
 provisioned runtime (the committed lock lists one: Go 1.27.5). Each element must exist and still lie inside one of
 those directories after links are resolved.
-A script engine (a file set; none is listed yet) is started as its pinned runtime's interpreter, with
+A script engine (a file set; Bandit is the first) is started as its pinned runtime's interpreter, with
 fixed flags (Python `-I -S -B`, Node `--no-addons --no-global-search-paths` and an embedded bootstrap that confines `require` to the install), then the engine's entry
 file and arguments, under the same environment; its `PATH` may name directories inside the engine's
 install directory or the runtime. The run fails if the entry or interpreter lies outside its install
@@ -180,6 +180,16 @@ the SARIF level, so every Ruff finding, including a syntax error, is `major`. No
 skipped (reason `notebook`), as are look-alikes Ruff does not lint, such as `A.PY` or an extensionless
 python shebang script (reason `extension`); skips make the run partial with a warning. A tree with
 none of these files is not applicable. A directory or file Ruff cannot read fails the run (exit `2`).
+
+Bandit (`--engine bandit`, Bandit 1.9.4 on the pinned Python runtime) analyses every `.py` file under the root. It runs
+as `python -I -S -B` with the embedded entry script, which reads the install from `GATELO_ENGINE_DIR`; the install's
+`site/` holds the unpacked wheels, and no sdist is ever installed. Repo configuration is ignored: Bandit gets an
+empty `--ini` file, so a `.bandit` file or `pyproject.toml` in the tree does not skip checks, and `# nosec` comments
+are ignored (`--ignore-nosec`), so each such finding still counts. Bandit's default directory exclusions are
+replaced by a fixed list, and symlinks are recorded as skipped. Bandit's `LOW`, `MEDIUM` and `HIGH` severities map to
+the SARIF levels, and an unknown severity fails the run. A file Bandit reports as an error (for example a syntax
+error) fails the run (exit `2`), as does a `.py` file missing from Bandit's per-file metrics. A tree with no `.py`
+files is not applicable.
 
 staticcheck (`--engine staticcheck`) and gosec (`--engine gosec`) analyse a Go module. Each runs as its own
 executable under the pinned Go runtime (Go 1.27.5) as toolchain, with the hermetic environment described under

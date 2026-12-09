@@ -138,6 +138,19 @@ func writeManifest(stage, archiveSHA, exeRel string) error {
 		return err
 	}
 	sort.Slice(m.Entries, func(i, j int) bool { return m.Entries[i].Path < m.Entries[j].Path })
+	if exeRel == "" {
+		// No anchor was given (a set of wheels and packages only): the first
+		// file stands for the tree, which every file is hashed against anyway.
+		for _, e := range m.Entries {
+			if e.Type == "file" {
+				m.Executable = e.Path
+				break
+			}
+		}
+		if m.Executable == "" {
+			return errors.New("manifest: the tree holds no file")
+		}
+	}
 	for i := len(dirs) - 1; i >= 0; i-- {
 		if err := syncDir(dirs[i]); err != nil {
 			return err
@@ -181,6 +194,9 @@ func checkTree(dir, archiveSHA, exeRel string, hashAll bool) error {
 	m, err := readManifest(dir)
 	if err != nil {
 		return err
+	}
+	if exeRel == "" && m.Executable != "" {
+		exeRel = m.Executable // anchor chosen by writeManifest; the entries below must list it
 	}
 	if m.Archive != archiveSHA || m.Executable != exeRel {
 		return errors.New("manifest is for a different archive or executable")

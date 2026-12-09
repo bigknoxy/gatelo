@@ -14,6 +14,8 @@ v1.2.3-rc.1  # example pre-release tag
 2026.2.2     # staticcheck, pinned in engines.lock
 2.30.0       # gosec, pinned in engines.lock
 1.27.5       # Go runtime, pinned in engines.lock
+1.9.4        # Bandit, pinned in engines.lock
+3.13.18      # CPython runtime, pinned in engines.lock
 v8.30.1      # Gitleaks release tag in a download URL
 0.69.4       # Trivy release cited in the threat model
 0.37.0       # corepack, installed in deploy/Dockerfile
