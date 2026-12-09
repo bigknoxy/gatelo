@@ -204,8 +204,8 @@ message. A result path is kept literal, so `a%20b.js` and `a b.js` stay two file
 finding still counts. `no-undef` is off, because the scan has no type or environment information. There is no
 type-aware TypeScript analysis. Files under `node_modules`, `*.min.js` files and `.d.ts` declaration files (only those
 two suffixes; `.min.cjs` or `.d.mts` are analysed) are skipped with reasons (`vendored`, `minified`, `declaration`), as are
-look-alike extensions such as `A.JS` (`extension`) and files over 4 MiB (`too-large`); more than 256 MiB of source fails the
-run. Symlinks are not followed, and a run that skipped any (a JS or TS name, or a link to a directory) says so in a
+files over 4 MiB (`too-large`); more than 256 MiB of source fails the run. Extensions and these suffixes match in any case
+on every platform: `A.JS` is analysed and `A.MIN.JS` is skipped. Symlinks are not followed, and a run that skipped any (a JS or TS name, or a link to a directory) says so in a
 warning. A file ESLint cannot parse fails the run (exit `2`), as does a file missing from ESLint's results, a
 suppressed message, a message without a rule, a report missing an explicit `messages` or `suppressedMessages` array or repeating a key, or any output on stderr, a blank line included. A tree with no JS or TS files is not applicable.
 

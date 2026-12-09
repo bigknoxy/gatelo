@@ -56,7 +56,7 @@ func TestPrepareStagesFileBytesForStdin(t *testing.T) {
 			t.Fatalf("text of %q = %q, want %q", k, got[k], v)
 		}
 	}
-	if fi, err := os.Stat(filepath.Join(dir, (Adapter{}).StdinFile())); err != nil || fi.Mode().Perm()&0o077 != 0 {
+	if fi, err := os.Stat(filepath.Join(dir, (Adapter{}).StdinFile())); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0) {
 		t.Fatalf("the input file must be private: %v %v", fi, err)
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"unicode"
 
@@ -28,7 +27,6 @@ const (
 	reasonVendored    = "vendored"
 	reasonMinified    = "minified"
 	reasonDeclaration = "declaration"
-	reasonExtension   = "extension"
 	reasonTooLarge    = "too-large"
 )
 
@@ -43,7 +41,7 @@ var (
 // tree at the worst moment.
 var afterScan func()
 
-// extensions the entry lints, exact lowercase.
+// extensions the entry lints, in lowercase; names match in any case.
 var analysedExt = map[string]bool{
 	".js": true, ".cjs": true, ".mjs": true, ".jsx": true,
 	".ts": true, ".tsx": true, ".mts": true, ".cts": true,
@@ -84,8 +82,7 @@ func scan(root string) (inventory, error) {
 		}
 		rel = filepath.ToSlash(rel)
 		name := d.Name()
-		ext := filepath.Ext(name)
-		lower := strings.ToLower(ext)
+		lower := strings.ToLower(filepath.Ext(name))
 		if d.Type()&fs.ModeSymlink != 0 {
 			if analysedExt[lower] {
 				inv.Symlinks = append(inv.Symlinks, rel)
@@ -95,10 +92,6 @@ func scan(root string) (inventory, error) {
 			return nil
 		}
 		if !analysedExt[lower] {
-			return nil
-		}
-		if ext != lower && runtime.GOOS != "windows" {
-			inv.Skipped = append(inv.Skipped, runner.SkippedFile{Path: rel, Reason: reasonExtension})
 			return nil
 		}
 		switch reason := skipReason(rel, strings.ToLower(name)); {

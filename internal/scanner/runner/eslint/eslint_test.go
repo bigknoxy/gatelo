@@ -164,11 +164,24 @@ func TestValidatorRelativeFilePaths(t *testing.T) {
 }
 
 func TestValidatorRejectsPathOutsideRoot(t *testing.T) {
-	err := validateWith(t, func(root string) string {
-		return strings.Replace(okReport(root), filepath.ToSlash(root), filepath.ToSlash(root)+"/../elsewhere", 1)
-	})
-	if err == nil {
-		t.Fatal("a result outside the root must fail")
+	sep := string(filepath.Separator)
+	for name, outside := range map[string]func(root string) string{
+		// Not filepath.Join, which would clean the ".." away.
+		"absolute": func(root string) string { return root + sep + ".." + sep + "a.js" },
+		"relative": func(string) string { return ".." + sep + "a.js" },
+		"rooted":   func(string) string { return sep + "a.js" },
+		"sibling":  func(root string) string { return root + "-x" + sep + "a.js" },
+	} {
+		err := validateWith(t, func(root string) string {
+			p, err := json.Marshal(outside(root))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return strings.TrimSuffix(okReport(root), "]") + `,{"filePath":` + string(p) + `,"messages":[],"suppressedMessages":[]}]`
+		})
+		if err == nil || !strings.Contains(err.Error(), "outside the tree") {
+			t.Errorf("%s: a result outside the root must fail as outside the tree: %v", name, err)
+		}
 	}
 }
 
@@ -193,6 +206,8 @@ func TestPrepareInventorySkipsWithReasons(t *testing.T) {
 		"types/index.d.mts":         "x\n",
 		"types/index.d.cts":         "x\n",
 		"UPPER.JS":                  "x\n",
+		"dist/APP2.MIN.JS":          "x\n",
+		"types/OTHER.D.TS":          "x\n",
 		"notes.txt":                 "hello",
 		"style.css":                 "a{}",
 		".git/hooks/pre.js":         "x\n",
@@ -214,7 +229,7 @@ func TestPrepareInventorySkipsWithReasons(t *testing.T) {
 	// Only .min.js and .d.ts are exempt, as the plan lists; the other minified
 	// and declaration suffixes are ordinary files and are analysed.
 	wantAnalysed := []string{"a.js", "b.cjs", "c.mjs", "d.jsx", "e.ts", "f.tsx", "g.mts", "h.cts", "src/deep/i.js",
-		"dist/lib.min.mjs", "dist/lib.min.cjs", "types/index.d.mts", "types/index.d.cts"}
+		"dist/lib.min.mjs", "dist/lib.min.cjs", "types/index.d.mts", "types/index.d.cts", "UPPER.JS"}
 	got := slices.Clone(cov.Analysed)
 	slices.Sort(got)
 	slices.Sort(wantAnalysed)
@@ -226,9 +241,8 @@ func TestPrepareInventorySkipsWithReasons(t *testing.T) {
 		"web/node_modules/p/q.ts":   reasonVendored,
 		"dist/app.min.js":           reasonMinified,
 		"types/index.d.ts":          reasonDeclaration,
-	}
-	if runtime.GOOS != "windows" {
-		want["UPPER.JS"] = reasonExtension
+		"dist/APP2.MIN.JS":          reasonMinified,
+		"types/OTHER.D.TS":          reasonDeclaration,
 	}
 	gotSkipped := map[string]string{}
 	for _, s := range cov.Skipped {

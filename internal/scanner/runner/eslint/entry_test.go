@@ -125,6 +125,25 @@ func TestEntryScriptFileFallsBackFromModule(t *testing.T) {
 	}
 }
 
+// An uppercase extension is linted like its lowercase form, and the result
+// keeps the file's own name.
+func TestEntryExtensionCaseDoesNotMatter(t *testing.T) {
+	r := runEntry(t, map[string]string{
+		"A.JS":  "eval('1');\n",
+		"B.TS":  "export const x: number = 1;\neval('2');\n",
+		"S.Js":  "with (Math) { eval('3'); }\n",
+		"C.TSX": "export const C = () => <div/>;\neval('4');\n",
+	}, []string{"A.JS", "B.TS", "S.Js", "C.TSX"})
+	if strings.Count(r.raw, `"ruleId":"no-eval"`) != 4 || strings.Contains(r.raw, `"fatal":true`) {
+		t.Fatalf("every file must be parsed and linted: %s", r.raw)
+	}
+	for _, res := range r.results {
+		if name := filepath.Base(res.FilePath); name != "A.JS" && name != "B.TS" && name != "S.Js" && name != "C.TSX" {
+			t.Fatalf("result renamed the file: %q", res.FilePath)
+		}
+	}
+}
+
 // The report carries no source text and no fix output, and a failure speaks
 // in a fixed message with no stack.
 func TestEntryOutputIsMinimalAndStderrFixed(t *testing.T) {

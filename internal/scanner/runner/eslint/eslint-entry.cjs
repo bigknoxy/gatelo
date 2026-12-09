@@ -128,15 +128,18 @@ async function main() {
   for (const f of files) {
     if (!f || typeof f.path !== 'string' || typeof f.text !== 'string') fail('a malformed input file');
     const abs = path.resolve(root, f.path);
+    // Gatelo matches extensions in any case; the config globs do not, so the
+    // file is linted under a lowercase extension and reported under its own name.
+    const as = abs.replace(/\.[^./\\]*$/, (e) => e.toLowerCase());
     const code = f.text.replace(/^\ufeff/, '');
-    let r = (await module.lintText(code, { filePath: abs }))[0];
+    let r = (await module.lintText(code, { filePath: as }))[0];
     // A .js file may be a script: retry as one when it does not parse as a module.
-    if (fatal(r) && /\.jsx?$/.test(f.path)) {
+    if (fatal(r) && /\.jsx?$/i.test(f.path)) {
       script = script || engine(root, 'script');
-      const s = (await script.lintText(code, { filePath: abs }))[0];
+      const s = (await script.lintText(code, { filePath: as }))[0];
       if (!fatal(s)) r = s;
     }
-    results.push(slim(r));
+    results.push({ ...slim(r), filePath: abs });
   }
   fs.writeFileSync(out, JSON.stringify(results));
 }
