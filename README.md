@@ -22,7 +22,7 @@ store analysis results yet. The table lists only what has been built and verifie
 | PostgreSQL schema (migration `0001_init`: 29 tables, 48 partitions; applied on start) | Built |
 | Job queue library (leases, heartbeat, fencing token, backoff) | Built; no worker loop yet |
 | `gatelo` CLI: `gatelo version`, `gatelo scan --local` | Built. `gatelo scan --local` imports SARIF and coverage files that other tools produced, and can run Gitleaks, Ruff, staticcheck and gosec with `--engine`; it does not upload to a server |
-| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built; used by `gatelo scan --engine`; Gitleaks 8.30.1, Ruff 0.17.6, staticcheck 2026.2.2 and gosec 2.30.0 are listed, with two runtimes (Go 1.27.5 and Python); no signature verification. It can also provision pinned runtimes and file-set engines (wheel and npm unpack), and `scan` can launch a script engine through its runtime; Bandit 1.9.4 is the first script engine, on the pinned Python runtime, with its entry script embedded in the binary. staticcheck and gosec need the pinned Go runtime and run offline; see [Go projects](#go-projects) |
+| Engine manager (`engines.lock`, SHA-256 verification, private locked cache, safe extraction) | Built; used by `gatelo scan --engine`; Gitleaks 8.30.1, Ruff 0.17.6, staticcheck 2026.2.2 and gosec 2.30.0 are listed, with two runtimes (Go 1.27.5 and Python); no signature verification. It can also provision pinned runtimes and file-set engines (wheel and npm unpack), and `scan` can launch a script engine through its runtime; the Roslyn NetAnalyzers 10.0.202 nupkg is pinned for `gatelo exec`; Bandit 1.9.4 is the first script engine, on the pinned Python runtime, with its entry script embedded in the binary. staticcheck and gosec need the pinned Go runtime and run offline; see [Go projects](#go-projects) |
 | Tree-sitter spike (`spikes/treesitter/`) | Done: pure-Go runtime chosen, behind an interface |
 | Issue-tracking matcher (`internal/server/tracking`) | Prototype: a pure library with unit tests and a replay on real git history (`spikes/tracking/`); not connected to the server |
 | MSBuild analyzer injection spike (`spikes/msbuild/`) | Done on macOS with the .NET SDK; not tested on Windows or with `msbuild.exe` |
@@ -65,7 +65,8 @@ bin/gatelo scan --local --sarif results.sarif --coverage lcov.info --base origin
 | `--sarif FILE` | SARIF 2.1.0 input; repeatable. |
 | `--allow-skipped-sarif` | Import `--sarif` files that may be incomplete: skipped failure results, results in external property files, or a tool that reported unsuccessful execution or error-level notifications. Without it such a file fails the scan (exit `2`). An error notification whose location is outside the root always fails. |
 | `--coverage FILE` | LCOV, Cobertura, OpenCover or Go cover input; repeatable. |
-| `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. `gitleaks`, `ruff`, `bandit`, `staticcheck` or `gosec`. The two Go engines need the module's dependencies available offline; see [Go projects](#go-projects). |
+| `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. `gitleaks`, `ruff`, `bandit`, `staticcheck` or `gosec`. The two Go engines need the module's dependencies available offline; see [Go projects](#go-projects). `roslyn` is not run by `scan`: it needs evidence from `gatelo exec` and fails with exit `2` without it. |
+| `--exec-results DIR` | Import verified `gatelo exec` evidence from DIR as engine `roslyn`. Without the flag, `ROOT/.gatelo/exec` is used when it holds a `bundle.json`, and a notice says so. See [C# with Roslyn analyzers](#c-with-roslyn-analyzers). |
 | `--base REF` | Git ref to diff against (merge base). Without it, every finding counts as new code, and coverage on new code has no data, so a new-line coverage condition is reported as `NO DATA` and does not fail the gate. |
 | `--out FILE` | Write the merged, deduplicated findings as SARIF 2.1.0, with engine file coverage in the run properties (see Engines). |
 | `--root DIR` | Directory to analyse; default is the current directory. It can be a subdirectory of the git repository. Paths in SARIF and coverage files, and relative `--config`, `--sarif`, `--coverage` and `--out` paths, are relative to it. |
@@ -338,6 +339,69 @@ characters other than letters, digits, `.`, `_` and `-` replaced by `-` (`Ruff` 
 A key is split at the first `/`. A key without an engine or a rule part, or an engine name that is
 not in the normalised form (in a key or in `precedence`), is a configuration error (exit `2`).
 Engines not listed in `precedence` come after the listed ones, in alphabetical order.
+
+### C# with Roslyn analyzers
+
+> **Trust precondition.** `gatelo exec` evidence is only trustworthy when the build runs in a trusted context
+> (protected-branch CI, no untrusted pull-request code). The build runs code from the repository (MSBuild targets,
+> source generators, analyzers), and that code can forge the evidence, including every digest in it. Do not gate
+> untrusted pull requests on it, and do not accept a `.gatelo/` directory that was committed to the repository or
+> produced by an earlier untrusted job. `gatelo exec` prints this precondition on every successful run.
+
+Roslyn analyzers run inside the compiler, so gatelo cannot run them on a source tree alone. `gatelo exec` runs
+**your own build** with the analyzers switched on and their SARIF recorded, then verifies the evidence:
+
+```
+gatelo exec [--root DIR] [--out DIR] [--sdk-analyzers] -- dotnet build MySolution.sln
+gatelo scan --local --exec-results .gatelo/exec
+```
+
+It sets MSBuild environment variables (a before-props and an after-targets file in a private temp directory, chained
+after any `CustomBefore/AfterMicrosoftCommon*` you already use) and starts the command in the root. For each project
+and target framework it records a started marker, a manifest and the compiler's SARIF under `--out` (default
+`ROOT/.gatelo/exec`). `--out` must not exist yet: gatelo creates it, never deletes or reuses one, and refuses symlinks,
+so remove the old directory before running again. Keep `.gatelo/` out of version control. The NetAnalyzers 10.0.202
+package is pinned in `engines.lock` and the loaded assemblies are compared with it by SHA-256; `--sdk-analyzers` uses
+the analyzers bundled with the SDK instead.
+
+Evidence is fail-closed, and `gatelo exec` exits `2` when:
+
+- the build command fails (including a repo that makes a specific warning an error), or no project was compiled;
+- a started project has no manifest or SARIF, the marker and manifest disagree on project or target framework, or the
+  SARIF is stale, does not parse, or is not exactly one run;
+- `RunAnalyzers` is false, either NetAnalyzers assembly (common and C#) was not loaded, or a loaded one differs from
+  the pin;
+- the compiler reports that an analyzer failed to load or crashed (`AD0001`, `CS8032`, `CS8034` and similar), or an
+  invocation is malformed or unsuccessful;
+- a security rule listed below is not loaded or not enabled in a compile;
+- analysis rules are turned off: a `CA` rule, category or all rules set to `none`, `silent` or `refactoring` in an
+  `.editorconfig`, `.globalconfig` or ruleset, `generated_code = true`, `WarningLevel=0`, or an
+  `AnalysisLevel`/`AnalysisMode` of none. A UTF-16 configuration file or a ruleset with `<Include>` also fails, because
+  gatelo does not read it;
+- a source file changed after it was compiled, or a result's primary location cannot be mapped to a path.
+
+`gatelo scan` accepts the bundle only if it matches the checkout: the SARIF hash, the SHA-256 of every `.cs` file and
+repository analyzer configuration file (none added, removed or changed), and the digest of the build files this gatelo
+injects. A `.cs` file that no built project compiled makes the analysis partial: `scan` exits `2` with `analysis
+incomplete; the quality gate was not evaluated`. Results for generated files (such as `obj/`) and related locations
+outside the root are dropped and counted.
+
+Repo configuration is not trusted: `NoWarn` is reset to the SDK default, warnings-as-errors is switched off, and an
+injected `.globalconfig` (`global_level = 100`) sets the severity of the Security and Reliability categories and also
+enables, by id, every Security rule of the pinned set at `warning`, including those that ship disabled:
+
+| Area | Rules |
+|---|---|
+| SQL, sealed interfaces, corrupted-state exceptions | `CA2100`, `CA2119`, `CA2153` |
+| Insecure deserialization | `CA2300`-`CA2302`, `CA2305`, `CA2310`-`CA2312`, `CA2315`, `CA2321`, `CA2322`, `CA2326`-`CA2330`, `CA2350`-`CA2356`, `CA2361`, `CA2362` |
+| Injection (taint analysis) | `CA3001`-`CA3012` |
+| XML, XSLT, antiforgery | `CA3061`, `CA3075`-`CA3077`, `CA3147` |
+| Cryptography, certificates, tokens, cookies and related | `CA5350`, `CA5351`, `CA5358`-`CA5405` |
+
+Taint analysis can make the build noticeably slower. Other rules that ship disabled stay disabled. `#pragma` and `[SuppressMessage]` suppressions
+are counted and ignored. The build's own `ErrorLog` is replaced, and the network is not blocked during the build
+(restore may download). The .NET SDK and the build command are yours. Tested on macOS with SDK 10.0.202; not tested on
+Windows or with `msbuild.exe`.
 
 ### GitHub Actions
 
@@ -639,6 +703,9 @@ argv, URLs or logs):
 The `origin` remote must be an https URL on the platform host; any other host is refused before the token is used.
 
 ### Security
+
+C# analysis through `gatelo exec` is only trustworthy when the build runs in a trusted context (protected-branch CI,
+no untrusted pull-request code); see [C# with Roslyn analyzers](#c-with-roslyn-analyzers).
 
 The server sends a strict `Content-Security-Policy`, `X-Content-Type-Options: nosniff`,
 `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`, accepts only `GET` and `HEAD`, and runs
