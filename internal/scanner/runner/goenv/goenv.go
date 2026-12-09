@@ -102,7 +102,7 @@ func ModCache(root string) (string, error) {
 	if hasUnsafePathChars(v) {
 		return "", fmt.Errorf("goenv: GATELO_GOMODCACHE contains a list separator, NUL or newline: %q", v)
 	}
-	info, err := os.Stat(v)
+	info, err := statDir(v)
 	if err != nil {
 		return "", fmt.Errorf("goenv: GATELO_GOMODCACHE must exist and be a directory: %w", err)
 	}
@@ -162,4 +162,19 @@ func ModMode(root string) (string, error) {
 		return "vendor", nil
 	}
 	return "readonly", nil
+}
+
+// statDir resolves dir's symlinks, then stats the result through an os.Root
+// opened on its parent.
+func statDir(dir string) (os.FileInfo, error) {
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, err
+	}
+	r, err := os.OpenRoot(filepath.Dir(dir))
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	return r.Stat(filepath.Base(dir))
 }
