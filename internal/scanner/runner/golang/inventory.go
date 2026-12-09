@@ -33,8 +33,6 @@ type Inventory struct {
 	Skipped  []runner.SkippedFile `json:"skipped"`
 }
 
-func (i Inventory) empty() bool { return len(i.Analysed) == 0 && len(i.Skipped) == 0 }
-
 // ignoredDir reports whether the go tool skips a directory of this name when
 // it expands "./...": testdata, and names starting with "_" or ".".
 func ignoredDir(name string) bool {

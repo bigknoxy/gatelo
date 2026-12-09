@@ -337,7 +337,7 @@ func TestValidate(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			root, dir := prepared(t, c.files)
-			stdout := strings.ReplaceAll(c.stdout, "ROOT", root)
+			stdout := strings.ReplaceAll(c.stdout, "ROOT", jsonStr(root))
 			_, err := (Adapter{}).Validate(runner.Validation{Root: root, Dir: dir, Stdout: []byte(stdout)})
 			if c.want == "" {
 				if err != nil {
@@ -354,9 +354,15 @@ func TestValidate(t *testing.T) {
 
 func TestValidateErrorNamesFirstPathSorted(t *testing.T) {
 	root, dir := prepared(t, 1)
-	stdout := `{"Golang errors":{"` + root + `/z.go":[{"line":1,"column":1,"error":"zzz"}],"` + root + `/b.go":[{"line":2,"column":3,"error":"bbb"},{"line":4,"column":5,"error":"ccc"}]},"Stats":{"files":1}}`
+	stdout := `{"Golang errors":{"` + jsonStr(filepath.Join(root, "z.go")) + `":[{"line":1,"column":1,"error":"zzz"}],"` + jsonStr(filepath.Join(root, "b.go")) + `":[{"line":2,"column":3,"error":"bbb"},{"line":4,"column":5,"error":"ccc"}]},"Stats":{"files":1}}`
 	_, err := (Adapter{}).Validate(runner.Validation{Root: root, Dir: dir, Stdout: []byte(stdout)})
 	if err == nil || !strings.Contains(err.Error(), "b.go") || !strings.Contains(err.Error(), "bbb") || strings.Contains(err.Error(), "zzz") {
 		t.Fatalf("err=%v", err)
 	}
+}
+
+// jsonStr escapes s for use inside a JSON string literal (Windows paths hold backslashes).
+func jsonStr(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b[1 : len(b)-1])
 }
