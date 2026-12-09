@@ -262,10 +262,18 @@ func run(ctx context.Context, a Adapter, exe, root string, opts Options, stderr 
 		}
 	}
 	env := allowedEnv(os.Environ(), runtime.GOOS)
+	input := EnvInput{Dir: dir, Runtimes: copyRuntimes(opts.Runtimes)}
 	if p, ok := a.(EnvProvider); ok {
-		env, err = providedEnv(p, env, engineDir, EnvInput{Dir: dir, Runtimes: copyRuntimes(opts.Runtimes)})
+		env, err = providedEnv(p, env, engineDir, input)
 		if err != nil {
 			return fail("environment: %s", reasonText(err.Error()))
+		}
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	if preflight, ok := a.(Preflight); ok {
+		if err := preflight.Preflight(runCtx, root, input); err != nil {
+			return fail("preflight: %w", err)
 		}
 	}
 
@@ -281,8 +289,6 @@ func run(ctx context.Context, a Adapter, exe, root string, opts Options, stderr 
 		}
 		argv = append(prefix, argv...)
 	}
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
 	cmd.Dir = root
 	cmd.Env = env

@@ -1,6 +1,7 @@
 package golang
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -145,6 +146,21 @@ func TestEnvFails(t *testing.T) {
 	}
 	if _, err := Coverage(runner.Validation{Dir: t.TempDir()}); err == nil {
 		t.Error("coverage without state accepted")
+	}
+}
+
+func TestVerifyInventoryRejectsNewerToolchainDirective(t *testing.T) {
+	t.Setenv("GATELO_GOMODCACHE", "")
+	root := t.TempDir()
+	write(t, root, map[string]string{"go.mod": "module m\n\ngo 1.99\n", "a.go": "package m\n"})
+	dir := t.TempDir()
+	if err := Prepare(root, dir); err != nil {
+		t.Fatal(err)
+	}
+	in := runner.EnvInput{Dir: dir, Runtimes: map[string]string{"go": runtimeDir(t, "go1.27.5\n")}}
+	err := VerifyInventory(context.Background(), root, in)
+	if err == nil || !strings.Contains(err.Error(), "module requires go 1.99") {
+		t.Fatalf("got %v, want toolchain mismatch", err)
 	}
 }
 

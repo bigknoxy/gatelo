@@ -2,6 +2,7 @@
 package staticcheck
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -60,6 +61,11 @@ func (Adapter) Prepare(root, dir string) ([]string, error) { return nil, golang.
 
 // Env is the hermetic Go environment.
 func (Adapter) Env(in runner.EnvInput) ([]string, error) { return golang.Env(in) }
+
+// Preflight cross-checks Go's loaded file set against the shared inventory.
+func (Adapter) Preflight(ctx context.Context, root string, in runner.EnvInput) error {
+	return golang.VerifyInventory(ctx, root, in)
+}
 
 // Coverage reports the inventory Prepare recorded.
 func (Adapter) Coverage(v runner.Validation) (runner.Coverage, error) { return golang.Coverage(v) }
