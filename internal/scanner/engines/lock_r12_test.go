@@ -429,3 +429,44 @@ func TestR12DestPrefixConflictFolded(t *testing.T) {
 		})
 	}
 }
+
+func TestNestedNPMDestInsideNodeModules(t *testing.T) {
+	npm := func(dests ...string) *r12Doc {
+		d := newR12Doc()
+		files := make([]any, 0, len(dests))
+		for _, p := range dests {
+			files = append(files, r12File(p, "npm"))
+		}
+		d.setFiles(files...)
+		d.set["entry"] = "embedded:x.cjs"
+		return d
+	}
+	for _, c := range [][]string{
+		{"a", "a/node_modules/b"},
+		{"@s/a", "@s/a/node_modules/@t/b", "@s/a/node_modules/c"},
+		{"a", "a/node_modules/b", "a/node_modules/b/node_modules/c"},
+	} {
+		if _, err := npm(c...).parse(t); err != nil {
+			t.Errorf("%q: %v", c, err)
+		}
+	}
+	for _, c := range [][]string{
+		{"a", "a/lib"},
+		{"a", "a/node_modules"},
+		{"a", "a/xnode_modules/b"},
+		{"a", "a/node_modules/b", "a/node_modules/b/lib"},
+		{"A", "a/node_modules/b"},
+	} {
+		d := npm(c...)
+		if _, err := d.parse(t); err == nil || !strings.Contains(err.Error(), "inside the dest") && !strings.Contains(err.Error(), "duplicate") {
+			t.Errorf("%q: got %v", c, err)
+		}
+	}
+	// Only npm files may nest: a plain file never sits under another dest.
+	d := newR12Doc()
+	d.setFiles(r12File("a", "npm"), r12File("a/node_modules/b", "none"))
+	d.set["entry"] = "embedded:x.cjs"
+	if _, err := d.parse(t); err == nil {
+		t.Error("none file nested under npm dest must be rejected")
+	}
+}

@@ -15,9 +15,8 @@ import (
 
 // Install directories of the unpack methods inside a file-set install.
 const (
-	wheelDir  = "site"         // all wheels of a set
-	npmDir    = "node_modules" // each npm tarball under node_modules/<dest>
-	npmPrefix = "package"      // the directory every npm tarball member is under
+	wheelDir = "site"         // all wheels of a set
+	npmDir   = "node_modules" // each npm tarball under node_modules/<dest>
 )
 
 // Provisioned describes a verified install. All paths are absolute.
@@ -252,7 +251,7 @@ func (m *Manager) installFile(ctx context.Context, e *Engine, f SetFile, x *extr
 		return x.within(wheelDir, func(w *extractor) error { return extractZip(src, f.Size, w) })
 	case UnpackNPM:
 		return x.within(npmDir+"/"+f.Dest, func(n *extractor) error {
-			n.strip = npmPrefix
+			n.autoStrip = true
 			return extractTarGz(src, n)
 		})
 	}

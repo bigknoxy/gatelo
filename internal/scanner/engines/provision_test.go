@@ -288,7 +288,12 @@ func TestR13NPMNeedsPackagePrefix(t *testing.T) {
 	for name, ents := range map[string][]tent{
 		"bare file":       {{name: "index.js", body: "x"}},
 		"other directory": {{name: "package/a.js", body: "x"}, {name: "other/index.js", body: "x"}},
-		"similar name":    {{name: "packages/index.js", body: "x"}},
+		"mixed roots":     {{name: "estree/a.js", body: "x"}, {name: "package/b.js", body: "x"}},
+		"root dir only":   {{name: "estree/", typ: tar.TypeDir}},
+		"empty tarball":   {},
+		"absolute":        {{name: "/package/a.js", body: "x"}},
+		"traversal first": {{name: "../package/a.js", body: "x"}},
+		"hardlink out":    {{name: "package/a.js", body: "x"}, {name: "package/b.js", typ: tar.TypeLink, link: "other/a.js"}},
 		"file as prefix":  {{name: "package", body: "x"}},
 		"other dir entry": {{name: "other/", typ: tar.TypeDir}},
 		"hardlink target": {{name: "package/a.js", body: "x"}, {name: "package/b.js", typ: tar.TypeLink, link: "a.js"}},
@@ -302,6 +307,35 @@ func TestR13NPMNeedsPackagePrefix(t *testing.T) {
 				t.Fatalf("got %v", err)
 			}
 			noSetInstall(t, s, m)
+		})
+	}
+}
+
+// npm tarballs have one top-level directory: "package" normally, the package
+// basename for DefinitelyTyped. Any single root is stripped.
+func TestNPMSingleRootAnyName(t *testing.T) {
+	for _, root := range []string{"package", "estree", "packages"} {
+		t.Run(root, func(t *testing.T) {
+			s := newR13Server(t)
+			m := s.manager(t, s.file("boot.py", "none", []byte("b")),
+				s.file("pkg", "npm", mkTar(t, []tent{
+					{name: root + "/", typ: tar.TypeDir},
+					{name: root + "/index.d.ts", body: "x"},
+					{name: root + "/lib/a.js", body: "y"},
+					{name: root + "/lib/b.js", typ: tar.TypeLink, link: root + "/lib/a.js"},
+				})))
+			p, err := m.Provision(context.Background(), "eng")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range []string{"index.d.ts", "lib/a.js", "lib/b.js"} {
+				if _, err := os.Stat(filepath.Join(p.Dir, "node_modules", "pkg", filepath.FromSlash(f))); err != nil {
+					t.Errorf("%s: %v", f, err)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(p.Dir, "node_modules", "pkg", root)); err == nil {
+				t.Errorf("root %q not stripped", root)
+			}
 		})
 	}
 }
