@@ -10,9 +10,10 @@ name: auto-release
 #              (scripts/bump-release-pins.sh) and pushes that commit to main
 #
 # Loop guards:
-#   1. The pins commit is pushed with GITHUB_TOKEN, and pushes made with
-#      GITHUB_TOKEN start no workflow runs, so ci and dogfood do not run on it
-#      and this workflow is not triggered again.
+#   1. The pins commit is pushed with a gatelo-release-bot GitHub App token
+#      (the app is the only bypass actor on the main ruleset). That push does
+#      start ci and dogfood, and this workflow then sees it, but guards 2 and
+#      3 stop it from tagging again.
 #   2. The tag job skips commits by github-actions[bot] and commits whose
 #      message has a "Release-Bot: skip" line.
 #   3. The tag job skips a change that touches only docs, Markdown and the
@@ -163,7 +164,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write # push the pins commit to main
+      contents: read # the push below uses the app token, not GITHUB_TOKEN
     env:
       REPO: ${{ github.repository }}
       SHA: ${{ github.event.workflow_run.head_sha }}
@@ -192,11 +193,21 @@ jobs:
           set -euo pipefail
           scripts/bump-release-pins.sh "$TAG" "$SUMS"
           scripts/check-release-pins.sh
-      # Pushed with GITHUB_TOKEN, so it starts no ci, dogfood or auto-release run
-      # (loop guard 1). A rejected push fails the job; it is never forced.
+      # main's ruleset requires a pull request and a passing ci-ok; only the
+      # gatelo-release-bot app may bypass it, so the push uses an app token
+      # scoped to this repository's contents. A rejected push fails the job;
+      # it is never forced.
+      - name: Mint the release app token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
       - name: Commit and push
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -euo pipefail
           git add deploy/gatelo-release.lock docs/ci-rollout.md docs/architecture.html

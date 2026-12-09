@@ -32,7 +32,9 @@ Releases are automatic:
    the binaries, `SHA256SUMS` and an SPDX SBOM.
 3. A bot commit (`Pin gatelo vX.Y.Z in the release lock and docs`) then updates
    `deploy/gatelo-release.lock`, the pins in this file and the architecture page footer. It is
-   pushed with `GITHUB_TOKEN`, so it starts no further workflow runs.
+   pushed with a `gatelo-release-bot` GitHub App token, the only bypass actor on `main`'s ruleset.
+   ci and dogfood run on it; auto-release skips it because it is a bot commit marked
+   `Release-Bot: skip` that touches only the lock and docs.
 
 To choose the version, add the label `release:minor`, `release:major` or `release:skip` to the
 pull request, or put a `Release-As: X.Y.Z` line in the merge message. Changes to Markdown, `docs/`

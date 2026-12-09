@@ -206,13 +206,13 @@ flowchart LR
   AR -->|annotated tag via API| REL[release.yml: test, build twice, cmp, SBOM, publish]
   REL -->|optional| SIGN[cosign keyless + SLSA provenance]
   REL --> PINS[pins job: bump lock and docs, push as bot]
-  PINS -->|GITHUB_TOKEN push starts no workflow| MAIN
+  PINS -->|release-bot app token push, Release-Bot: skip| MAIN
 </pre>
 <table>
 <tr><th>Workflow</th><th>Token permissions</th><th>Secrets</th></tr>
 <tr><td>ci.yml, dogfood.yml</td><td><code>contents: read</code></td><td>None</td></tr>
 <tr><td>scorecard.yml</td><td><code>contents: read</code>, <code>actions: read</code>; results not published</td><td>None</td></tr>
-<tr><td>auto-release.yml</td><td>tag: <code>contents: write</code>, <code>actions: read</code>, <code>pull-requests: read</code>; pins: <code>contents: write</code></td><td>None (<code>GITHUB_TOKEN</code> only)</td></tr>
+<tr><td>auto-release.yml</td><td>tag: <code>contents: write</code>, <code>actions: read</code>, <code>pull-requests: read</code>; pins: <code>contents: read</code> plus a <code>gatelo-release-bot</code> app token (<code>contents: write</code>, this repo only)</td><td><code>RELEASE_APP_PRIVATE_KEY</code> (app key; client ID in <code>RELEASE_APP_CLIENT_ID</code> variable)</td></tr>
 <tr><td>release.yml</td><td>build: <code>contents: read</code>; publish: <code>contents: write</code>, <code>id-token: write</code> and <code>attestations: write</code> used only for signing and provenance</td><td>None (OIDC)</td></tr>
 </table>
 <p>All workflows start from <code>permissions: {}</code>, run step-security harden-runner (audit mode), check out without keeping the token, pin every action and image by digest and every Go tool by exact version, and are linted by actionlint and zizmor. Dependabot proposes one grouped update per ecosystem each month. A <code>changes</code> job path-filters pull requests; <code>ci-ok</code> accepts jobs it skipped.</p>
