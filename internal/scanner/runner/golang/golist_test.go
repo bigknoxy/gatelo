@@ -17,18 +17,18 @@ func TestCheckGoList(t *testing.T) {
 		analysed   []string
 		want       string
 	}{
-		{"happy", `{"Dir":"` + root + `","GoFiles":["a.go"]}`, []string{"a.go"}, ""},
-		{"mismatch", `{"Dir":"` + root + `","GoFiles":["other.go"]}`, []string{"a.go"}, "not listed"},
-		{"package error", `{"Dir":"` + root + `","GoFiles":["a.go"],"Error":{"Err":"bad package"}}`, []string{"a.go"}, "bad package"},
+		{"happy", `{"Dir":` + jsonString(root) + `,"GoFiles":["a.go"]}`, []string{"a.go"}, ""},
+		{"mismatch", `{"Dir":` + jsonString(root) + `,"GoFiles":["other.go"]}`, []string{"a.go"}, "not listed"},
+		{"package error", `{"Dir":` + jsonString(root) + `,"GoFiles":["a.go"],"Error":{"Err":"bad package"}}`, []string{"a.go"}, "bad package"},
 		{"bad json", `{`, []string{"a.go"}, "go list output"},
-		{"test files", `{"Dir":"` + root + `","GoFiles":["a.go"],"TestGoFiles":["a_test.go"],"XTestGoFiles":["x_test.go"]}`, []string{"a.go", "a_test.go", "x_test.go"}, ""},
-		{"cgo files", `{"Dir":"` + root + `","CgoFiles":["a.go"]}`, []string{"a.go"}, ""},
-		{"nested package", `{"Dir":"` + root + `/pkg","GoFiles":["a.go"]}`, []string{"pkg/a.go"}, ""},
+		{"test files", `{"Dir":` + jsonString(root) + `,"GoFiles":["a.go"],"TestGoFiles":["a_test.go"],"XTestGoFiles":["x_test.go"]}`, []string{"a.go", "a_test.go", "x_test.go"}, ""},
+		{"cgo files", `{"Dir":` + jsonString(root) + `,"CgoFiles":["a.go"]}`, []string{"a.go"}, ""},
+		{"nested package", `{"Dir":` + jsonString(filepath.Join(root, "pkg")) + `,"GoFiles":["a.go"]}`, []string{"pkg/a.go"}, ""},
 		{"empty output", "", []string{"a.go"}, "did not load inventory package"},
-		{"ignored build tag", `{"Dir":"` + root + `","GoFiles":["a.go"],"IgnoredGoFiles":["tagged.go"]}`, []string{"a.go"}, ""},
-		{"analysed ignored file", `{"Dir":"` + root + `","GoFiles":["a.go"],"IgnoredGoFiles":["tagged.go"]}`, []string{"tagged.go"}, "not listed"},
-		{"dependency error", `{"Dir":"` + root + `","GoFiles":["a.go"],"DepsErrors":[{"Err":"missing dependency"}]}`, []string{"a.go"}, "missing dependency"},
-		{"missing package", `{"Dir":"` + root + `"}`, []string{"sub/a.go"}, "did not load inventory package"},
+		{"ignored build tag", `{"Dir":` + jsonString(root) + `,"GoFiles":["a.go"],"IgnoredGoFiles":["tagged.go"]}`, []string{"a.go"}, ""},
+		{"analysed ignored file", `{"Dir":` + jsonString(root) + `,"GoFiles":["a.go"],"IgnoredGoFiles":["tagged.go"]}`, []string{"tagged.go"}, "not listed"},
+		{"dependency error", `{"Dir":` + jsonString(root) + `,"GoFiles":["a.go"],"DepsErrors":[{"Err":"missing dependency"}]}`, []string{"a.go"}, "missing dependency"},
+		{"missing package", `{"Dir":` + jsonString(root) + `}`, []string{"sub/a.go"}, "did not load inventory package"},
 		{"missing directory", `{"GoFiles":["a.go"]}`, []string{"a.go"}, "no directory"},
 	}
 	for _, tc := range cases {

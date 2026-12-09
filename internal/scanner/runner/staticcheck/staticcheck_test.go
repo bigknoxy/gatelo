@@ -245,7 +245,8 @@ func TestPreflightDisagreementFailsBeforeEngine(t *testing.T) {
 	write(t, root, map[string]string{"go.mod": "module m\n\ngo 1.27\n", "a.go": "package m\n"})
 	rts := runtimes(t)
 	restore := golang.SetGoListRunnerForTesting(func(_ context.Context, root, _ string, _ []string) ([]byte, error) {
-		return []byte(`{"Dir":"` + root + `","GoFiles":[]}`), nil
+		b, _ := json.Marshal(map[string]any{"Dir": root, "GoFiles": []string{}})
+		return b, nil
 	})
 	t.Cleanup(restore)
 	marker := filepath.Join(t.TempDir(), "launched")
