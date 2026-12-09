@@ -117,6 +117,14 @@ type Options struct {
 	// InstallDir is the engine's install directory. It is required with Entry,
 	// which must lie inside it.
 	InstallDir string
+	// EntryContent and EntryFile launch a script that is part of the gatelo
+	// binary instead of a file of the install: Entry must then be empty. For
+	// each launch Run writes EntryContent, read-only, as EntryFile (a plain base
+	// name whose extension the interpreter sees) into a new private temporary
+	// directory, runs it from there, and removes it afterwards. InstallDir is
+	// still required; for Node it is where the script's modules are resolved.
+	EntryContent []byte
+	EntryFile    string
 	// Runtimes maps each provisioned runtime to its absolute install
 	// directory. It is passed to an EnvProvider. With Entry it must hold exactly
 	// the runtime of Interpreter, whose name selects the flags. An engine
@@ -208,7 +216,7 @@ func run(ctx context.Context, a Adapter, exe, root string, opts Options, stderr 
 	if err := checkLaunch(exe, opts); err != nil {
 		return fail("launch: %w", err)
 	}
-	interpreted := opts.Entry != ""
+	interpreted := opts.Entry != "" || len(opts.EntryContent) > 0
 	// The process runs in root, so relative paths would change meaning.
 	var err error
 	if !interpreted {
@@ -230,11 +238,23 @@ func run(ctx context.Context, a Adapter, exe, root string, opts Options, stderr 
 	target, engineDir := exe, filepath.Dir(exe)
 	var prefix []string // put before the adapter's command line
 	if interpreted {
-		flags, err := interpreterLaunch(root, opts)
+		// Everything the interpreter opens that gatelo wrote (the embedded
+		// entry, the Node bootstrap) goes into this one private directory.
+		launchDir, cleanup, err := launchDirectory(root)
+		defer cleanup()
+		if err != nil {
+			return fail("launch: %w", err)
+		}
+		flags, err := interpreterLaunch(root, opts, launchDir)
 		if err != nil {
 			return fail("launch: %w", err)
 		}
 		target, engineDir = opts.Entry, opts.InstallDir
+		if len(opts.EntryContent) > 0 {
+			if target, err = writeEntry(launchDir, opts); err != nil {
+				return fail("launch: %w", err)
+			}
+		}
 		prefix = append([]string{opts.Interpreter}, flags...)
 	}
 	dir, err := os.MkdirTemp("", "gatelo-engine-*") // created 0700
@@ -277,6 +297,15 @@ func run(ctx context.Context, a Adapter, exe, root string, opts Options, stderr 
 		}
 	}
 
+	if len(opts.EntryContent) > 0 {
+		// The embedded entry lives in a per-run directory, so it learns where
+		// its engine is installed from the environment.
+		env, err = mergeEnv(env, []string{"GATELO_ENGINE_DIR=" + opts.InstallDir}, runtime.GOOS)
+		if err != nil {
+			return fail("environment: %s", reasonText(err.Error()))
+		}
+	}
+
 	argv := a.Argv(target, root, out)
 	if len(argv) == 0 {
 		return fail("adapter returned an empty command line")
@@ -284,7 +313,7 @@ func run(ctx context.Context, a Adapter, exe, root string, opts Options, stderr 
 	if interpreted {
 		// Anything else in front would be run by the interpreter instead of
 		// the verified entry, or be read as one of its options.
-		if argv[0] != opts.Entry {
+		if argv[0] != target {
 			return fail("adapter command line does not start with the engine entry")
 		}
 		argv = append(prefix, argv...)
@@ -372,7 +401,12 @@ func run(ctx context.Context, a Adapter, exe, root string, opts Options, stderr 
 	if r, ok := a.(RawPathReporter); ok {
 		raw = r.RawPaths()
 	}
-	doc, err := readSARIFDoc(out, root, a.Name(), raw)
+	var doc sarifDoc
+	if c, ok := a.(OutputConverter); ok {
+		doc, err = readConvertedDoc(out, root, a.Name(), raw, c)
+	} else {
+		doc, err = readSARIFDoc(out, root, a.Name(), raw)
+	}
 	if err != nil {
 		return fail("%w", err)
 	}
@@ -515,6 +549,11 @@ func readSARIFDoc(path, root, engine string, rawPaths bool) (sarifDoc, error) {
 	if err != nil {
 		return sarifDoc{}, err
 	}
+	return parseSARIFDoc(data, root, engine, rawPaths)
+}
+
+// parseSARIFDoc checks SARIF bytes from an engine, or from its OutputConverter.
+func parseSARIFDoc(data []byte, root, engine string, rawPaths bool) (sarifDoc, error) {
 	// LocalPaths: the engine ran on this machine, so a backslash is a path
 	// separator only on Windows. Every engine gets this, not only raw ones.
 	parsed, err := sarif.Parse(bytes.NewReader(data), sarif.Options{Root: root, EngineID: engine, MaxBytes: maxSARIFBytes, RawPaths: rawPaths, LocalPaths: true, Invocations: true})

@@ -15,6 +15,7 @@ import (
 	"gatelo/internal/scanner/engines"
 	"gatelo/internal/scanner/model"
 	"gatelo/internal/scanner/runner"
+	"gatelo/internal/scanner/runner/bandit"
 	"gatelo/internal/scanner/runner/gitleaks"
 	"gatelo/internal/scanner/runner/gosec"
 	"gatelo/internal/scanner/runner/ruff"
@@ -22,7 +23,7 @@ import (
 )
 
 // adapters lists the engines --engine accepts.
-var adapters = []runner.Adapter{gitleaks.Adapter{}, ruff.Adapter{}, staticcheck.Adapter{}, gosec.Adapter{}}
+var adapters = []runner.Adapter{gitleaks.Adapter{}, ruff.Adapter{}, staticcheck.Adapter{}, gosec.Adapter{}, bandit.Adapter{}}
 
 // provision returns the verified install of an engine. On an error only Version
 // may be set. It is a variable so tests can substitute a fake engine.
@@ -86,13 +87,22 @@ func provisionPinned(ctx context.Context, name string) (engines.Provisioned, err
 // script engine (Entry set) is launched through the runtime's interpreter; a
 // native engine that requires a toolchain runs its own executable and only
 // learns where the runtime is.
-func launch(p engines.Provisioned) (string, runner.Options) {
+func launch(p engines.Provisioned) (string, runner.Options, error) {
 	o := runner.Options{Version: p.Version, Runtimes: p.Runtimes}
+	if p.EntryName != "" {
+		// Embedded: the bytes come from this binary, not from the cache.
+		file, content, ok := engines.EmbeddedEntry(p.EntryName)
+		if !ok {
+			return "", o, fmt.Errorf("embedded entry %q is not registered", p.EntryName)
+		}
+		o.Interpreter, o.InstallDir, o.EntryContent, o.EntryFile = p.Interpreter, p.Dir, content, file
+		return p.Exe, o, nil
+	}
 	if p.Entry == "" {
-		return p.Exe, o
+		return p.Exe, o, nil
 	}
 	o.Interpreter, o.Entry, o.InstallDir = p.Interpreter, p.Entry, p.Dir
-	return p.Exe, o
+	return p.Exe, o, nil
 }
 
 // runEngines runs each engine in turn. An engine that is not applicable to the
@@ -134,11 +144,15 @@ func runEngines(selected []runner.Adapter, root string, stderr io.Writer) ([]mod
 		}
 		start := time.Now()
 		p, err := provision(ctx, a.Name())
+		var exe string
+		var opts runner.Options
+		if err == nil {
+			exe, opts, err = launch(p)
+		}
 		var r runner.Result
 		if err != nil {
 			r = runner.Result{Engine: a.Name(), Version: p.Version, Status: runner.StatusFailed, Duration: time.Since(start), Reason: "provisioning: " + err.Error()}
 		} else {
-			exe, opts := launch(p)
 			r = runner.Run(ctx, a, exe, root, opts)
 		}
 		v := r.Version

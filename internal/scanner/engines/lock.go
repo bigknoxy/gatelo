@@ -546,6 +546,10 @@ func (a *Artifact) validateFileSet(opts ParseOptions) error {
 	if a.Entry == "" {
 		return errors.New("entry required")
 	}
+	if name, ok := embeddedName(a.Entry); ok {
+		// The script is gatelo's own, not a file of the set.
+		return checkEmbeddedName(name)
+	}
 	if !dests[a.Entry] {
 		return fmt.Errorf("entry %s is not the dest of any file", clip(a.Entry))
 	}
