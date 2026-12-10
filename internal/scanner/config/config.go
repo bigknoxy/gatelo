@@ -59,6 +59,13 @@ type Config struct {
 	Precedence     []string          // dedup.precedence
 	Tracker        Tracker           // tracker.*
 	Fix            Fix               // fix.*
+	Decoration     Decoration        // decoration.*
+}
+
+// Decoration is the validated decoration block used by `gatelo decorate`.
+type Decoration struct {
+	// SecurityDetails is "show", "count", or empty when the file says nothing.
+	SecurityDetails string
 }
 
 // Fix is the validated fix block used by `gatelo fix`.
@@ -245,8 +252,11 @@ type rawConfig struct {
 		CanonicalRules map[string]string `yaml:"canonical_rules"`
 		Precedence     []string          `yaml:"precedence"`
 	} `yaml:"dedup"`
-	Tracker rawTracker `yaml:"tracker"`
-	Fix     struct {
+	Tracker    rawTracker `yaml:"tracker"`
+	Decoration struct {
+		SecurityDetails *string `yaml:"security_details"`
+	} `yaml:"decoration"`
+	Fix struct {
 		Classes     []string `yaml:"classes"`
 		MaxFiles    *int     `yaml:"max_files"`
 		MaxLines    *int     `yaml:"max_lines"`
@@ -392,6 +402,12 @@ func build(r *rawConfig) (*Config, error) {
 			return nil, fmt.Errorf("%s: duplicate engine %q", field, engine)
 		}
 		seenEngines[engine] = true
+	}
+	if v := r.Decoration.SecurityDetails; v != nil {
+		if *v != "show" && *v != "count" {
+			return nil, fmt.Errorf("decoration.security_details: must be \"show\" or \"count\", got %q", *v)
+		}
+		c.Decoration.SecurityDetails = *v
 	}
 	tr, err := buildTracker(&r.Tracker)
 	if err != nil {

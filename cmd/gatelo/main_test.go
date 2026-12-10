@@ -60,3 +60,13 @@ func TestFixDispatched(t *testing.T) {
 		t.Errorf("help lacks fix: %s", out.String())
 	}
 }
+
+func TestDecorateDispatched(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run([]string{"decorate"}, &out, &errb); code != 2 {
+		t.Fatalf("code=%d", code)
+	}
+	if !strings.Contains(errb.String(), "gatelo decorate: --sarif is required") {
+		t.Errorf("decorate not dispatched: %s", errb.String())
+	}
+}

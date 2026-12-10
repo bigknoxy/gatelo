@@ -1,0 +1,31 @@
+POST https://api.github.com/repos/owner/name/check-runs
+{
+  "name": "gatelo/gate",
+  "head_sha": "0123456789012345678901234567890123456789",
+  "status": "in_progress"
+}
+
+PATCH https://api.github.com/repos/owner/name/check-runs/1
+{
+  "output": {
+    "title": "Quality gate failed",
+    "summary": "### Gatelo quality gate: failed\n\n| Result | Metric | Condition | Value | Detail |\n| --- | --- | --- | --- | --- |\n| failed | new\\_findings \\(major and above\\) | fails if gt 0 | 2 | 2 new findings |\n\nFindings in new code: 2 (major 1, minor 1)\n\nSecurity findings withheld: 1 (minor 1)\nSecurity finding details withheld; see the CI log or SARIF artifact.\n\n| Severity | Rule | Location | Message |\n| --- | --- | --- | --- |\n| major | ruff PLAIN1 | `a.py`:3 | plain message |\n\nPosted by gatelo dev\n",
+    "annotations": [
+      {
+        "path": "a.py",
+        "start_line": 3,
+        "end_line": 3,
+        "annotation_level": "warning",
+        "message": "plain message",
+        "title": "ruff PLAIN1"
+      }
+    ]
+  }
+}
+
+PATCH https://api.github.com/repos/owner/name/check-runs/1
+{
+  "status": "completed",
+  "conclusion": "failure"
+}
+

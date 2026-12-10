@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 
+	decoratecmd "gatelo/internal/decorate/cmd"
 	"gatelo/internal/scanner/execcmd"
 	"gatelo/internal/scanner/fixcmd"
 	"gatelo/internal/scanner/reportcmd"
@@ -21,6 +22,7 @@ Commands:
   report     file SARIF findings as GitHub issues or Azure DevOps work items (dry run by default)
   exec       run your build with Roslyn analyzers on and record verified evidence for scan
   fix        apply deterministic fixes (ruff, npm audit) in a clean worktree, verify, and write a patch
+  decorate   post the gate result of a scan on the pull request (GitHub or Azure DevOps)
   version    print version, commit and build date
 `
 
@@ -40,6 +42,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return reportcmd.Run(args[1:], stdout, stderr)
 	case "fix":
 		return fixcmd.Run(args[1:], stdout, stderr)
+	case "decorate":
+		return decoratecmd.Run(context.Background(), args[1:], stdout, stderr)
 	case "version":
 		v := version.Get()
 		fmt.Fprintf(stdout, "gatelo version %s\ncommit: %s\nbuilt: %s\n", v.Version, v.Commit, v.Date)
