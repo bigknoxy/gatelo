@@ -30,8 +30,8 @@ store analysis results yet. The table lists only what has been built and verifie
 | Engine adapters (`internal/scanner/runner`) | Gitleaks (directory tree, not git history), Ruff, Bandit (Python tree; see below), ESLint (JS and TS tree; see below), staticcheck and gosec (Go modules; see [Go projects](#go-projects)). Tested with fake engines; Ruff 0.17.6, staticcheck 2026.2.2 and gosec 2.30.0 also against the real binaries (opt-in tests); the real Gitleaks binary has not yet been run through it |
 | `gatelo report`: files SARIF findings as GitHub issues or Azure DevOps work items (`internal/tracker`, `internal/scanner/reportcmd`) | Built. Dry run by default; creates, updates and reopens items, and with `close_missing: true` closes items whose finding is gone, but only when the producing engine ran completely. Tested against fake backends only; not yet run against a live GitHub or Azure DevOps. Needs a release that includes `report`; releases cut before it was merged do not have it |
 | Server upload from `gatelo scan`, ingest | Not started |
-| GitHub integration | Not started |
-| Azure DevOps integration | Not started |
+| `gatelo decorate`: GitHub check run, or Azure DevOps pull request status and thread (`internal/decorate`) | Built; see [Pull request decoration](#pull-request-decoration-gatelo-decorate). Tested against fake APIs only; not yet run against a live GitHub or Azure DevOps. Needs a release that includes `decorate` |
+| Server-side GitHub and Azure DevOps integration (app, webhooks, enforced gate) | Not started |
 
 ## Quick start
 
@@ -47,6 +47,9 @@ curl -s localhost:8080/api/v1/version
 The UI shell is at <http://localhost:8080/>. The compose file uses a fixed development database
 password, binds to `127.0.0.1` only, and is not a production setup. The version endpoint reports
 `dev` unless `VERSION`, `COMMIT` and `DATE` are set for the build (`make docker` sets them).
+
+To scan a checkout and post the result on a pull request without a server, see
+[Pull request decoration](#pull-request-decoration-gatelo-decorate).
 
 ### Local scan (advisory gate, no server)
 
@@ -68,6 +71,7 @@ bin/gatelo scan --local --sarif results.sarif --coverage lcov.info --base origin
 | `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. `gitleaks`, `ruff`, `bandit`, `eslint`, `staticcheck` or `gosec`. The two Go engines need the module's dependencies available offline; see [Go projects](#go-projects). `roslyn` is not run by `scan`: it needs evidence from `gatelo exec` and fails with exit `2` without it. |
 | `--exec-results DIR` | Import verified `gatelo exec` evidence from DIR as engine `roslyn`. Without the flag, `ROOT/.gatelo/exec` is used when it holds a `bundle.json`, and a notice says so. See [C# with Roslyn analyzers](#c-with-roslyn-analyzers). |
 | `--base REF` | Git ref to diff against (merge base). Without it, every finding counts as new code, and coverage on new code has no data, so a new-line coverage condition is reported as `NO DATA` and does not fail the gate. |
+| `--result FILE` | Write the gate verdict as JSON, for `gatelo decorate`. |
 | `--out FILE` | Write the merged, deduplicated findings as SARIF 2.1.0, with engine file coverage in the run properties (see Engines). |
 | `--root DIR` | Directory to analyse; default is the current directory. It can be a subdirectory of the git repository. Paths in SARIF and coverage files, and relative `--config`, `--sarif`, `--coverage` and `--out` paths, are relative to it. |
 
@@ -512,6 +516,97 @@ shell through environment variables.
 
 [docs/ci-rollout.md](docs/ci-rollout.md) shows how to publish a release to a feed, the
 per-organisation wrapper template and the lines each repository or pipeline adds.
+
+### Pull request decoration (`gatelo decorate`)
+
+`gatelo decorate` is a second step after the scan. The scan writes two files and sends nothing;
+`decorate` reads them and posts the verdict and the new-code findings on the pull request. Releases
+cut before `decorate` was merged do not have it. It has been tested against fake GitHub and Azure
+DevOps APIs only, never a live one.
+
+```bash
+gatelo scan --local --base origin/main --out gatelo.sarif --result gatelo-result.json
+gatelo decorate --sarif gatelo.sarif --result gatelo-result.json --dry-run   # print the requests
+```
+
+GitHub Actions, on `pull_request`. Check out the head commit, because that is where the check run
+and its annotations go. Keep both files outside the checkout, so a file committed by the pull
+request cannot stand in for a scan result:
+
+```yaml
+permissions:
+  contents: read
+  checks: write
+steps:
+  - uses: actions/checkout@<commit-sha>
+    with:
+      ref: ${{ github.event.pull_request.head.sha }}
+      fetch-depth: 0
+      persist-credentials: false
+  - uses: <owner>/<repo>@<commit-sha>
+    with:
+      build-from-source: "true" # until the pinned release has decorate
+      out: ${{ runner.temp }}/gatelo.sarif
+      args: --base origin/${{ github.base_ref }} --result ${{ runner.temp }}/gatelo-result.json
+  - if: ${{ !cancelled() }}
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    run: >
+      "$RUNNER_TEMP/gatelo-bin/gatelo" decorate
+      --sarif "$RUNNER_TEMP/gatelo.sarif" --result "$RUNNER_TEMP/gatelo-result.json"
+```
+
+`build-from-source` needs Go on the runner.
+
+Azure Pipelines, with the step template below. The build service identity needs **Contribute to
+pull requests** on the repository, and `System.AccessToken` must be mapped into the step. The step
+needs the pull request variables, so run it in pull request builds only:
+
+```yaml
+- template: deploy/azure-pipelines/gatelo-scan.yml # or your wrapper template
+  parameters:
+    # feed, version, sha256sums: see docs/ci-rollout.md
+    args: --result $(Agent.TempDirectory)/gatelo-result.json
+- bash: >
+    "$(Agent.TempDirectory)/gatelo-bin/gatelo" decorate
+    --sarif "$(Build.ArtifactStagingDirectory)/gatelo/gatelo.sarif"
+    --result "$(Agent.TempDirectory)/gatelo-result.json"
+  displayName: gatelo decorate
+  condition: and(succeededOrFailed(), eq(variables['Build.Reason'], 'PullRequest'))
+  env:
+    SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+```
+
+| Flag | Meaning |
+|---|---|
+| `--sarif FILE`, `--result FILE` | Required. The `--out` and `--result` files of the scan. |
+| `--platform github\|ado\|auto` | Default `auto`, from `GITHUB_ACTIONS` or `TF_BUILD`. |
+| `--security-details show\|count` | `count` reduces security findings to a total per severity. |
+| `--config FILE` | Default `gatelo.yml` in the current directory, if it exists. |
+| `--dry-run` | Print the requests; send nothing. |
+
+Exit status: `0` posted or skipped, `2` usage or environment error, `3` the files could not be read
+or the platform refused. The gate verdict does not change it; the scan step carries that.
+
+What is posted:
+
+- GitHub: a check run `gatelo/gate` on the head commit, with a summary and at most 1000
+  annotations. A pull request from a fork is skipped, because its token cannot write checks.
+- Azure DevOps: a status `gatelo/gate` on the pull request iteration of the built commit, and one
+  summary thread that later runs update. A build older than the newest iteration leaves the thread
+  alone. A pull request from a fork is skipped. Azure DevOps Server versions have not been tried.
+
+Security findings: the setting is `--security-details`, else `decoration.security_details` in
+`gatelo.yml` (`show` or `count`), else `show` only when the repository is known to be private; a
+public or unknown repository gets counts. Secrets are never shown in any mode. `gatelo.yml` comes
+from the pull request's checkout, so its author can set `show`; pass `--security-details count` in
+a public repository's pipeline. A finding counts as security related by its rule tags or
+`security-severity`; gatelo's own SARIF sets that score on every blocker and critical finding, so
+all of those are withheld in `count` mode, while a security rule that carries neither is not.
+
+Annotation paths are relative to the scan root, so keep `--root` at the repository root. Finding
+text is untrusted and is escaped before it is posted. See
+[docs/research/decoration-render-check.md](docs/research/decoration-render-check.md).
 
 ### Filing issues (`gatelo report`)
 
