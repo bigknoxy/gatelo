@@ -26,10 +26,34 @@ func (f Fragment) String() string { return f.s }
 // escaped lists the ASCII punctuation that gets a backslash.
 const escaped = "\\`*_{}[]()+-.!|~:#$^="
 
-// Text escapes untrusted prose into one line of inert Markdown.
+// wordJoiner is invisible and stops a renderer from reading the characters on
+// both sides as one link, mention or reference. clean removes it from input,
+// so every joiner in the output was put there by Text.
+const wordJoiner = "\u2060"
+
+// hexRun is the longest run of hex digits that is not linked as a commit id.
+const hexRun = 6
+
+// Text escapes untrusted prose into one line of inert Markdown. Joiners go
+// after "@", "#", "!", ":" and the dash of "GH-", before the dot of "www.", and
+// after every sixth digit of a longer hex run.
 func Text(s string, _ Dialect) Fragment {
+	s = clean(s)
 	var b strings.Builder
-	for _, r := range clean(s) {
+	run := 0 // hex digits written since the last break
+	for i, r := range s {
+		if isHex(r) {
+			if run == hexRun {
+				b.WriteString(wordJoiner)
+				run = 0
+			}
+			run++
+		} else {
+			run = 0
+		}
+		if r == '.' && hasSuffixFold(s[:i], "www") {
+			b.WriteString(wordJoiner)
+		}
 		switch {
 		case r == '<':
 			b.WriteString("&lt;")
@@ -47,8 +71,28 @@ func Text(s string, _ Dialect) Fragment {
 		default:
 			b.WriteRune(r)
 		}
+		if strings.ContainsRune("@#!:", r) || (r == '-' && isGH(s[:i])) {
+			b.WriteString(wordJoiner)
+		}
 	}
 	return Fragment{b.String()}
+}
+
+func isHex(r rune) bool {
+	return (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')
+}
+
+func hasSuffixFold(s, suffix string) bool {
+	return len(s) >= len(suffix) && strings.EqualFold(s[len(s)-len(suffix):], suffix)
+}
+
+// isGH reports whether s ends in the word "GH", as in the reference "GH-12".
+func isGH(s string) bool {
+	if !hasSuffixFold(s, "gh") {
+		return false
+	}
+	r, _ := utf8.DecodeLastRuneInString(s[:len(s)-2])
+	return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 }
 
 // Plain cleans untrusted text for a field that is not rendered as Markdown,
