@@ -625,9 +625,9 @@ func TestFixtures(t *testing.T) {
 		{
 			file: "gosec.sarif",
 			want: []model.Finding{
-				{EngineID: "gosec", EngineRuleID: "G401", Message: "Use of weak cryptographic primitive", Severity: model.SeverityMajor,
+				{EngineID: "gosec", EngineRuleID: "G401", Message: "Use of weak cryptographic primitive", Severity: model.SeverityMajor, Security: true,
 					Location: model.Location{Path: "internal/crypto/hash.go", StartLine: 14, StartColumn: 9, EndLine: 14, EndColumn: 22}},
-				{EngineID: "gosec", EngineRuleID: "G104", Message: "Errors unhandled", Severity: model.SeverityMinor,
+				{EngineID: "gosec", EngineRuleID: "G104", Message: "Errors unhandled", Severity: model.SeverityMinor, Security: true,
 					Location: model.Location{Path: "internal/io/copy.go", StartLine: 27, StartColumn: 2, EndLine: 27, EndColumn: 30}},
 			},
 		},
@@ -681,10 +681,10 @@ func TestFixtures(t *testing.T) {
 
 func TestWriteRoundTrip(t *testing.T) {
 	in := []model.Finding{
-		{EngineID: "eng", EngineRuleID: "B2", Message: "second", Severity: model.SeverityBlocker,
+		{EngineID: "eng", EngineRuleID: "B2", Message: "second", Severity: model.SeverityBlocker, Security: true, // from security-severity
 			Location:     model.Location{Path: "src/z file%.go", StartLine: 4, StartColumn: 1, EndLine: 6, EndColumn: 9},
 			Fingerprints: map[string]string{"k": "v"}},
-		{EngineID: "eng", EngineRuleID: "A1", Message: "first", Severity: model.SeverityCritical,
+		{EngineID: "eng", EngineRuleID: "A1", Message: "first", Severity: model.SeverityCritical, Security: true,
 			Location: model.Location{Path: "a.go"}, // file level
 			SecondaryLocations: []model.SecondaryLocation{
 				{Location: model.Location{Path: "b.go", StartLine: 2, EndLine: 2}, Message: "see"},

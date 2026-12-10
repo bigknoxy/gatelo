@@ -1,0 +1,250 @@
+// Package azuredevops posts a gate report as a pull request status and a
+// summary thread.
+package azuredevops
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"gatelo/internal/decorate"
+	"gatelo/internal/decorate/mdsafe"
+	"gatelo/internal/scanner/gate"
+	"gatelo/internal/tracker"
+)
+
+const (
+	apiVersion     = "?api-version=7.1"
+	genre          = "gatelo"
+	statusName     = "gate"
+	maxDescription = 256
+	textComment    = 1
+)
+
+// Doer sends one request. *tracker.Client is one.
+type Doer interface {
+	Do(ctx context.Context, method, url string, h http.Header, body []byte) (*tracker.Response, error)
+}
+
+// ErrFork means nothing was posted because the pull request comes from a fork.
+var ErrFork = errors.New("pull request from a fork: its token cannot write to the pull request")
+
+// NewClient returns a client that talks to the collection host of e only.
+func NewClient(e Env) (*tracker.Client, error) {
+	u, err := url.Parse(e.CollectionURI)
+	if err != nil {
+		return nil, errors.New("invalid collection URI")
+	}
+	return tracker.NewClient(tracker.Config{
+		AllowedHosts:    []string{u.Host},
+		AuthScheme:      "Bearer",
+		Token:           e.Token,
+		RefuseRedirects: true,
+	})
+}
+
+// Private reports whether the project is known to be private. Anything else,
+// including a failed lookup, is false, so that details stay withheld.
+func Private(ctx context.Context, d Doer, e Env) bool {
+	var project struct {
+		Visibility string `json:"visibility"`
+	}
+	err := call(ctx, d, http.MethodGet, e.CollectionURI+"_apis/projects/"+e.ProjectID+apiVersion, nil, &project)
+	return err == nil && project.Visibility == "private"
+}
+
+type statusContext struct {
+	Genre string `json:"genre"`
+	Name  string `json:"name"`
+}
+
+type status struct {
+	State       string        `json:"state"`
+	Description string        `json:"description"`
+	TargetURL   string        `json:"targetUrl,omitempty"`
+	IterationID int           `json:"iterationId"`
+	Context     statusContext `json:"context"`
+}
+
+type comment struct {
+	ParentCommentID int    `json:"parentCommentId"`
+	Content         string `json:"content"`
+	CommentType     int    `json:"commentType"`
+}
+
+type newThread struct {
+	Comments []comment `json:"comments"`
+	Status   string    `json:"status"`
+}
+
+type thread struct {
+	ID        int  `json:"id"`
+	IsDeleted bool `json:"isDeleted"`
+	Comments  []struct {
+		ID     int `json:"id"`
+		Author struct {
+			ID string `json:"id"`
+		} `json:"author"`
+		Content   string `json:"content"`
+		IsDeleted bool   `json:"isDeleted"`
+	} `json:"comments"`
+}
+
+// Decorate posts the gate status on the iteration that was scanned, then
+// creates or updates the summary thread. The report is rendered before the
+// first request, and without a matching iteration nothing is posted: a status
+// on the whole pull request would survive a later push.
+func Decorate(ctx context.Context, d Doer, e Env, r *decorate.Report, mode decorate.Mode) error {
+	if e.Fork {
+		return ErrFork
+	}
+	summary, err := decorate.Summary(r, decorate.SummaryOptions{Dialect: mdsafe.ADO, Mode: mode})
+	if err != nil {
+		return err
+	}
+	pr := e.CollectionURI + e.ProjectID + "/_apis/git/repositories/" + e.RepositoryID +
+		"/pullRequests/" + strconv.Itoa(e.PullRequest)
+
+	scanned, latest, err := iterations(ctx, d, pr, e.SourceCommit)
+	if err != nil {
+		return fmt.Errorf("read pull request iterations: %w", err)
+	}
+	s := status{State: "failed", Description: describe(r), IterationID: scanned,
+		Context: statusContext{Genre: genre, Name: statusName}}
+	threadStatus := "active"
+	if r.Gate.Status == gate.Passed {
+		s.State, threadStatus = "succeeded", "closed"
+	}
+	if e.BuildID > 0 {
+		s.TargetURL = e.CollectionURI + e.ProjectID + "/_build/results?buildId=" + strconv.Itoa(e.BuildID)
+	}
+	err = call(ctx, d, http.MethodPost, pr+"/iterations/"+strconv.Itoa(scanned)+"/statuses"+apiVersion, s, nil)
+	if err != nil {
+		return fmt.Errorf("post pull request status: %w", err)
+	}
+	// A build of an older push must not overwrite the summary of a newer one.
+	if scanned != latest {
+		return nil
+	}
+	if err := upsertThread(ctx, d, e, pr, summary, threadStatus); err != nil {
+		return fmt.Errorf("post summary thread: %w", err)
+	}
+	return nil
+}
+
+// iterations returns the newest iteration of commit and the newest of all.
+func iterations(ctx context.Context, d Doer, pr, commit string) (scanned, latest int, err error) {
+	var list struct {
+		Value []struct {
+			ID              int `json:"id"`
+			SourceRefCommit struct {
+				CommitID string `json:"commitId"`
+			} `json:"sourceRefCommit"`
+		} `json:"value"`
+	}
+	if err := call(ctx, d, http.MethodGet, pr+"/iterations"+apiVersion, nil, &list); err != nil {
+		return 0, 0, err
+	}
+	for _, it := range list.Value {
+		latest = max(latest, it.ID)
+		if strings.EqualFold(it.SourceRefCommit.CommitID, commit) {
+			scanned = max(scanned, it.ID)
+		}
+	}
+	if scanned <= 0 {
+		return 0, 0, errors.New("no iteration has the commit of this build")
+	}
+	return scanned, latest, nil
+}
+
+// upsertThread updates the thread whose first comment carries the marker and
+// was written by this token; anyone can type the marker.
+func upsertThread(ctx context.Context, d Doer, e Env, pr, summary, threadStatus string) error {
+	// connectionData is only published as a preview API, so no version is asked.
+	var connection struct {
+		User struct {
+			ID string `json:"id"`
+		} `json:"authenticatedUser"`
+	}
+	if err := call(ctx, d, http.MethodGet, e.CollectionURI+"_apis/connectionData", nil, &connection); err != nil {
+		return err
+	}
+	if connection.User.ID == "" {
+		return errors.New("the token has no identity")
+	}
+	var list struct {
+		Value []thread `json:"value"`
+	}
+	if err := call(ctx, d, http.MethodGet, pr+"/threads"+apiVersion, nil, &list); err != nil {
+		return err
+	}
+	for _, t := range list.Value {
+		if t.IsDeleted || len(t.Comments) == 0 {
+			continue
+		}
+		first := t.Comments[0]
+		if first.IsDeleted || !strings.EqualFold(first.Author.ID, connection.User.ID) ||
+			!strings.HasPrefix(first.Content, decorate.Marker) {
+			continue
+		}
+		url := pr + "/threads/" + strconv.Itoa(t.ID)
+		content := map[string]string{"content": summary}
+		err := call(ctx, d, http.MethodPatch, url+"/comments/"+strconv.Itoa(first.ID)+apiVersion, content, nil)
+		if err != nil {
+			return err
+		}
+		return call(ctx, d, http.MethodPatch, url+apiVersion, map[string]string{"status": threadStatus}, nil)
+	}
+	return call(ctx, d, http.MethodPost, pr+"/threads"+apiVersion, newThread{
+		Comments: []comment{{Content: summary, CommentType: textComment}},
+		Status:   threadStatus,
+	}, nil)
+}
+
+// describe is shown as plain text, so it is built from our own words and counts.
+func describe(r *decorate.Report) string {
+	if r.Gate.Status == gate.Passed {
+		return "Quality gate passed"
+	}
+	return mdsafe.Plain("Quality gate failed: "+strconv.Itoa(len(r.Findings))+" findings in new code", maxDescription)
+}
+
+// call sends in as JSON and decodes the answer into out; either may be nil. A
+// response body never goes into an error: it is not ours.
+func call(ctx context.Context, d Doer, method, url string, in, out any) error {
+	var body []byte
+	h := http.Header{"Accept": {"application/json"}, "User-Agent": {"gatelo"}}
+	if in != nil {
+		data, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = data
+		h.Set("Content-Type", "application/json")
+	}
+	resp, err := d.Do(ctx, method, url, h, body)
+	if err != nil {
+		return err
+	}
+	switch resp.Status {
+	case http.StatusOK:
+	case http.StatusNonAuthoritativeInfo, http.StatusUnauthorized, http.StatusForbidden:
+		// 203 is the sign-in page that a refused token gets.
+		return fmt.Errorf("HTTP %d: give the build service identity of the project the permission "+
+			`"Contribute to pull requests" on the repository`, resp.Status)
+	default:
+		return fmt.Errorf("HTTP %d", resp.Status)
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.Unmarshal(resp.Body, out); err != nil {
+		return errors.New("the response is not the expected JSON")
+	}
+	return nil
+}

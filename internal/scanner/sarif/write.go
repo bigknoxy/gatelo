@@ -25,6 +25,10 @@ const (
 	propLineHash        = "gatelo/lineHash"
 	propBlockHash       = "gatelo/blockHash"
 	propEngineID        = "gatelo/engineId"
+	propSecurity        = "gatelo/security"
+	propSecret          = "gatelo/secret"
+	// propNewCode is written, as "false", by MarkOldCode.
+	propNewCode = "gatelo/newCode"
 )
 
 // propEngines is the run property that records, per engine, its version and
@@ -125,6 +129,16 @@ type outSuppression struct {
 	Justification string `json:"justification,omitempty"`
 }
 
+// Option changes what WriteRun records.
+type Option func(*writeOptions)
+
+type writeOptions struct{ markOldCode bool }
+
+// MarkOldCode gives every finding whose IsNewCode is false the result property
+// "gatelo/newCode": "false". It is for callers that have set IsNewCode on all
+// findings.
+func MarkOldCode() Option { return func(o *writeOptions) { o.markOldCode = true } }
+
 // Write emits findings as a deterministic SARIF 2.1.0 log with one run.
 // Blocker and critical findings also carry a "security-severity" result
 // property (9.5 and 8.0) so that Parse restores them; the SARIF level alone
@@ -145,7 +159,11 @@ func WriteWithCoverage(w io.Writer, tool Tool, findings []model.Finding, coverag
 // engine ID. Keys that are not normalised engine IDs are dropped. A finding
 // whose engine differs from the tool name carries it in the result property
 // "gatelo/engineId" so Parse can restore it.
-func WriteRun(w io.Writer, tool Tool, findings []model.Finding, coverage map[string]Coverage, engines map[string]EngineRun) error {
+func WriteRun(w io.Writer, tool Tool, findings []model.Finding, coverage map[string]Coverage, engines map[string]EngineRun, opts ...Option) error {
+	var o writeOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
 	if strings.TrimSpace(tool.Name) == "" {
 		return errors.New("sarif: tool name is required")
 	}
@@ -170,7 +188,22 @@ func WriteRun(w io.Writer, tool Tool, findings []model.Finding, coverage map[str
 		case model.SeverityCritical:
 			r.Properties = map[string]string{"security-severity": "8.0"}
 		}
+		security, secret, newCode := "", "", ""
+		// Blocker and critical findings already carry "security-severity",
+		// which Parse reads as security relevant.
+		if f.Security && f.Severity != model.SeverityBlocker && f.Severity != model.SeverityCritical {
+			security = "true"
+		}
+		if f.Secret {
+			secret = "true"
+		}
+		if o.markOldCode && !f.IsNewCode {
+			newCode = "false"
+		}
 		for k, v := range map[string]string{
+			propSecurity:        security,
+			propSecret:          secret,
+			propNewCode:         newCode,
 			propEngineID:        engineProp(tool.Name, f.EngineID),
 			propCanonicalRuleID: f.CanonicalRuleID,
 			propLineHash:        f.LineHash,
