@@ -1048,6 +1048,9 @@ func convert(rn *run, r *result, engine, root string, dropped *int) (model.Findi
 	f.CanonicalRuleID = stringProp(r.Properties, propCanonicalRuleID)
 	f.LineHash = stringProp(r.Properties, propLineHash)
 	f.BlockHash = stringProp(r.Properties, propBlockHash)
+	// A property can only raise sensitivity: "false" clears nothing.
+	f.Secret = stringProp(r.Properties, propSecret) == "true"
+	f.Security = hasSecuritySeverity || labelledSecurity(r, rl) || stringProp(r.Properties, propSecurity) == "true"
 
 	if len(r.PartialFingerprints) > 0 || len(r.Fingerprints) > 0 {
 		f.Fingerprints = make(map[string]string, len(r.PartialFingerprints)+len(r.Fingerprints))
@@ -1093,6 +1096,29 @@ func convert(rn *run, r *result, engine, root string, dropped *int) (model.Findi
 		})
 	}
 	return f, rl, failure, "", nil
+}
+
+// labelledSecurity reports whether the result or its rule carries the tag
+// "security" or a "security-severity" property of any value.
+func labelledSecurity(r *result, rl *rule) bool {
+	bags := []map[string]json.RawMessage{r.Properties}
+	if rl != nil {
+		bags = append(bags, rl.Properties)
+	}
+	for _, props := range bags {
+		if _, ok := props["security-severity"]; ok {
+			return true
+		}
+		var tags []string
+		if raw, ok := props["tags"]; ok && json.Unmarshal(raw, &tags) == nil {
+			for _, t := range tags {
+				if strings.EqualFold(t, "security") {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // stringProp returns the property as a string, or "" when it is absent or not

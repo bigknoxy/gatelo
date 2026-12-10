@@ -81,6 +81,20 @@ type Finding struct {
 	Severity           Severity            `json:"severity,omitempty"`
 	IsNewCode          bool                `json:"is_new_code"`
 	Suppressed         *Suppression        `json:"suppressed,omitempty"`
+	// Security marks a finding its source labelled as security relevant, and
+	// Secret one that reports a credential. Read them through IsSecurity and
+	// IsSecret, which also know the engines that report nothing else. Neither is
+	// part of the bundle format.
+	Security bool `json:"-"`
+	Secret   bool `json:"-"`
+}
+
+// IsSecret reports whether the finding is about a leaked credential.
+func (f Finding) IsSecret() bool { return f.Secret || f.EngineID == "gitleaks" }
+
+// IsSecurity reports whether the finding is security relevant. Every secret is.
+func (f Finding) IsSecurity() bool {
+	return f.Security || f.IsSecret() || f.EngineID == "bandit" || f.EngineID == "gosec"
 }
 
 // SortFindings sorts findings into a stable, deterministic order: path, start

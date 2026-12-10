@@ -213,7 +213,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "gatelo scan: output: %v\n", err)
 			return 2
 		}
-		err = sarif.WriteRun(f, sarif.Tool{Name: "gatelo"}, findings, sarifCoverage(engineResults), sarifEngines(engineResults, dropped, importedEngines))
+		err = sarif.WriteRun(f, sarif.Tool{Name: "gatelo"}, findings, sarifCoverage(engineResults), sarifEngines(engineResults, dropped, importedEngines), sarif.MarkOldCode())
 		closeErr := f.Close()
 		if err == nil {
 			err = closeErr
