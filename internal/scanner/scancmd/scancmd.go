@@ -39,6 +39,7 @@ Options:
                       (default: ROOT/.gatelo/exec when present)
   --base REF          calculate new code relative to REF
   --out FILE          write merged findings as SARIF 2.1.0
+  --result FILE       write the gate result for gatelo decorate
   --root DIR          repository root (default: current directory)
 `
 
@@ -59,7 +60,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, usage) }
 	var local, allowSkippedSARIF bool
-	var configPath, base, out, root, execResults string
+	var configPath, base, out, root, execResults, resultPath string
 	var sarifPaths, coveragePaths, engineNames paths
 	fs.BoolVar(&local, "local", false, "")
 	fs.StringVar(&configPath, "config", "", "")
@@ -71,6 +72,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&base, "base", "", "")
 	fs.StringVar(&out, "out", "", "")
 	fs.StringVar(&root, "root", ".", "")
+	fs.StringVar(&resultPath, "result", "", "")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -115,6 +117,13 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if st, err := os.Stat(absRoot); err != nil || !st.IsDir() {
 		fmt.Fprintf(stderr, "gatelo scan: root %q is not a directory\n", root)
 		return 2
+	}
+	if resultPath != "" {
+		resultPath = resolve(absRoot, resultPath)
+		if err := removeStaleResult(resultPath); err != nil {
+			fmt.Fprintf(stderr, "gatelo scan: result: %v\n", err)
+			return 2
+		}
 	}
 	cfg, err := loadConfig(absRoot, configPath)
 	if err != nil {
@@ -171,6 +180,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 	findings = excludeFindings(findings, cfg.Exclude)
 	var newLines model.LineSet
+	var headSHA string
 	if base == "" {
 		for i := range findings {
 			findings[i].IsNewCode = true
@@ -183,6 +193,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		newLines = rootRelativeLines(res.Prefix, res.Lines)
+		headSHA = res.HeadSHA
 		for i := range findings {
 			f := &findings[i]
 			loc := f.Location
@@ -225,6 +236,12 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 	result := gate.Evaluate(cfg.Gate, gate.Input{Findings: findings, Coverage: cov, NewLines: newLines})
 	printSummary(stdout, findings, cov, newLines, result, engineResults)
+	if resultPath != "" {
+		if err := writeResult(resultPath, gateResult(findings, result, headSHA)); err != nil {
+			fmt.Fprintf(stderr, "gatelo scan: result: %v\n", err)
+			return 2
+		}
+	}
 	if result.Status == gate.Failed {
 		return 1
 	}
