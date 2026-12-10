@@ -294,6 +294,15 @@ func TestReadEnv(t *testing.T) {
 	if err != nil || !fork.Fork {
 		t.Errorf("fork = %+v, %v", fork, err)
 	}
+	// A fork build is given no secrets: it is skipped, whatever else is missing.
+	for _, v := range []string{"", "$(System.AccessToken)"} {
+		bare, err := ReadEnv(func(k string) string {
+			return map[string]string{"SYSTEM_PULLREQUEST_ISFORK": "True", "SYSTEM_ACCESSTOKEN": v}[k]
+		})
+		if err != nil || bare != (Env{Fork: true}) {
+			t.Errorf("fork without token %q = %+v, %v", v, bare, err)
+		}
+	}
 	for name, bad := range map[string][]string{
 		"SYSTEM_COLLECTIONURI":              {"", "http://x/org/", "https://u@x/org/", "https://x/org/?a=1"},
 		"SYSTEM_TEAMPROJECTID":              {"", "..", "a/b"},

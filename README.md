@@ -591,10 +591,23 @@ or the platform refused. The gate verdict does not change it; the scan step carr
 What is posted:
 
 - GitHub: a check run `gatelo/gate` on the head commit, with a summary and at most 1000
-  annotations. A pull request from a fork is skipped, because its token cannot write checks.
+  annotations. A pull request from a fork is skipped, with or without a token, because its token
+  cannot write checks.
 - Azure DevOps: a status `gatelo/gate` on the pull request iteration of the built commit, and one
   summary thread that later runs update. A build older than the newest iteration leaves the thread
-  alone. A pull request from a fork is skipped. Azure DevOps Server versions have not been tried.
+  alone. A pull request from a fork is skipped, with or without `System.AccessToken`. Azure DevOps
+  Server versions have not been tried.
+
+Limits: posting takes several requests and is not atomic. When one fails, `decorate` exits `3` and
+what was already sent stays:
+
+- GitHub: the check run is then completed as failed, even if the gate passed, possibly with only
+  some of the annotations. If that last request fails too, the check run stays in progress.
+- Azure DevOps: the status is posted first, so the summary thread can be missing or still show an
+  older run that contradicts it. An existing thread is updated in two requests, so a new failing
+  summary can stay in a closed thread.
+
+Run the step again to repair it; on GitHub that creates a new check run.
 
 Security findings: the setting is `--security-details`, else `decoration.security_details` in
 `gatelo.yml` (`show` or `count`), else `show` only when the repository is known to be private; a

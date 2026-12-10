@@ -50,22 +50,13 @@ type payload struct {
 }
 
 // ReadEnv reads the GitHub Actions environment. An error names the variable at
-// fault and never includes its value.
+// fault and never includes its value. A fork is skipped, so what is needed only
+// for posting, such as the token, is not required of one.
 func ReadEnv(getenv func(string) string) (Env, error) {
 	e := Env{APIURL: defaultAPIURL, Repo: getenv("GITHUB_REPOSITORY"), SHA: getenv("GITHUB_SHA"), Token: getenv("GITHUB_TOKEN")}
-	if e.Token == "" {
-		return Env{}, errors.New("GITHUB_TOKEN is not set")
-	}
 	_, name, _ := strings.Cut(e.Repo, "/")
 	if !repoRe.MatchString(e.Repo) || strings.HasPrefix(e.Repo, ".") || name == "." || name == ".." {
 		return Env{}, errors.New("GITHUB_REPOSITORY is not set to owner/name")
-	}
-	if v := getenv("GITHUB_API_URL"); v != "" {
-		u, err := url.Parse(v)
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			return Env{}, errors.New("GITHUB_API_URL must be a plain https URL")
-		}
-		e.APIURL = strings.TrimRight(v, "/")
 	}
 	pullRequest := strings.HasPrefix(getenv("GITHUB_EVENT_NAME"), "pull_request")
 	var p payload
@@ -88,10 +79,23 @@ func ReadEnv(getenv func(string) string) (Env, error) {
 		repo := p.PullRequest.Head.Repo
 		e.Fork = repo == nil || !strings.EqualFold(repo.FullName, e.Repo)
 	}
+	e.Private = p.Repository != nil && p.Repository.Private
+	if e.Fork {
+		return e, nil
+	}
+	if e.Token == "" {
+		return Env{}, errors.New("GITHUB_TOKEN is not set")
+	}
+	if v := getenv("GITHUB_API_URL"); v != "" {
+		u, err := url.Parse(v)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return Env{}, errors.New("GITHUB_API_URL must be a plain https URL")
+		}
+		e.APIURL = strings.TrimRight(v, "/")
+	}
 	if !shaRe.MatchString(e.SHA) {
 		return Env{}, errors.New("GITHUB_SHA is not set to a commit id")
 	}
-	e.Private = p.Repository != nil && p.Repository.Private
 	return e, nil
 }
 

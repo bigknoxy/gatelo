@@ -27,8 +27,12 @@ var (
 )
 
 // ReadEnv reads the predefined pipeline variables. An error names the variable
-// and never contains a value.
+// and never contains a value. A build of a fork is skipped, and secrets are
+// withheld from it, so for one only Fork is set and nothing else is required.
 func ReadEnv(getenv func(string) string) (Env, error) {
+	if strings.EqualFold(getenv("SYSTEM_PULLREQUEST_ISFORK"), "true") {
+		return Env{Fork: true}, nil
+	}
 	var errs []error
 	read := func(name string, valid func(string) bool) string {
 		v := getenv(name)
@@ -55,7 +59,6 @@ func ReadEnv(getenv func(string) string) (Env, error) {
 		SourceCommit: read("SYSTEM_PULLREQUEST_SOURCECOMMITID", shaPattern.MatchString),
 		// An unexpanded macro means the pipeline did not map the variable.
 		Token: read("SYSTEM_ACCESSTOKEN", func(v string) bool { return !strings.HasPrefix(v, "$(") }),
-		Fork:  strings.EqualFold(getenv("SYSTEM_PULLREQUEST_ISFORK"), "true"),
 	}
 	e.PullRequest, _ = strconv.Atoi(read("SYSTEM_PULLREQUEST_PULLREQUESTID", positive))
 	if v := getenv("BUILD_BUILDID"); positive(v) {

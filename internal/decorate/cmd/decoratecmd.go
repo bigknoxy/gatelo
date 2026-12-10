@@ -184,7 +184,7 @@ func githubPost(ctx context.Context, o options, getenv func(string) string, stdo
 	switch {
 	case o.dryRun:
 		doer = &printer{w: stdout}
-	case doer == nil:
+	case doer == nil && !env.Fork:
 		if doer, err = github.NewClient(env); err != nil {
 			return nil, err
 		}
@@ -207,7 +207,7 @@ func adoPost(ctx context.Context, o options, getenv func(string) string, stdout,
 	switch {
 	case o.dryRun:
 		doer = &printer{w: stdout, commit: env.SourceCommit}
-	case doer == nil:
+	case doer == nil && !env.Fork:
 		if doer, err = azuredevops.NewClient(env); err != nil {
 			return nil, err
 		}

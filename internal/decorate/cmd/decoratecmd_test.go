@@ -174,11 +174,21 @@ func TestForkIsSkipped(t *testing.T) {
 	for name, env := range map[string]map[string]string{
 		"github": with(githubEnv, "GITHUB_EVENT_NAME", "pull_request", "GITHUB_EVENT_PATH", event),
 		"ado":    with(adoEnv, "SYSTEM_PULLREQUEST_ISFORK", "True"),
+		"github, no token": with(githubEnv, "GITHUB_EVENT_NAME", "pull_request", "GITHUB_EVENT_PATH", event,
+			"GITHUB_TOKEN", ""),
+		"ado, no token":  with(adoEnv, "SYSTEM_PULLREQUEST_ISFORK", "True", "SYSTEM_ACCESSTOKEN", ""),
+		"ado, only fork": {"TF_BUILD": "True", "SYSTEM_PULLREQUEST_ISFORK": "True"},
 	} {
+		// With and without an injected client: the real one must not be built.
 		d := &fake{status: http.StatusOK}
-		code, out, _ := exec(env, d, args...)
-		if code != 0 || !strings.Contains(out, "fork") || len(d.methods) != 0 {
-			t.Errorf("%s: code %d, %q, %v", name, code, out, d.methods)
+		for _, doer := range []github.Doer{d, nil} {
+			code, out, errOut := exec(env, doer, args...)
+			if code != 0 || !strings.Contains(out, "skipped") || !strings.Contains(out, "fork") {
+				t.Errorf("%s: code %d, %q, %q", name, code, out, errOut)
+			}
+		}
+		if len(d.methods) != 0 {
+			t.Errorf("%s: sent %v", name, d.methods)
 		}
 	}
 }
