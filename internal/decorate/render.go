@@ -29,6 +29,8 @@ type SummaryOptions struct {
 	// DroppedAnnotations is the number of findings that got no annotation
 	// because their path cannot be sent.
 	DroppedAnnotations int
+	// OmittedAnnotations is the number left out by the annotation limit.
+	OmittedAnnotations int
 	// Limit overrides the size limit of the dialect when it is not zero.
 	Limit int
 }
@@ -95,6 +97,11 @@ func Summary(r *Report, o SummaryOptions) (string, error) {
 		b.Line(mdsafe.Trusted("Findings without an annotation (invalid file path): "), mdsafe.Int(o.DroppedAnnotations))
 	}
 
+	if o.OmittedAnnotations > 0 {
+		blank()
+		b.Line(mdsafe.Trusted("Findings without an annotation (over the annotation limit): "), mdsafe.Int(o.OmittedAnnotations))
+	}
+
 	visible, withheld := r.Split(o.Mode)
 	if n := total(withheld); n > 0 {
 		blank()
@@ -104,11 +111,7 @@ func Summary(r *Report, o SummaryOptions) (string, error) {
 	}
 
 	if len(visible) > 0 {
-		slices.SortStableFunc(visible, func(x, y model.Finding) int {
-			return cmp.Or(cmp.Compare(y.Severity.Rank(), x.Severity.Rank()),
-				cmp.Compare(x.Location.Path, y.Location.Path),
-				cmp.Compare(x.Location.StartLine, y.Location.StartLine))
-		})
+		SortBySeverity(visible)
 		blank()
 		b.Line(mdsafe.Trusted("| Severity | Rule | Location | Message |"))
 		b.Line(mdsafe.Trusted("| --- | --- | --- | --- |"))
@@ -132,6 +135,16 @@ func Summary(r *Report, o SummaryOptions) (string, error) {
 	}
 	s, _, err := b.Build()
 	return s, err
+}
+
+// SortBySeverity puts the most severe findings first, then orders by place, so
+// that what a size limit cuts is the least important.
+func SortBySeverity(fs []model.Finding) {
+	slices.SortStableFunc(fs, func(x, y model.Finding) int {
+		return cmp.Or(cmp.Compare(y.Severity.Rank(), x.Severity.Rank()),
+			cmp.Compare(x.Location.Path, y.Location.Path),
+			cmp.Compare(x.Location.StartLine, y.Location.StartLine))
+	})
 }
 
 func total(counts map[model.Severity]int) (n int) {
