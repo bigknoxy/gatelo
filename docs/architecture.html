@@ -143,10 +143,11 @@ flowchart LR
   http -- "HTTPS, System.AccessToken with Contribute to pull requests" --> ado
 </pre>
 <p>A fork pull request is skipped. <code>--dry-run</code> prints the requests and sends nothing.
-The GitHub Action runs this step only with <code>decorate: "true"</code>, on pull request events;
+The GitHub Action runs this step only with <code>decorate: "true"</code>, on the
+<code>pull_request</code> event (it fails on <code>pull_request_target</code>) and never for a fork;
 the job grants <code>checks: write</code> and <code>pull-requests: read</code>, and only the decorate
 step receives the token. The Azure Pipelines step template does the same with
-<code>decorate: true</code>, in pull request builds, mapping <code>System.AccessToken</code> into the
+<code>decorate: true</code>, in pull request builds that are not from a fork, mapping <code>System.AccessToken</code> into the
 decorate step only. Both wrappers post nothing unless the scanned checkout is the pull request's
 head commit or its merge commit.</p>
 

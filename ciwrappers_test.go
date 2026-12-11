@@ -146,12 +146,15 @@ func TestActionDecorateIsOptIn(t *testing.T) {
 	for _, want := range []string{
 		"inputs.decorate == 'true'",
 		"github.event_name == 'pull_request'",
-		"github.event_name == 'pull_request_target'",
+		"github.event.pull_request.head.repo.full_name == github.repository",
 		"steps.scan.outputs.status == '0' || steps.scan.outputs.status == '1'",
 	} {
 		if !strings.Contains(s.If, want) {
 			t.Errorf("if %q lacks %q", s.If, want)
 		}
+	}
+	if strings.Contains(s.If, "pull_request_target") {
+		t.Errorf("decorate runs on pull_request_target: %q", s.If)
 	}
 	if got := s.Env["GITHUB_TOKEN"]; got != "${{ github.token }}" {
 		t.Errorf("GITHUB_TOKEN = %q", got)
@@ -215,6 +218,30 @@ func TestActionScanAndDecorate(t *testing.T) {
 			}
 			if warned := strings.Contains(out, "::warning::"); warned != (c.decorateExit != "") {
 				t.Errorf("warned = %v: %s", warned, out)
+			}
+		})
+	}
+}
+
+// pull_request_target runs with a write token against the base branch, so the
+// action refuses to decorate there instead of scanning the wrong code.
+func TestActionRefusesDecorateOnPullRequestTarget(t *testing.T) {
+	for decorate, refused := range map[string]bool{"true": true, "false": false} {
+		t.Run(decorate, func(t *testing.T) {
+			temp, calls := installFake(t)
+			out, err := runBash(t, loadAction(t).step(t, "Scan").Run, map[string]string{
+				"RUNNER_TEMP": temp, "CALLS": calls, "GITHUB_STEP_SUMMARY": filepath.Join(temp, "summary"),
+				"GITHUB_OUTPUT": filepath.Join(temp, "output"), "GITHUB_EVENT_NAME": "pull_request_target",
+				"GATELO_ENGINES": "gitleaks", "GATELO_ARGS": "", "GATELO_OUT": "g.sarif", "GATELO_DECORATE": decorate,
+			})
+			if (err != nil) != refused {
+				t.Fatalf("err = %v\n%s", err, out)
+			}
+			if got := strings.Contains(out, "::error::") && strings.Contains(out, "pull_request_target"); got != refused {
+				t.Errorf("error message = %v: %s", got, out)
+			}
+			if ran := readFile(t, calls) != ""; ran == refused {
+				t.Errorf("gatelo ran = %v", ran)
 			}
 		})
 	}
@@ -307,7 +334,9 @@ func TestTemplateDecorateIsOptIn(t *testing.T) {
 		t.Errorf("guard = %q", got)
 	}
 	for _, want := range []string{"succeededOrFailed()", "eq(variables['Build.Reason'], 'PullRequest')",
-		"eq(variables['GateloScanStatus'], '0')", "eq(variables['GateloScanStatus'], '1')"} {
+		"eq(variables['GateloScanStatus'], '0')", "eq(variables['GateloScanStatus'], '1')",
+		// A fork build must never have System.AccessToken mapped.
+		"ne(variables['System.PullRequest.IsFork'], 'True')"} {
 		if !strings.Contains(s.Condition, want) {
 			t.Errorf("condition %q lacks %q", s.Condition, want)
 		}

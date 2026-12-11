@@ -35,8 +35,8 @@
 #   - the build service identity needs "Contribute to pull requests" on the repository, and
 #     the job must be allowed to use System.AccessToken (it is passed to the decorate step
 #     through the environment only).
-# The decorate step runs only for pull request builds, when the scan exited 0 or 1; a pull
-# request from a fork is skipped, and so is a `root` that is not checked out at the pull
+# The decorate step runs only for pull request builds, when the scan exited 0 or 1. It never
+# runs for a pull request from a fork. Also skipped is a `root` that is not checked out at the pull
 # request's source commit or its merge commit. A failure to post logs a warning and never changes the
 # gate result. `decorateSecurityDetails: show` lists security findings in the pull request;
 # the default `count` posts only their number.
@@ -175,7 +175,8 @@ steps:
             echo "##vso[task.logissue type=warning]gatelo decorate failed; the gate result is unchanged."
           fi
         displayName: gatelo decorate
-        condition: and(succeededOrFailed(), eq(variables['Build.Reason'], 'PullRequest'), or(eq(variables['GateloScanStatus'], '0'), eq(variables['GateloScanStatus'], '1')))
+        # Never runs for a fork, so System.AccessToken is never mapped into a fork build.
+        condition: and(succeededOrFailed(), eq(variables['Build.Reason'], 'PullRequest'), ne(variables['System.PullRequest.IsFork'], 'True'), or(eq(variables['GateloScanStatus'], '0'), eq(variables['GateloScanStatus'], '1')))
         env:
           SYSTEM_ACCESSTOKEN: $(System.AccessToken)
           GATELO_SECURITY_DETAILS: ${{ parameters.decorateSecurityDetails }}
