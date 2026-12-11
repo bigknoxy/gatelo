@@ -28,6 +28,18 @@
 # space-joined list, not in the step condition, because conditions cannot loop over an
 # object. Report failures log a warning and never change the gate result.
 #
+# Pull request decoration (`decorate: true`) runs `gatelo decorate` after the scan to post a
+# status and comments on the pull request. Requirements:
+#   - the packaged gatelo version must contain the `decorate` command; releases cut
+#     before it was merged do not.
+#   - the build service identity needs "Contribute to pull requests" on the repository, and
+#     the job must be allowed to use System.AccessToken (it is passed to the decorate step
+#     through the environment only).
+# The decorate step runs only for pull request builds, when the scan exited 0 or 1; a pull
+# request from a fork is skipped. A failure to post logs a warning and never changes the
+# gate result. `decorateSecurityDetails: show` lists security findings in the pull request;
+# the default `count` posts only their number.
+#
 # New code: in a pull request build the base is the PR's target branch, so only
 # findings on changed lines can fail the gate. Elsewhere (for example a push to main)
 # every finding counts as new; set `gateOutsidePullRequests: false` to report the
@@ -66,6 +78,13 @@ parameters:
   - name: botIdentity
     type: string
     default: "" # unique name of the build service identity that files work items
+  - name: decorate
+    type: boolean
+    default: false
+  - name: decorateSecurityDetails
+    type: string
+    default: count
+    values: [count, show]
 
 steps:
   # Created first so the SARIF publish step never adds a second, misleading error when an
@@ -112,9 +131,15 @@ steps:
         flags+=(--base "$GATELO_BASE")
       fi
       mkdir -p "$(Build.ArtifactStagingDirectory)/gatelo"
+      result=()
+      if [ "$(echo "$GATELO_DECORATE" | tr "[:upper:]" "[:lower:]")" = true ]; then
+        # Decoration must never read files left by an earlier run.
+        rm -f -- "$(Agent.TempDirectory)/gatelo-result.json" "$(Build.ArtifactStagingDirectory)/gatelo/gatelo.sarif"
+        result=(--result "$(Agent.TempDirectory)/gatelo-result.json")
+      fi
       # shellcheck disable=SC2086 # GATELO_ARGS is intentionally word-split
       "$(Agent.TempDirectory)/gatelo-bin/gatelo" scan --local --root "$GATELO_ROOT" "${flags[@]}" \
-        --out "$(Build.ArtifactStagingDirectory)/gatelo/gatelo.sarif" $GATELO_ARGS
+        --out "$(Build.ArtifactStagingDirectory)/gatelo/gatelo.sarif" $GATELO_ARGS ${result[@]+"${result[@]}"}
       status=$?
       echo "##vso[task.setvariable variable=GateloScanStatus]$status"
       if [ "$status" -eq 1 ] && [ -z "$GATELO_BASE" ] && [ "$(echo "$GATELO_GATE_OUTSIDE_PR" | tr "[:upper:]" "[:lower:]")" != true ]; then
@@ -129,6 +154,21 @@ steps:
       GATELO_BASE: ${{ parameters.base }}
       GATELO_ARGS: ${{ parameters.args }}
       GATELO_GATE_OUTSIDE_PR: ${{ parameters.gateOutsidePullRequests }}
+      GATELO_DECORATE: ${{ parameters.decorate }}
+  - ${{ if eq(parameters.decorate, true) }}:
+      - bash: |
+          set -uo pipefail
+          # The flag is always passed, so gatelo.yml alone never decides it.
+          if ! "$(Agent.TempDirectory)/gatelo-bin/gatelo" decorate --platform ado \
+            --sarif "$(Build.ArtifactStagingDirectory)/gatelo/gatelo.sarif" \
+            --result "$(Agent.TempDirectory)/gatelo-result.json" --security-details "$GATELO_SECURITY_DETAILS"; then
+            echo "##vso[task.logissue type=warning]gatelo decorate failed; the gate result is unchanged."
+          fi
+        displayName: gatelo decorate
+        condition: and(succeededOrFailed(), eq(variables['Build.Reason'], 'PullRequest'), or(eq(variables['GateloScanStatus'], '0'), eq(variables['GateloScanStatus'], '1')))
+        env:
+          SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+          GATELO_SECURITY_DETAILS: ${{ parameters.decorateSecurityDetails }}
   - ${{ if eq(parameters.report, true) }}:
       - bash: |
           set -uo pipefail

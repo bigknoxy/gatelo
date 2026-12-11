@@ -216,3 +216,128 @@ func TestActionScanDropsStaleResult(t *testing.T) {
 		}
 	}
 }
+
+const adoTemplate = "deploy/azure-pipelines/gatelo-scan.yml"
+
+type adoParameter struct {
+	Name    string   `yaml:"name"`
+	Default any      `yaml:"default"`
+	Values  []string `yaml:"values"`
+}
+
+// loadTemplate returns the parameters and the bash steps by display name, with
+// the steps under an "if" expression keyed by that expression.
+func loadTemplate(t *testing.T) (map[string]adoParameter, map[string]ciStep, map[string]string) {
+	t.Helper()
+	var doc struct {
+		Parameters []adoParameter `yaml:"parameters"`
+		Steps      []yaml.Node    `yaml:"steps"`
+	}
+	if err := yaml.Unmarshal([]byte(readFile(t, adoTemplate)), &doc); err != nil {
+		t.Fatal(err)
+	}
+	params := map[string]adoParameter{}
+	for _, p := range doc.Parameters {
+		params[p.Name] = p
+	}
+	steps, guards := map[string]ciStep{}, map[string]string{}
+	for _, n := range doc.Steps {
+		if len(n.Content) == 2 && strings.HasPrefix(n.Content[0].Value, "${{ if ") {
+			var inner []ciStep
+			if err := n.Content[1].Decode(&inner); err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range inner {
+				steps[s.DisplayName], guards[s.DisplayName] = s, n.Content[0].Value
+			}
+			continue
+		}
+		var s ciStep
+		if err := n.Decode(&s); err != nil {
+			t.Fatal(err)
+		}
+		steps[s.DisplayName] = s
+	}
+	return params, steps, guards
+}
+
+func TestTemplateDecorateIsOptIn(t *testing.T) {
+	params, steps, guards := loadTemplate(t)
+	if got := params["decorate"].Default; got != false {
+		t.Errorf("decorate default = %v", got)
+	}
+	p := params["decorateSecurityDetails"]
+	if p.Default != "count" || strings.Join(p.Values, " ") != "count show" {
+		t.Errorf("decorateSecurityDetails = %v %v", p.Default, p.Values)
+	}
+	s, ok := steps["gatelo decorate"]
+	if !ok {
+		t.Fatal("no decorate step")
+	}
+	if got := guards["gatelo decorate"]; got != "${{ if eq(parameters.decorate, true) }}" {
+		t.Errorf("guard = %q", got)
+	}
+	for _, want := range []string{"succeededOrFailed()", "eq(variables['Build.Reason'], 'PullRequest')",
+		"eq(variables['GateloScanStatus'], '0')", "eq(variables['GateloScanStatus'], '1')"} {
+		if !strings.Contains(s.Condition, want) {
+			t.Errorf("condition %q lacks %q", s.Condition, want)
+		}
+	}
+	if got := s.Env["SYSTEM_ACCESSTOKEN"]; got != "$(System.AccessToken)" {
+		t.Errorf("SYSTEM_ACCESSTOKEN = %q", got)
+	}
+	if strings.Contains(s.Bash, "${{") {
+		t.Error("an expression is substituted into the script")
+	}
+	if got := steps["gatelo scan"].Env["GATELO_DECORATE"]; got != "${{ parameters.decorate }}" {
+		t.Errorf("GATELO_DECORATE = %q", got)
+	}
+}
+
+func TestTemplateScanAndDecorate(t *testing.T) {
+	_, steps, _ := loadTemplate(t)
+	for name, c := range map[string]struct {
+		decorate, args, decorateExit string
+	}{
+		// Azure Pipelines renders a boolean parameter as "True" or "False".
+		"off":                    {decorate: "False"},
+		"on":                     {decorate: "True"},
+		"result in args loses":   {decorate: "True", args: "--result elsewhere.json"},
+		"decorate fails quietly": {decorate: "True", decorateExit: "3"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			temp, calls := installFake(t)
+			result := filepath.Join(temp, "gatelo-result.json")
+			sarif := filepath.Join(temp, "gatelo", "gatelo.sarif")
+			// Macros are expanded by the agent before bash sees the script.
+			expand := strings.NewReplacer("$(Agent.TempDirectory)", temp, "$(Build.ArtifactStagingDirectory)", temp).Replace
+			env := map[string]string{
+				"CALLS": calls, "GATELO_ENGINES": "gitleaks", "GATELO_ROOT": temp, "GATELO_BASE": "",
+				"GATELO_ARGS": c.args, "GATELO_GATE_OUTSIDE_PR": "True", "GATELO_DECORATE": c.decorate,
+				"GATELO_SECURITY_DETAILS": "count", "SYSTEM_ACCESSTOKEN": "tkn", "FAKE_DECORATE": c.decorateExit,
+			}
+			if out, err := runBash(t, expand(steps["gatelo scan"].Bash), env); err != nil {
+				t.Fatalf("scan step: %v\n%s", err, out)
+			}
+			on := c.decorate == "True"
+			if got := strings.Contains(readFile(t, calls), "--result "+result); got != on {
+				t.Errorf("scan wrote our --result = %v: %s", got, readFile(t, calls))
+			}
+			if !on {
+				return
+			}
+			out, err := runBash(t, expand(steps["gatelo decorate"].Bash), env)
+			if err != nil {
+				t.Fatalf("decorate step: %v\n%s", err, out)
+			}
+			log := readFile(t, calls)
+			want := "decorate --platform ado --sarif " + sarif + " --result " + result + " --security-details count\ntoken=tkn"
+			if !strings.Contains(log, want) {
+				t.Errorf("calls %q lack %q", log, want)
+			}
+			if warned := strings.Contains(out, "##vso[task.logissue type=warning]"); warned != (c.decorateExit != "") {
+				t.Errorf("warned = %v: %s", warned, out)
+			}
+		})
+	}
+}

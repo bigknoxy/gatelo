@@ -511,7 +511,8 @@ provenance needs a public repository (or GitHub Enterprise Cloud).
 `deploy/azure-pipelines/gatelo-scan.yml` is a step template. It downloads the `gatelo` Universal
 Package from an Azure Artifacts feed, checks it against the pinned `sha256sums` the same way the
 action does, scans `root` with the given `engines` and publishes the SARIF as the `CodeAnalysisLogs`
-artifact (the name the SARIF SAST Scans Tab extension reads). In a pull request build it gates only
+artifact (the name the SARIF SAST Scans Tab extension reads). `decorate: true` also posts the result
+on the pull request (see [Pull request decoration](#pull-request-decoration-gatelo-decorate)). In a pull request build it gates only
 new code against the PR's target branch (the checkout needs `fetchDepth: 0`). Parameters reach the
 shell through environment variables.
 
@@ -561,24 +562,21 @@ earlier result and `out` file, and a following step runs `gatelo decorate` with 
 `0` or `1`; a pull request from a fork is skipped. A failure to post is a warning and never changes
 the gate result. `decorate-security-details` (default `count`) is passed as `--security-details`.
 
-Azure Pipelines, with the step template below. The build service identity needs **Contribute to
-pull requests** on the repository, and `System.AccessToken` must be mapped into the step. The step
-needs the pull request variables, so run it in pull request builds only:
+Azure Pipelines: set `decorate: true` on the [step template](#azure-pipelines). The build service
+identity needs **Contribute to pull requests** on the repository:
 
 ```yaml
 - template: deploy/azure-pipelines/gatelo-scan.yml # or your wrapper template
   parameters:
     # feed, version, sha256sums: see docs/ci-rollout.md
-    args: --result $(Agent.TempDirectory)/gatelo-result.json
-- bash: >
-    "$(Agent.TempDirectory)/gatelo-bin/gatelo" decorate
-    --sarif "$(Build.ArtifactStagingDirectory)/gatelo/gatelo.sarif"
-    --result "$(Agent.TempDirectory)/gatelo-result.json"
-  displayName: gatelo decorate
-  condition: and(succeededOrFailed(), eq(variables['Build.Reason'], 'PullRequest'))
-  env:
-    SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+    decorate: true
 ```
+
+The scan then also writes the gate result to the agent's temporary directory, after deleting any
+earlier result and SARIF, and a following step runs `gatelo decorate` with `System.AccessToken`
+mapped into that step only. It runs in pull request builds, when the scan exited `0` or `1`; a pull
+request from a fork is skipped. A failure to post is a warning and never changes the gate result.
+`decorateSecurityDetails` (`count`, the default, or `show`) is passed as `--security-details`.
 
 | Flag | Meaning |
 |---|---|
