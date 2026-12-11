@@ -95,6 +95,7 @@ jobs:
           CHECK_DOC_DATES: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: scripts/check-release-pins.sh
       - run: scripts/next-version_test.sh
+      - run: scripts/publish-ado-feed_test.sh
       - run: go test -race -count=1 ./...
         if: needs.changes.outputs.go == 'true'
       - name: store tests must not be skipped

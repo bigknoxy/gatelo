@@ -123,8 +123,8 @@ created it and its marker is unambiguous. The tracker API is the only network pe
 
 <h2>Pull request decoration: <code>gatelo decorate</code></h2>
 <p>A second CI step. <code>scan</code> links no decoration code and writes two files;
-<code>decorate</code> reads them and posts. Both files are treated as untrusted. Built and tested
-against fake APIs only, not a live GitHub or Azure DevOps.</p>
+<code>decorate</code> reads them and posts. Both files are treated as untrusted. Run live on a GitHub pull
+request and an Azure DevOps pull request build.</p>
 <pre class="mermaid">
 flowchart LR
   scan["gatelo scan --local"] -- "--out" --> sarif["Merged SARIF"]
@@ -254,12 +254,13 @@ flowchart LR
   REL -->|optional| SIGN[cosign keyless + SLSA provenance]
   REL --> PINS[pins job: bump lock and docs, push as bot]
   PINS -->|release-bot app token push, Release-Bot: skip| MAIN
+  REL -->|if ADO_ORGANIZATION set| FEED[ado-feed job: verify SHA256SUMS, publish to Azure Artifacts]
 </pre>
 <table>
 <tr><th>Workflow</th><th>Token permissions</th><th>Secrets</th></tr>
 <tr><td>ci.yml, dogfood.yml</td><td><code>contents: read</code></td><td>None</td></tr>
 <tr><td>scorecard.yml</td><td><code>contents: read</code>, <code>actions: read</code>; results not published</td><td>None</td></tr>
-<tr><td>auto-release.yml</td><td>tag: <code>contents: write</code>, <code>actions: read</code>, <code>pull-requests: read</code>; pins: <code>contents: read</code> plus a <code>gatelo-release-bot</code> app token (<code>contents: write</code>, this repo only)</td><td><code>RELEASE_APP_PRIVATE_KEY</code> (app key; client ID in <code>RELEASE_APP_CLIENT_ID</code>), both in the main-only <code>release</code> environment</td></tr>
+<tr><td>auto-release.yml</td><td>tag: <code>contents: write</code>, <code>actions: read</code>, <code>pull-requests: read</code>; ado-feed: <code>contents: read</code>; pins: <code>contents: read</code> plus a <code>gatelo-release-bot</code> app token (<code>contents: write</code>, this repo only)</td><td><code>RELEASE_APP_PRIVATE_KEY</code> (app key; client ID in <code>RELEASE_APP_CLIENT_ID</code>), both in the main-only <code>release</code> environment; ado-feed: <code>ADO_FEED_PAT</code> (Packaging read and write) in the same environment</td></tr>
 <tr><td>release.yml</td><td>build: <code>contents: read</code>; publish: <code>contents: write</code>, <code>id-token: write</code> and <code>attestations: write</code> used only for signing and provenance</td><td>None (OIDC)</td></tr>
 </table>
 <p>All workflows start from <code>permissions: {}</code>, run step-security harden-runner (audit mode), check out without keeping the token, pin every action and image by digest and every Go tool by exact version, and are linted by actionlint and zizmor. Dependabot proposes one grouped update per ecosystem each month. A <code>changes</code> job path-filters pull requests; <code>ci-ok</code> accepts jobs it skipped.</p>

@@ -352,7 +352,7 @@ A team may hand a `gatelo report` issue to a coding agent; see [coding-agent.md]
 - **Server mode:** the job uploads a bundle, and the server evaluates the gate and posts the decoration (§4.2, §4.5, §4.6). Delivered in Phase 2a for GitHub and 2b for ADO.
 - **Enforced setup:** server mode plus the per-platform setup that the plan says it will document (§4.8). Three conditions apply: (a) the scan runs from a pipeline the PR cannot edit; (b) only the server's identity can satisfy the merge rule; (c) the gate and profile come from the server or the target branch.
 
-Every statement in this section describes the **planned** design. Server mode is not built; serverless decoration is built as `gatelo decorate` (rows E5, I1, I4, T11), not yet run against a live platform. Of serverless mode, only the local scan, the local gate and the Gitleaks engine runner (§4.1) exist today.
+Every statement in this section describes the **planned** design. Server mode is not built; serverless decoration is built as `gatelo decorate` (rows E5, I1, I4, T11) and has run against live GitHub and Azure DevOps pull requests. Of serverless mode, only the local scan, the local gate and the Gitleaks engine runner (§4.1) exist today.
 
 ### 6.2 GitHub, serverless (advisory)
 

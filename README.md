@@ -30,7 +30,7 @@ store analysis results yet. The table lists only what has been built and verifie
 | Engine adapters (`internal/scanner/runner`) | Gitleaks (directory tree, not git history), Ruff, Bandit (Python tree; see below), ESLint (JS and TS tree; see below), staticcheck and gosec (Go modules; see [Go projects](#go-projects)). Tested with fake engines; Ruff 0.17.6, staticcheck 2026.2.2 and gosec 2.30.0 also against the real binaries (opt-in tests); the real Gitleaks binary has not yet been run through it |
 | `gatelo report`: files SARIF findings as GitHub issues or Azure DevOps work items (`internal/tracker`, `internal/scanner/reportcmd`) | Built. Dry run by default; creates, updates and reopens items, and with `close_missing: true` closes items whose finding is gone, but only when the producing engine ran completely. Tested against fake backends only; not yet run against a live GitHub or Azure DevOps. Needs a release that includes `report`; releases cut before it was merged do not have it |
 | Server upload from `gatelo scan`, ingest | Not started |
-| `gatelo decorate`: GitHub check run, or Azure DevOps pull request status and thread (`internal/decorate`) | Built; see [Pull request decoration](#pull-request-decoration-gatelo-decorate). Tested against fake APIs only; not yet run against a live GitHub or Azure DevOps. Needs a release that includes `decorate` |
+| `gatelo decorate`: GitHub check run, or Azure DevOps pull request status and thread (`internal/decorate`) | Built; see [Pull request decoration](#pull-request-decoration-gatelo-decorate). Run live on a GitHub pull request (check run and annotations posted) and an Azure DevOps pull request build (step wired; posting needs the build service permission below). Needs a release that includes `decorate` |
 | Server-side GitHub and Azure DevOps integration (app, webhooks, enforced gate) | Not started |
 
 ## Quick start
@@ -468,6 +468,9 @@ tags the commit, and calls `.github/workflows/release.yml`, which tests, builds 
 Linux, macOS and Windows (failing if the two builds differ), and publishes the binaries,
 `SHA256SUMS` and an SPDX SBOM as a GitHub release. A bot commit then points
 `deploy/gatelo-release.lock`, `docs/ci-rollout.md` and the architecture page at the new release.
+When the `ADO_ORGANIZATION` and `ADO_PROJECT` repository variables and the `ADO_FEED_PAT`
+secret (in the `release` environment) are set, the `ado-feed` job publishes the same files to the
+Azure Artifacts feed with `scripts/publish-ado-feed.sh`, after checking them against `SHA256SUMS`.
 
 The version comes from the previous tag, never from commit message conventions:
 

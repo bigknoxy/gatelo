@@ -29,9 +29,13 @@ scan)
   [ -n "$result" ] && [ -z "${FAKE_NO_RESULT:-}" ] && echo '{}' > "$result"
   exit "${FAKE_SCAN:-0}" ;;
 decorate)
+  [ -n "${FAKE_OUTPUT:-}" ] && { echo "$FAKE_OUTPUT"; echo "$FAKE_OUTPUT" >&2; }
   echo "token=${GITHUB_TOKEN:-}${SYSTEM_ACCESSTOKEN:-}" >> "$CALLS"
   echo "cwd=$(pwd -P)" >> "$CALLS"
   exit "${FAKE_DECORATE:-0}" ;;
+report)
+  [ -n "${FAKE_OUTPUT:-}" ] && { echo "$FAKE_OUTPUT"; echo "$FAKE_OUTPUT" >&2; }
+  exit "${FAKE_REPORT:-0}" ;;
 esac
 `
 
@@ -712,5 +716,56 @@ func TestTemplateScanCannotReachTheTokenStep(t *testing.T) {
 	}
 	if strings.Contains(out, "##vso[task.setvariable variable=GateloRoot") || strings.Contains(out, "##[") {
 		t.Errorf("a logging command from the scan survived\n%s", out)
+	}
+}
+
+// The decorate and report steps print text taken from the SARIF and the platform's
+// replies. Logging commands in that text must not reach the agent, and the agent
+// lets neither step set a variable or run a command it does not need.
+func TestTemplateTokenStepsNeutraliseLoggingCommands(t *testing.T) {
+	_, steps, _ := loadTemplate(t)
+	injected := "x ##vso[task.setvariable variable=Evil]/evil ##[command]y"
+	for _, name := range []string{"gatelo decorate", "gatelo report"} {
+		t.Run(name, func(t *testing.T) {
+			step := steps[name]
+			if step.Target.Commands != "restricted" {
+				t.Errorf("target commands = %q, want restricted", step.Target.Commands)
+			}
+			if step.Target.SettableVariables != "none" {
+				t.Errorf("settableVariables = %v, want none", step.Target.SettableVariables)
+			}
+			repo, _, head, _ := prCheckout(t)
+			if out, err := runBash(t, `git -C "$REPO" checkout -q "$ID"`, map[string]string{"REPO": repo, "ID": head}); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			temp, calls := installFake(t)
+			staging := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(staging, "gatelo"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runBash(t, step.Bash, map[string]string{
+				"CALLS": calls, "FAKE_OUTPUT": injected, "FAKE_DECORATE": "1", "FAKE_REPORT": "2",
+				"GATELO_TEMP": temp, "GATELO_STAGING": staging, "GATELO_ROOT": repo,
+				"GATELO_SECURITY_DETAILS": "count", "SYSTEM_PULLREQUEST_SOURCECOMMITID": head,
+				"GIT_CEILING_DIRECTORIES": filepath.Dir(repo),
+				"BUILD_SOURCEBRANCH":      "refs/heads/main", "GATELO_REPORT_BRANCHES": "main",
+				"GATELO_REPORT_DRY_RUN": "true",
+			})
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if !strings.Contains(readFile(t, calls), strings.TrimPrefix(name, "gatelo ")+" ") {
+				t.Fatalf("step did not run gatelo\n%s", out)
+			}
+			if got := strings.Count(out, "/evil"); got != 2 {
+				t.Errorf("output shown %d times, want stdout and stderr\n%s", got, out)
+			}
+			if strings.Contains(out, "##vso[task.setvariable") || strings.Contains(out, "##[command") {
+				t.Errorf("a logging command survived\n%s", out)
+			}
+			if !strings.Contains(out, "##vso[task.logissue type=warning]") {
+				t.Errorf("failure was not warned\n%s", out)
+			}
+		})
 	}
 }

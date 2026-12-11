@@ -8,6 +8,9 @@ name: auto-release
 #              starts no workflow of its own)
 #     pins:    points deploy/gatelo-release.lock and the docs at the new release
 #              (scripts/bump-release-pins.sh) and pushes that commit to main
+#     ado-feed: publishes the same verified files to the Azure Artifacts feed
+#              (scripts/publish-ado-feed.sh); runs only when the ADO_ORGANIZATION
+#              and ADO_PROJECT variables are set
 #
 # Loop guards:
 #   1. The pins commit is pushed with a gatelo-release-bot GitHub App token
@@ -222,3 +225,40 @@ jobs:
           echo "::add-mask::$auth"
           git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $auth" \
               push "https://github.com/$REPO.git" HEAD:main
+
+  ado-feed:
+    needs: [tag, release]
+    if: vars.ADO_ORGANIZATION != '' && vars.ADO_PROJECT != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The feed token lives in the "release" environment with the app key.
+    environment: release
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.tag.outputs.tag }}
+      SUMS: ${{ needs.release.outputs.sha256sums }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Publish to the Azure Artifacts feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATELO_REPO: ${{ github.repository }}
+          AZURE_DEVOPS_EXT_PAT: ${{ secrets.ADO_FEED_PAT }}
+          ADO_ORGANIZATION: ${{ vars.ADO_ORGANIZATION }}
+          ADO_PROJECT: ${{ vars.ADO_PROJECT }}
+          ADO_FEED: ${{ vars.ADO_FEED || 'gatelo' }}
+        run: |
+          set -euo pipefail
+          # The pins job pushes the new lock to main; this checkout predates it, so
+          # pin the lock locally to the release just built and verify against that.
+          scripts/bump-release-pins.sh "$TAG" "$SUMS"
+          az extension add --name azure-devops --only-show-errors
+          scripts/publish-ado-feed.sh --organization "$ADO_ORGANIZATION" \
+            --project "$ADO_PROJECT" --feed "$ADO_FEED"
