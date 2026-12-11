@@ -10,7 +10,7 @@ RUN rm -f /usr/local/bin/yarn /usr/local/bin/yarnpkg \
 COPY web/ ./
 RUN pnpm install --frozen-lockfile && pnpm build
 
-FROM golang:1.27.0-alpine@sha256:4c9fe60190a2a3350ddc51de80d0224b8a6698d12bdfc999fee45ea9d6c46dbc AS build
+FROM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
