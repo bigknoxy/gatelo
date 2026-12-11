@@ -44,9 +44,11 @@ type request struct {
 }
 
 type fake struct {
-	iterations, threads string
-	fail                map[string]int // "METHOD path suffix" -> status
-	got                 []request
+	iterations, threads    string
+	iterPages, threadPages []string       // each a "value" array body; paged when non-empty
+	loopIter, loopThread   bool           // always send a continuation token
+	fail                   map[string]int // "METHOD path suffix" -> status
+	got                    []request
 }
 
 func iteration(id, commit string) string {
@@ -60,6 +62,7 @@ func threadJSON(id, author, content string) string {
 
 func (f *fake) start(t *testing.T) (Env, Doer) {
 	t.Helper()
+	var iterReq, threadReq int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := request{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery}
 		if body, _ := io.ReadAll(r.Body); len(body) > 0 {
@@ -81,11 +84,13 @@ func (f *fake) start(t *testing.T) (Env, Doer) {
 		}
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/iterations"):
-			_, _ = w.Write([]byte(`{"value":[` + f.iterations + `]}`))
+			writePage(w, f.iterPages, f.iterations, f.loopIter, iterReq)
+			iterReq++
 		case strings.HasSuffix(r.URL.Path, "/connectionData"):
 			_, _ = w.Write([]byte(`{"authenticatedUser":{"id":"` + self + `"}}`))
 		case strings.HasSuffix(r.URL.Path, "/threads") && r.Method == http.MethodGet:
-			_, _ = w.Write([]byte(`{"value":[` + f.threads + `]}`))
+			writePage(w, f.threadPages, f.threads, f.loopThread, threadReq)
+			threadReq++
 		default:
 			_, _ = w.Write([]byte(`{"id":1}`))
 		}
@@ -102,6 +107,29 @@ func (f *fake) start(t *testing.T) (Env, Doer) {
 	}
 	return Env{CollectionURI: srv.URL + "/org/", ProjectID: project, RepositoryID: repo,
 		PullRequest: 7, SourceCommit: source, BuildID: 99, Token: token}, client
+}
+
+// writePage serves the nth request to a list endpoint. In loop mode every
+// response carries a continuation token, so the client runs into the page cap.
+// Otherwise each page body in pages is sent in turn, the last without a token;
+// with no pages the single body is served once, as the old single-page fake did.
+func writePage(w http.ResponseWriter, pages []string, single string, loop bool, n int) {
+	body := single
+	var token string
+	if loop {
+		token = "next"
+	} else if len(pages) > 0 {
+		if n < len(pages) {
+			body = pages[n]
+		}
+		if n < len(pages)-1 {
+			token = "next"
+		}
+	}
+	if token != "" {
+		w.Header().Set("x-ms-continuationtoken", token)
+	}
+	_, _ = w.Write([]byte(`{"value":[` + body + `]}`))
 }
 
 func report(status string, findings int) *decorate.Report {
@@ -191,6 +219,55 @@ func TestDecorateIgnoresOthersMarker(t *testing.T) {
 	}
 	if w := writes(f.got); len(w) != 2 || w[1].Method != "POST" {
 		t.Errorf("writes = %+v", w)
+	}
+}
+
+func TestDecoratePagedThreads(t *testing.T) {
+	// The marker thread is on the second page; the client must follow the
+	// continuation token, update that thread, and not post a duplicate.
+	marked := decorate.Marker + "\nold"
+	f := &fake{
+		iterations:  iteration("1", source),
+		threadPages: []string{threadJSON("3", other, "no marker"), threadJSON("6", self, marked)},
+	}
+	env, doer := f.start(t)
+	if err := Decorate(context.Background(), doer, env, report("failed", 1), decorate.ShowDetails); err != nil {
+		t.Fatal(err)
+	}
+	w := writes(f.got)
+	if len(w) != 3 {
+		t.Fatalf("writes = %+v", w)
+	}
+	if w[0].Path != prPath+"/iterations/1/statuses" {
+		t.Errorf("status = %+v", w[0])
+	}
+	if w[1].Method != "PATCH" || w[1].Path != prPath+"/threads/6/comments/1" ||
+		!strings.Contains(w[1].Body.Content, "quality gate: failed") {
+		t.Errorf("comment = %+v", w[1])
+	}
+	if w[2].Method != "PATCH" || w[2].Path != prPath+"/threads/6" || w[2].Body.Status != "active" {
+		t.Errorf("thread = %+v", w[2])
+	}
+	for _, r := range w {
+		if r.Method == "POST" && r.Path == prPath+"/threads" {
+			t.Errorf("thread duplicated across pages: %+v", r)
+		}
+	}
+}
+
+func TestDecorateContinuationCapFailsClosed(t *testing.T) {
+	// A token that never goes away must stop at the page cap and post nothing.
+	f := &fake{iterations: iteration("1", source), loopIter: true}
+	env, doer := f.start(t)
+	err := Decorate(context.Background(), doer, env, report("passed", 0), decorate.ShowDetails)
+	if err == nil || !strings.Contains(err.Error(), "cap") {
+		t.Fatalf("err = %v", err)
+	}
+	if w := writes(f.got); len(w) != 0 {
+		t.Errorf("posted %+v", w)
+	}
+	if len(f.got) != maxPages {
+		t.Errorf("requests = %d, want %d", len(f.got), maxPages)
 	}
 }
 
