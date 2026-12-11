@@ -1,0 +1,28 @@
+# Grant the project build service Contributor on the feed. This repository must
+# contain scripts/publish-ado-feed.sh and the lock, mirrored with the templates.
+trigger: none
+pr: none
+
+schedules:
+  - cron: '0 0 * * *'
+    displayName: Daily feed sync
+    branches:
+      include:
+        - main
+    always: true
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - checkout: self
+  - bash: |
+      set -euo pipefail
+      az extension add --name azure-devops --version 1.0.11 --only-show-errors
+      organization="$SYSTEM_COLLECTIONURI"
+      organization="${organization%/}"
+      scripts/publish-ado-feed.sh --organization "$organization" \
+        --project "$SYSTEM_TEAMPROJECT" --feed "${GATELO_FEED:-gatelo}" --skip-existing
+    env:
+      AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)
+      GATELO_LOCK: deploy/gatelo-release.lock

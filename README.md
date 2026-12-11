@@ -468,9 +468,9 @@ tags the commit, and calls `.github/workflows/release.yml`, which tests, builds 
 Linux, macOS and Windows (failing if the two builds differ), and publishes the binaries,
 `SHA256SUMS` and an SPDX SBOM as a GitHub release. A bot commit then points
 `deploy/gatelo-release.lock`, `docs/ci-rollout.md` and the architecture page at the new release.
-When the `ADO_ORGANIZATION` and `ADO_PROJECT` repository variables and the `ADO_FEED_PAT`
-secret (in the `release` environment) are set, the `ado-feed` job publishes the same files to the
-Azure Artifacts feed with `scripts/publish-ado-feed.sh`, after checking them against `SHA256SUMS`.
+The daily Azure DevOps pipeline `deploy/azure-pipelines/gatelo-feed-sync.yml` pulls the pinned
+release into Azure Artifacts, verifying `SHA256SUMS` first. Grant the project build service
+Contributor access to the feed and mirror the publisher script and lock with the templates.
 
 The version comes from the previous tag, never from commit message conventions:
 

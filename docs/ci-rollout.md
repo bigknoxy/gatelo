@@ -50,10 +50,10 @@ shasum -a 256 dist-gh/SHA256SUMS                                  # the digest t
 ```
 
 See "Verifying a release" in the [README](../README.md) for the signature and provenance checks.
-For Azure DevOps, the `ado-feed` job of `auto-release.yml` publishes the same files to the feed
-once the `ADO_ORGANIZATION` and `ADO_PROJECT` repository variables (and `ADO_FEED` if the feed is
-not named `gatelo`) and an `ADO_FEED_PAT` secret with Packaging read and write are set in the
-`release` environment. To publish by hand, after signing in with `az login`:
+For Azure DevOps, configure the daily `deploy/azure-pipelines/gatelo-feed-sync.yml` pipeline
+and grant the project build service Contributor access to the feed. The repository must contain
+the publisher script and lock, mirrored with the templates. The pipeline uses its job token and
+skips versions already published. Set `GATELO_FEED` if the feed is not named `gatelo`. To publish by hand, after signing in with `az login`:
 
 ```
 scripts/publish-ado-feed.sh --organization https://dev.azure.com/<org> --project <project> --dry-run
