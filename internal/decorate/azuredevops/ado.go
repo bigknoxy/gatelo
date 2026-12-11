@@ -48,16 +48,6 @@ func NewClient(e Env) (*tracker.Client, error) {
 	})
 }
 
-// Private reports whether the project is known to be private. Anything else,
-// including a failed lookup, is false, so that details stay withheld.
-func Private(ctx context.Context, d Doer, e Env) bool {
-	var project struct {
-		Visibility string `json:"visibility"`
-	}
-	err := call(ctx, d, http.MethodGet, e.CollectionURI+"_apis/projects/"+e.ProjectID+apiVersion, nil, &project)
-	return err == nil && project.Visibility == "private"
-}
-
 type statusContext struct {
 	Genre string `json:"genre"`
 	Name  string `json:"name"`

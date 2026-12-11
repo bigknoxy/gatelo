@@ -24,8 +24,8 @@ pull request of the current CI run.
 
 Options:
   --platform github|ado|auto     default auto, from GITHUB_ACTIONS or TF_BUILD
-  --security-details show|count  default: decoration.security_details in the
-                                 config, else show only for a private repository
+  --security-details show|count  default count; show is overridden by
+                                 decoration.security_details: count in the config
   --config <file>                default gatelo.yml, if it exists
   --dry-run                      print the requests; send nothing
 
@@ -44,6 +44,7 @@ const (
 
 type options struct {
 	platform, sarif, result, details string
+	mode                             decorate.Mode
 	dryRun                           bool
 }
 
@@ -93,11 +94,11 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	if o.platform, err = platform(o.platform, getenv); err != nil {
 		return report(exitUsage, err)
 	}
-	if o.details == "" {
-		if o.details, err = configured(configPath); err != nil {
-			return report(exitUsage, err)
-		}
+	inConfig, err := configured(configPath)
+	if err != nil {
+		return report(exitUsage, err)
 	}
+	o.mode = mode(o.details, inConfig)
 
 	var post func(*decorate.Report) error
 	if o.platform == platformGitHub {
@@ -158,13 +159,11 @@ func configured(path string) (string, error) {
 	return cfg.Decoration.SecurityDetails, nil
 }
 
-// mode shows security details only when asked to, or when the repository is
-// known to be private.
-func mode(details string, private func() bool) decorate.Mode {
-	switch {
-	case details != "":
-		return decorate.Mode(details)
-	case private():
+// mode is the more restrictive of the flag and the config. The config is read
+// from the checkout, which the pull request's author controls, so it can only
+// lower the flag: showing details needs --security-details show.
+func mode(flagged, inConfig string) decorate.Mode {
+	if flagged == string(decorate.ShowDetails) && inConfig != string(decorate.CountOnly) {
 		return decorate.ShowDetails
 	}
 	return decorate.CountOnly
@@ -190,7 +189,7 @@ func githubPost(ctx context.Context, o options, getenv func(string) string, stdo
 		}
 	}
 	return func(r *decorate.Report) error {
-		return github.Decorate(ctx, doer, env, r, mode(o.details, func() bool { return env.Private }))
+		return github.Decorate(ctx, doer, env, r, o.mode)
 	}, nil
 }
 
@@ -213,7 +212,6 @@ func adoPost(ctx context.Context, o options, getenv func(string) string, stdout,
 		}
 	}
 	return func(r *decorate.Report) error {
-		m := mode(o.details, func() bool { return !env.Fork && azuredevops.Private(ctx, doer, env) })
-		return azuredevops.Decorate(ctx, doer, env, r, m)
+		return azuredevops.Decorate(ctx, doer, env, r, o.mode)
 	}, nil
 }

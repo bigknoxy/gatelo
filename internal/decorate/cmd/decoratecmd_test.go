@@ -193,62 +193,66 @@ func TestForkIsSkipped(t *testing.T) {
 	}
 }
 
+// Details are shown only when the pipeline passes --security-details show and
+// the config, which the pull request controls, does not lower it to count.
 func TestSecurityDetailsPrecedence(t *testing.T) {
 	dir, args := files(t)
-	cfg := func(v string) string {
+	configs := map[string][]string{"no config": nil}
+	for _, v := range []string{"show", "count"} {
 		p := filepath.Join(dir, v+".yml")
 		write(t, p, "version: 1\ndecoration:\n  security_details: "+v+"\n")
-		return p
+		configs["config "+v] = []string{"--config", p}
 	}
-	event := func(private string) string {
+	flags := map[string][]string{
+		"no flag":    nil,
+		"flag show":  {"--security-details", "show"},
+		"flag count": {"--security-details", "count"},
+	}
+	githubWith := func(private string) map[string]string {
 		p := filepath.Join(dir, private+".json")
 		write(t, p, `{"repository":{"private":`+private+`}}`)
-		return p
+		return with(githubEnv, "GITHUB_EVENT_PATH", p)
 	}
-	private := with(githubEnv, "GITHUB_EVENT_PATH", event("true"))
-	public := with(githubEnv, "GITHUB_EVENT_PATH", event("false"))
-	for name, c := range map[string]struct {
+	platforms := map[string]struct {
 		env        map[string]string
 		visibility string
-		extra      []string
-		shown      bool
+		status     int
 	}{
-		"github unknown":       {env: githubEnv},
-		"github public":        {env: public},
-		"github private":       {env: private, shown: true},
-		"config over default":  {env: public, extra: []string{"--config", cfg("show")}, shown: true},
-		"config hides":         {env: private, extra: []string{"--config", cfg("count")}},
-		"flag over config":     {env: private, extra: []string{"--config", cfg("show"), "--security-details", "count"}},
-		"flag shows":           {env: public, extra: []string{"--security-details", "show"}, shown: true},
-		"ado unknown":          {env: adoEnv},
-		"ado public":           {env: adoEnv, visibility: "public"},
-		"ado private":          {env: adoEnv, visibility: "private", shown: true},
-		"ado private but flag": {env: adoEnv, visibility: "private", extra: []string{"--security-details", "count"}},
-	} {
-		status := http.StatusCreated
-		if c.env["TF_BUILD"] != "" {
-			status = http.StatusOK
-		}
-		d := &fake{status: status, visibility: c.visibility}
-		code, _, errOut := exec(c.env, d, append(c.extra, args...)...)
-		if code != 0 {
-			t.Errorf("%s: code %d, %q", name, code, errOut)
-		}
-		if got := strings.Contains(d.bodies.String(), "weak hash"); got != c.shown {
-			t.Errorf("%s: details shown = %v", name, got)
-		}
-		if !strings.Contains(d.bodies.String(), "plain message") {
-			t.Errorf("%s: plain finding missing", name)
+		"github unknown": {env: githubEnv, status: http.StatusCreated},
+		"github public":  {env: githubWith("false"), status: http.StatusCreated},
+		"github private": {env: githubWith("true"), status: http.StatusCreated},
+		"ado unknown":    {env: adoEnv, status: http.StatusOK},
+		"ado public":     {env: adoEnv, visibility: "public", status: http.StatusOK},
+		"ado private":    {env: adoEnv, visibility: "private", status: http.StatusOK},
+	}
+	for platform, p := range platforms {
+		for flagName, flagArgs := range flags {
+			for configName, configArgs := range configs {
+				name := platform + ", " + flagName + ", " + configName
+				d := &fake{status: p.status, visibility: p.visibility}
+				extra := append(append([]string{}, flagArgs...), configArgs...)
+				if code, _, errOut := exec(p.env, d, append(extra, args...)...); code != 0 {
+					t.Errorf("%s: code %d, %q", name, code, errOut)
+				}
+				want := flagName == "flag show" && configName != "config count"
+				if got := strings.Contains(d.bodies.String(), "weak hash"); got != want {
+					t.Errorf("%s: details shown = %v", name, got)
+				}
+				if !strings.Contains(d.bodies.String(), "plain message") {
+					t.Errorf("%s: plain finding missing", name)
+				}
+			}
 		}
 	}
 }
 
 func TestConfigIsReadFromTheWorkingDirectory(t *testing.T) {
 	dir, args := files(t)
-	write(t, filepath.Join(dir, "gatelo.yml"), "version: 1\ndecoration:\n  security_details: show\n")
+	write(t, filepath.Join(dir, "gatelo.yml"), "version: 1\ndecoration:\n  security_details: count\n")
 	t.Chdir(dir)
 	d := &fake{status: http.StatusCreated}
-	if code, _, errOut := exec(githubEnv, d, args...); code != 0 || !strings.Contains(d.bodies.String(), "weak hash") {
+	args = append([]string{"--security-details", "show"}, args...)
+	if code, _, errOut := exec(githubEnv, d, args...); code != 0 || strings.Contains(d.bodies.String(), "weak hash") {
 		t.Errorf("code %d, %q", code, errOut)
 	}
 }

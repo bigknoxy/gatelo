@@ -582,7 +582,7 @@ request from a fork is skipped. A failure to post is a warning and never changes
 |---|---|
 | `--sarif FILE`, `--result FILE` | Required. The `--out` and `--result` files of the scan. |
 | `--platform github\|ado\|auto` | Default `auto`, from `GITHUB_ACTIONS` or `TF_BUILD`. |
-| `--security-details show\|count` | `count` reduces security findings to a total per severity. |
+| `--security-details show\|count` | Default `count`: security findings are reduced to a total per severity. Only this flag can enable `show`. |
 | `--config FILE` | Default `gatelo.yml` in the current directory, if it exists. |
 | `--dry-run` | Print the requests; send nothing. |
 
@@ -610,11 +610,10 @@ what was already sent stays:
 
 Run the step again to repair it; on GitHub that creates a new check run.
 
-Security findings: the setting is `--security-details`, else `decoration.security_details` in
-`gatelo.yml` (`show` or `count`), else `show` only when the repository is known to be private; a
-public or unknown repository gets counts. Secrets are never shown in any mode. `gatelo.yml` comes
-from the pull request's checkout, so its author can set `show`; pass `--security-details count` in
-a public repository's pipeline. A finding counts as security related by its rule tags or
+Security findings: posted as counts per severity unless the pipeline passes
+`--security-details show`. `decoration.security_details` in `gatelo.yml` comes from the pull
+request's checkout, so it can only lower that to `count`, never raise it; the repository's
+visibility changes nothing. Secrets are never shown in any mode. A finding counts as security related by its rule tags or
 `security-severity`; gatelo's own SARIF sets that score on every blocker and critical finding, so
 all of those are withheld in `count` mode, while a security rule that carries neither is not.
 

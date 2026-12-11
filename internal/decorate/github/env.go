@@ -26,8 +26,6 @@ type Env struct {
 	// Fork is a pull request whose head is in another repository; its token
 	// cannot write a check.
 	Fork bool
-	// Private is true only when the event says the repository is private.
-	Private bool
 }
 
 var (
@@ -44,9 +42,6 @@ type payload struct {
 			} `json:"repo"`
 		} `json:"head"`
 	} `json:"pull_request"`
-	Repository *struct {
-		Private bool `json:"private"`
-	} `json:"repository"`
 }
 
 // ReadEnv reads the GitHub Actions environment. An error names the variable at
@@ -79,7 +74,6 @@ func ReadEnv(getenv func(string) string) (Env, error) {
 		repo := p.PullRequest.Head.Repo
 		e.Fork = repo == nil || !strings.EqualFold(repo.FullName, e.Repo)
 	}
-	e.Private = p.Repository != nil && p.Repository.Private
 	if e.Fork {
 		return e, nil
 	}

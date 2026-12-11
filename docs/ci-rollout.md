@@ -160,6 +160,13 @@ run page, install the SARIF SAST Scans Tab extension (it reads the `CodeAnalysis
 To reach every pipeline without editing each one, an organisation can use a required template
 check or a pipeline decorator; both are out of scope for this guide.
 
+### Decorating pull requests
+
+The step template takes `decorate` (default `false`) and `decorateSecurityDetails` (`count`, the
+default, or `show`). Forward them through your wrapper if repositories may use them. Give the
+project's build service **Contribute to pull requests** on the repository. See "Pull request
+decoration (`gatelo decorate`)" in the [README](../README.md).
+
 ### Filing issues
 
 The step template takes `report` (default `false`), `reportDryRun` (default `true`),
