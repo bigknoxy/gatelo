@@ -22,7 +22,7 @@ var update = flag.Bool("update", false, "rewrite golden files")
 const (
 	sha    = "0123456789012345678901234567890123456789"
 	token  = "cli-test-token-value"
-	result = `{"schema":1,"status":"failed","conditions":[{"metric":"new_findings","min_severity":"major","op":"gt","threshold":0,"value":2,"status":"failed","detail":"2 new findings"}],"gatelo_version":"dev","counts":{"findings":2,"new_findings":2,"suppressed":0}}`
+	result = `{"schema":1,"head_sha":"` + sha + `","status":"failed","conditions":[{"metric":"new_findings","min_severity":"major","op":"gt","threshold":0,"value":2,"status":"failed","detail":"2 new findings"}],"gatelo_version":"dev","counts":{"findings":2,"new_findings":2,"suppressed":0}}`
 )
 
 // files writes a SARIF file with one plain and one security finding, and a
@@ -158,6 +158,52 @@ func TestPostAndExitCodes(t *testing.T) {
 	}
 }
 
+// A result is posted on the pull request, so it must name the pull request's
+// head commit or the merge commit the platform built for it.
+func TestOnlyTheScannedCommitIsDecorated(t *testing.T) {
+	const merge = "1111111111111111111111111111111111111111"
+	const other = "2222222222222222222222222222222222222222"
+	dir, args := files(t)
+	event := filepath.Join(dir, "event.json")
+	write(t, event, `{"pull_request":{"head":{"sha":"`+sha+`","repo":{"full_name":"owner/name"}}}}`)
+	githubPR := with(githubEnv, "GITHUB_EVENT_NAME", "pull_request", "GITHUB_EVENT_PATH", event, "GITHUB_SHA", merge)
+	for name, c := range map[string]struct {
+		env     map[string]string
+		scanned string
+		posted  bool
+	}{
+		"github head":  {githubPR, sha, true},
+		"github merge": {githubPR, merge, true},
+		"github other": {githubPR, other, false},
+		"github none":  {githubPR, "", false},
+		// There GITHUB_SHA is the base branch, which is not what was proposed.
+		"github target": {with(githubPR, "GITHUB_EVENT_NAME", "pull_request_target"), merge, false},
+		"github push":   {with(githubEnv, "GITHUB_EVENT_NAME", "push"), sha, true},
+		"ado head":      {adoEnv, sha, true},
+		"ado merge":     {with(adoEnv, "BUILD_SOURCEVERSION", merge), merge, true},
+		"ado other":     {with(adoEnv, "BUILD_SOURCEVERSION", merge), other, false},
+		"ado none":      {adoEnv, "", false},
+	} {
+		field := `"head_sha":"` + c.scanned + `",`
+		if c.scanned == "" {
+			field = ""
+		}
+		write(t, filepath.Join(dir, "r.json"), strings.Replace(result, `"head_sha":"`+sha+`",`, field, 1))
+		status := http.StatusCreated
+		if c.env["TF_BUILD"] != "" {
+			status = http.StatusOK
+		}
+		d := &fake{status: status}
+		code, _, errOut := exec(c.env, d, args...)
+		if c.posted && (code != 0 || len(d.methods) == 0) {
+			t.Errorf("%s: code %d, %v, %q", name, code, d.methods, errOut)
+		}
+		if !c.posted && (code != 3 || len(d.methods) != 0 || !strings.Contains(errOut, "head_sha")) {
+			t.Errorf("%s: code %d, %v, %q", name, code, d.methods, errOut)
+		}
+	}
+}
+
 func TestUnreadableInputPostsNothing(t *testing.T) {
 	dir, args := files(t)
 	write(t, filepath.Join(dir, "r.json"), "{")
@@ -193,62 +239,66 @@ func TestForkIsSkipped(t *testing.T) {
 	}
 }
 
+// Details are shown only when the pipeline passes --security-details show and
+// the config, which the pull request controls, does not lower it to count.
 func TestSecurityDetailsPrecedence(t *testing.T) {
 	dir, args := files(t)
-	cfg := func(v string) string {
+	configs := map[string][]string{"no config": nil}
+	for _, v := range []string{"show", "count"} {
 		p := filepath.Join(dir, v+".yml")
 		write(t, p, "version: 1\ndecoration:\n  security_details: "+v+"\n")
-		return p
+		configs["config "+v] = []string{"--config", p}
 	}
-	event := func(private string) string {
+	flags := map[string][]string{
+		"no flag":    nil,
+		"flag show":  {"--security-details", "show"},
+		"flag count": {"--security-details", "count"},
+	}
+	githubWith := func(private string) map[string]string {
 		p := filepath.Join(dir, private+".json")
 		write(t, p, `{"repository":{"private":`+private+`}}`)
-		return p
+		return with(githubEnv, "GITHUB_EVENT_PATH", p)
 	}
-	private := with(githubEnv, "GITHUB_EVENT_PATH", event("true"))
-	public := with(githubEnv, "GITHUB_EVENT_PATH", event("false"))
-	for name, c := range map[string]struct {
+	platforms := map[string]struct {
 		env        map[string]string
 		visibility string
-		extra      []string
-		shown      bool
+		status     int
 	}{
-		"github unknown":       {env: githubEnv},
-		"github public":        {env: public},
-		"github private":       {env: private, shown: true},
-		"config over default":  {env: public, extra: []string{"--config", cfg("show")}, shown: true},
-		"config hides":         {env: private, extra: []string{"--config", cfg("count")}},
-		"flag over config":     {env: private, extra: []string{"--config", cfg("show"), "--security-details", "count"}},
-		"flag shows":           {env: public, extra: []string{"--security-details", "show"}, shown: true},
-		"ado unknown":          {env: adoEnv},
-		"ado public":           {env: adoEnv, visibility: "public"},
-		"ado private":          {env: adoEnv, visibility: "private", shown: true},
-		"ado private but flag": {env: adoEnv, visibility: "private", extra: []string{"--security-details", "count"}},
-	} {
-		status := http.StatusCreated
-		if c.env["TF_BUILD"] != "" {
-			status = http.StatusOK
-		}
-		d := &fake{status: status, visibility: c.visibility}
-		code, _, errOut := exec(c.env, d, append(c.extra, args...)...)
-		if code != 0 {
-			t.Errorf("%s: code %d, %q", name, code, errOut)
-		}
-		if got := strings.Contains(d.bodies.String(), "weak hash"); got != c.shown {
-			t.Errorf("%s: details shown = %v", name, got)
-		}
-		if !strings.Contains(d.bodies.String(), "plain message") {
-			t.Errorf("%s: plain finding missing", name)
+		"github unknown": {env: githubEnv, status: http.StatusCreated},
+		"github public":  {env: githubWith("false"), status: http.StatusCreated},
+		"github private": {env: githubWith("true"), status: http.StatusCreated},
+		"ado unknown":    {env: adoEnv, status: http.StatusOK},
+		"ado public":     {env: adoEnv, visibility: "public", status: http.StatusOK},
+		"ado private":    {env: adoEnv, visibility: "private", status: http.StatusOK},
+	}
+	for platform, p := range platforms {
+		for flagName, flagArgs := range flags {
+			for configName, configArgs := range configs {
+				name := platform + ", " + flagName + ", " + configName
+				d := &fake{status: p.status, visibility: p.visibility}
+				extra := append(append([]string{}, flagArgs...), configArgs...)
+				if code, _, errOut := exec(p.env, d, append(extra, args...)...); code != 0 {
+					t.Errorf("%s: code %d, %q", name, code, errOut)
+				}
+				want := flagName == "flag show" && configName != "config count"
+				if got := strings.Contains(d.bodies.String(), "weak hash"); got != want {
+					t.Errorf("%s: details shown = %v", name, got)
+				}
+				if !strings.Contains(d.bodies.String(), "plain message") {
+					t.Errorf("%s: plain finding missing", name)
+				}
+			}
 		}
 	}
 }
 
 func TestConfigIsReadFromTheWorkingDirectory(t *testing.T) {
 	dir, args := files(t)
-	write(t, filepath.Join(dir, "gatelo.yml"), "version: 1\ndecoration:\n  security_details: show\n")
+	write(t, filepath.Join(dir, "gatelo.yml"), "version: 1\ndecoration:\n  security_details: count\n")
 	t.Chdir(dir)
 	d := &fake{status: http.StatusCreated}
-	if code, _, errOut := exec(githubEnv, d, args...); code != 0 || !strings.Contains(d.bodies.String(), "weak hash") {
+	args = append([]string{"--security-details", "show"}, args...)
+	if code, _, errOut := exec(githubEnv, d, args...); code != 0 || strings.Contains(d.bodies.String(), "weak hash") {
 		t.Errorf("code %d, %q", code, errOut)
 	}
 }

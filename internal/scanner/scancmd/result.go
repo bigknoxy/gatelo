@@ -7,6 +7,7 @@ import (
 	"gatelo/internal/scanner/gate"
 	"gatelo/internal/scanner/gateresult"
 	"gatelo/internal/scanner/model"
+	"gatelo/internal/scanner/newcode"
 	"gatelo/internal/version"
 )
 
@@ -23,6 +24,15 @@ func removeStaleResult(path string) error {
 		return err
 	}
 	return os.Remove(path)
+}
+
+// unmovedHead returns scanned if HEAD of root still names it, so that a result
+// never names a commit the checkout left while it was being scanned.
+func unmovedHead(root, scanned string) string {
+	if head, err := newcode.Head(root); err != nil || head != scanned {
+		return ""
+	}
+	return scanned
 }
 
 func gateResult(findings []model.Finding, result gate.Result, headSHA string) gateresult.Result {

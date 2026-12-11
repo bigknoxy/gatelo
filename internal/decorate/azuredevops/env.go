@@ -16,6 +16,7 @@ type Env struct {
 	RepositoryID  string
 	PullRequest   int
 	SourceCommit  string // head of the source branch that this build scanned
+	MergeCommit   string // the merge commit the build checks out, if known
 	BuildID       int    // zero when unknown
 	Token         string
 	Fork          bool
@@ -61,6 +62,7 @@ func ReadEnv(getenv func(string) string) (Env, error) {
 		Token: read("SYSTEM_ACCESSTOKEN", func(v string) bool { return !strings.HasPrefix(v, "$(") }),
 	}
 	e.PullRequest, _ = strconv.Atoi(read("SYSTEM_PULLREQUEST_PULLREQUESTID", positive))
+	e.MergeCommit = getenv("BUILD_SOURCEVERSION")
 	if v := getenv("BUILD_BUILDID"); positive(v) {
 		e.BuildID, _ = strconv.Atoi(v)
 	}

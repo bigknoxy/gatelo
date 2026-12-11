@@ -71,7 +71,7 @@ bin/gatelo scan --local --sarif results.sarif --coverage lcov.info --base origin
 | `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. `gitleaks`, `ruff`, `bandit`, `eslint`, `staticcheck` or `gosec`. The two Go engines need the module's dependencies available offline; see [Go projects](#go-projects). `roslyn` is not run by `scan`: it needs evidence from `gatelo exec` and fails with exit `2` without it. |
 | `--exec-results DIR` | Import verified `gatelo exec` evidence from DIR as engine `roslyn`. Without the flag, `ROOT/.gatelo/exec` is used when it holds a `bundle.json`, and a notice says so. See [C# with Roslyn analyzers](#c-with-roslyn-analyzers). |
 | `--base REF` | Git ref to diff against (merge base). Without it, every finding counts as new code, and coverage on new code has no data, so a new-line coverage condition is reported as `NO DATA` and does not fail the gate. |
-| `--result FILE` | Write the gate verdict as JSON, for `gatelo decorate`. |
+| `--result FILE` | Write the gate verdict and the scanned commit (`head_sha`) as JSON, for `gatelo decorate`. |
 | `--out FILE` | Write the merged, deduplicated findings as SARIF 2.1.0, with engine file coverage in the run properties (see Engines). |
 | `--root DIR` | Directory to analyse; default is the current directory. It can be a subdirectory of the git repository. Paths in SARIF and coverage files, and relative `--config`, `--sarif`, `--coverage` and `--out` paths, are relative to it. |
 
@@ -436,8 +436,9 @@ digest and the binary against `SHA256SUMS`, then runs `gatelo scan --local` with
 writes the merged SARIF and copies the output into the job summary. Its exit status is the scan's.
 Inputs: `engines` (space-separated, default `gitleaks`), `args` (extra `scan` arguments), `out`
 (default `gatelo.sarif`), `version` and `sha256sums` (override the pin), `repository` and `token`
-(where the release is downloaded from), and `build-from-source` (build from the action's source with
-the runner's Go instead). Inputs reach the shell through environment variables, never by expression
+(where the release is downloaded from), `build-from-source` (build from the action's source with
+the runner's Go instead), and `decorate` (default `false`) with `decorate-security-details`
+(default `count`), see [Pull request decoration](#pull-request-decoration-gatelo-decorate). Inputs reach the shell through environment variables, never by expression
 substitution. `.github/workflows/dogfood.yml` runs it on this repository for every pull request,
 once built from source and once from the pinned release.
 
@@ -510,9 +511,12 @@ provenance needs a public repository (or GitHub Enterprise Cloud).
 `deploy/azure-pipelines/gatelo-scan.yml` is a step template. It downloads the `gatelo` Universal
 Package from an Azure Artifacts feed, checks it against the pinned `sha256sums` the same way the
 action does, scans `root` with the given `engines` and publishes the SARIF as the `CodeAnalysisLogs`
-artifact (the name the SARIF SAST Scans Tab extension reads). In a pull request build it gates only
-new code against the PR's target branch (the checkout needs `fetchDepth: 0`). Parameters reach the
-shell through environment variables.
+artifact (the name the SARIF SAST Scans Tab extension reads). `decorate: true` also posts the result
+on the pull request (see [Pull request decoration](#pull-request-decoration-gatelo-decorate)). In a pull request build it gates only
+new code against the PR's target branch (the checkout needs `fetchDepth: 0`). Parameters and agent
+directories reach the shell through environment variables, never as macros pasted into a script.
+Logging commands in the scan's output are neutralised, and the scan step may set only its own two
+variables (`target.settableVariables`), so scanned code cannot steer a later step that holds a token.
 
 [docs/ci-rollout.md](docs/ci-rollout.md) shows how to publish a release to a feed, the
 per-organisation wrapper template and the lines each repository or pipeline adds.
@@ -529,64 +533,75 @@ gatelo scan --local --base origin/main --out gatelo.sarif --result gatelo-result
 gatelo decorate --sarif gatelo.sarif --result gatelo-result.json --dry-run   # print the requests
 ```
 
-GitHub Actions, on `pull_request`. Check out the head commit, because that is where the check run
-and its annotations go. Keep both files outside the checkout, so a file committed by the pull
-request cannot stand in for a scan result:
+GitHub Actions: set `decorate: "true"` on the action. Check out the head commit, because that is
+where the check run and its annotations go. The job needs `checks: write` and `pull-requests: read`
+besides `contents: read`:
 
 ```yaml
+on: pull_request
 permissions:
   contents: read
   checks: write
-steps:
-  - uses: actions/checkout@<commit-sha>
-    with:
-      ref: ${{ github.event.pull_request.head.sha }}
-      fetch-depth: 0
-      persist-credentials: false
-  - uses: <owner>/<repo>@<commit-sha>
-    with:
-      build-from-source: "true" # until the pinned release has decorate
-      out: ${{ runner.temp }}/gatelo.sarif
-      args: --base origin/${{ github.base_ref }} --result ${{ runner.temp }}/gatelo-result.json
-  - if: ${{ !cancelled() }}
-    env:
-      GITHUB_TOKEN: ${{ github.token }}
-    run: >
-      "$RUNNER_TEMP/gatelo-bin/gatelo" decorate
-      --sarif "$RUNNER_TEMP/gatelo.sarif" --result "$RUNNER_TEMP/gatelo-result.json"
+  pull-requests: read
+jobs:
+  gatelo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<commit-sha>
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: <owner>/<repo>@<commit-sha>
+        with:
+          args: --base origin/${{ github.base_ref }}
+          decorate: "true"
 ```
 
-`build-from-source` needs Go on the runner.
+The scan then also writes the gate result to the runner's temporary directory, after deleting any
+earlier result and `out` file, and a following step runs `gatelo decorate` with the job's
+`GITHUB_TOKEN`. It runs on the `pull_request` event only, when the scan exited `0` or `1`; with
+`decorate: "true"` the action fails on `pull_request_target`, and for a pull request from a fork
+the step does not run. With `decorate: "true"`, `args`
+cannot contain `--root`, `--config`, `--result` or `--out`: the working directory is the scan root, and
+`gatelo.yml` there is the configuration. Nothing is posted, with a warning, unless the
+working directory is checked out at the head commit or at `GITHUB_SHA` (GitHub's merge commit for
+the pull request), so a scan of the base
+branch can never pass the head. A failure to post is a warning
+and never changes the gate result. `decorate-security-details` (default `count`) is passed as `--security-details`.
 
-Azure Pipelines, with the step template below. The build service identity needs **Contribute to
-pull requests** on the repository, and `System.AccessToken` must be mapped into the step. The step
-needs the pull request variables, so run it in pull request builds only:
+Azure Pipelines: set `decorate: true` on the [step template](#azure-pipelines). The build service
+identity needs **Contribute to pull requests** on the repository:
 
 ```yaml
 - template: deploy/azure-pipelines/gatelo-scan.yml # or your wrapper template
   parameters:
     # feed, version, sha256sums: see docs/ci-rollout.md
-    args: --result $(Agent.TempDirectory)/gatelo-result.json
-- bash: >
-    "$(Agent.TempDirectory)/gatelo-bin/gatelo" decorate
-    --sarif "$(Build.ArtifactStagingDirectory)/gatelo/gatelo.sarif"
-    --result "$(Agent.TempDirectory)/gatelo-result.json"
-  displayName: gatelo decorate
-  condition: and(succeededOrFailed(), eq(variables['Build.Reason'], 'PullRequest'))
-  env:
-    SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+    decorate: true
 ```
+
+The scan then also writes the gate result to the agent's temporary directory, after deleting any
+earlier result and SARIF, and a following step runs `gatelo decorate` with `System.AccessToken`
+mapped into that step only. `args` cannot contain `--root`, `--config`, `--result` or `--out`: set the
+`root` parameter instead. It runs in pull request builds, when the scan exited `0` or `1`. For a
+pull request from a fork the step does not run, so the token is never mapped. Also skipped is a `root` that is not checked out at the source commit or
+at `Build.SourceVersion` (the merge commit the build checks out). A failure to post is a warning and never changes the gate result.
+`decorateSecurityDetails` (`count`, the default, or `show`) is passed as `--security-details`.
 
 | Flag | Meaning |
 |---|---|
 | `--sarif FILE`, `--result FILE` | Required. The `--out` and `--result` files of the scan. |
 | `--platform github\|ado\|auto` | Default `auto`, from `GITHUB_ACTIONS` or `TF_BUILD`. |
-| `--security-details show\|count` | `count` reduces security findings to a total per severity. |
-| `--config FILE` | Default `gatelo.yml` in the current directory, if it exists. |
+| `--security-details show\|count` | Default `count`: security findings are reduced to a total per severity. Only this flag can enable `show`. |
+| `--config FILE` | Default `gatelo.yml` in the current directory, if it exists. The CI wrappers run `decorate` in the scan root. |
 | `--dry-run` | Print the requests; send nothing. |
 
-Exit status: `0` posted or skipped, `2` usage or environment error, `3` the files could not be read
-or the platform refused. The gate verdict does not change it; the scan step carries that.
+Exit status: `0` posted or skipped, `2` usage or environment error, `3` the files could not be read,
+the result does not name the pull request's head or merge commit, or the platform refused. The gate verdict does not change it; the scan step carries that.
+
+`decorate` posts only a result whose `head_sha`, the commit checked out when the scan ran, is the
+pull request's head commit or the platform's merge commit (`GITHUB_SHA` on a `pull_request` run,
+`BUILD_SOURCEVERSION` on Azure DevOps). A result without one is refused. `--dry-run` does not check.
 
 What is posted:
 
@@ -609,11 +624,10 @@ what was already sent stays:
 
 Run the step again to repair it; on GitHub that creates a new check run.
 
-Security findings: the setting is `--security-details`, else `decoration.security_details` in
-`gatelo.yml` (`show` or `count`), else `show` only when the repository is known to be private; a
-public or unknown repository gets counts. Secrets are never shown in any mode. `gatelo.yml` comes
-from the pull request's checkout, so its author can set `show`; pass `--security-details count` in
-a public repository's pipeline. A finding counts as security related by its rule tags or
+Security findings: posted as counts per severity unless the pipeline passes
+`--security-details show`. `decoration.security_details` in `gatelo.yml` comes from the pull
+request's checkout, so it can only lower that to `count`, never raise it; the repository's
+visibility changes nothing. Secrets are never shown in any mode. A finding counts as security related by its rule tags or
 `security-severity`; gatelo's own SARIF sets that score on every blocker and critical finding, so
 all of those are withheld in `count` mode, while a security rule that carries neither is not.
 

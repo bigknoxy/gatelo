@@ -44,9 +44,9 @@ type request struct {
 }
 
 type fake struct {
-	iterations, threads, project string
-	fail                         map[string]int // "METHOD path suffix" -> status
-	got                          []request
+	iterations, threads string
+	fail                map[string]int // "METHOD path suffix" -> status
+	got                 []request
 }
 
 func iteration(id, commit string) string {
@@ -86,8 +86,6 @@ func (f *fake) start(t *testing.T) (Env, Doer) {
 			_, _ = w.Write([]byte(`{"authenticatedUser":{"id":"` + self + `"}}`))
 		case strings.HasSuffix(r.URL.Path, "/threads") && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"value":[` + f.threads + `]}`))
-		case strings.Contains(r.URL.Path, "/_apis/projects/"):
-			_, _ = w.Write([]byte(f.project))
 		default:
 			_, _ = w.Write([]byte(`{"id":1}`))
 		}
@@ -249,27 +247,6 @@ func TestDecorateForkAndRenderError(t *testing.T) {
 	}
 	if len(f.got) != 0 {
 		t.Errorf("requests = %+v", f.got)
-	}
-}
-
-func TestPrivate(t *testing.T) {
-	for body, want := range map[string]bool{
-		`{"visibility":"private"}`: true,
-		`{"visibility":"public"}`:  false,
-		`{"visibility":"new"}`:     false,
-		`{}`:                       false,
-		`<html>`:                   false,
-	} {
-		f := &fake{project: body}
-		env, doer := f.start(t)
-		if got := Private(context.Background(), doer, env); got != want {
-			t.Errorf("Private(%s) = %v", body, got)
-		}
-	}
-	f := &fake{project: `{"visibility":"private"}`, fail: map[string]int{"GET " + project: http.StatusForbidden}}
-	env, doer := f.start(t)
-	if Private(context.Background(), doer, env) {
-		t.Error("a refused lookup counts as private")
 	}
 }
 

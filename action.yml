@@ -37,6 +37,12 @@ inputs:
   report-token:
     description: Token `report` uses to create issues. There is no default; the caller must supply it. It needs only the issues write permission (grant it at job level). Not needed for a dry run.
     default: ""
+  decorate:
+    description: 'Run `gatelo decorate` after the scan to post the verdict and new-code findings on the pull request (pull_request only: the action fails on pull_request_target; fork pull requests are skipped). The job needs the permissions `checks: write` and `pull-requests: read`, and should check out the pull request''s head commit. Needs a gatelo release that contains `decorate`, or build-from-source.'
+    default: "false"
+  decorate-security-details:
+    description: '`count` posts security findings as totals only; `show` posts their details. Only this input can enable `show`; gatelo.yml from the pull request can only restrict it.'
+    default: count
 outputs:
   sarif:
     description: Path of the merged SARIF output.
@@ -88,19 +94,71 @@ runs:
         GATELO_ENGINES: ${{ inputs.engines }}
         GATELO_ARGS: ${{ inputs.args }}
         GATELO_OUT: ${{ inputs.out }}
+        GATELO_DECORATE: ${{ inputs.decorate }}
       run: |
         set -euo pipefail
+        if [ "$GATELO_DECORATE" = true ] && [ "${GITHUB_EVENT_NAME:-}" = pull_request_target ]; then
+          echo "::error::gatelo: decorate is not supported on pull_request_target; use the pull_request event"
+          exit 1
+        fi
         flags=()
         for e in $GATELO_ENGINES; do flags+=(--engine "$e"); done
         # GATELO_ARGS is intentionally word-split
-        set +e
         # shellcheck disable=SC2086
-        "$RUNNER_TEMP/gatelo-bin/gatelo" scan --local "${flags[@]}" --out "$GATELO_OUT" $GATELO_ARGS 2>&1 | tee "$RUNNER_TEMP/gatelo.log"
+        set -- $GATELO_ARGS
+        # Decorate describes this root, its config and this result, so GATELO_ARGS may
+        # not replace them. Files an earlier run or the checkout left behind are dropped.
+        root=
+        result=()
+        if [ "$GATELO_DECORATE" = true ]; then
+          for a in "$@"; do
+            case "$a" in
+              -root*|--root*|-config*|--config*|-result*|--result*|-out*|--out*)
+                echo "::error::gatelo: --root, --config, --result and --out are not allowed in args when decorate is true"
+                exit 1 ;;
+            esac
+          done
+          root="$(pwd -P)"
+          flags+=(--root "$root")
+          rm -f -- "$RUNNER_TEMP/gatelo-result.json" "$GATELO_OUT"
+          result=(--result "$RUNNER_TEMP/gatelo-result.json")
+        fi
+        set +e
+        "$RUNNER_TEMP/gatelo-bin/gatelo" scan --local "${flags[@]}" --out "$GATELO_OUT" "$@" ${result[@]+"${result[@]}"} 2>&1 | tee "$RUNNER_TEMP/gatelo.log"
         status=${PIPESTATUS[0]}
         set -e
         { echo '## gatelo'; echo '```'; cat "$RUNNER_TEMP/gatelo.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
         # The status is re-raised by the last step so report can run in between.
         echo "status=$status" >> "$GITHUB_OUTPUT"
+        echo "root=$root" >> "$GITHUB_OUTPUT"
+    - name: Decorate
+      if: inputs.decorate == 'true' && (steps.scan.outputs.status == '0' || steps.scan.outputs.status == '1') && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        GATELO_OUT: ${{ inputs.out }}
+        GATELO_SECURITY_DETAILS: ${{ inputs.decorate-security-details }}
+        GATELO_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        GATELO_ROOT: ${{ steps.scan.outputs.root }}
+      run: |
+        set -uo pipefail
+        # The result is posted on the head commit, so only a scan of that commit, or of
+        # GitHub's merge commit for the pull request (GITHUB_SHA), may be posted.
+        # decorate reads gatelo.yml from its working directory: use the scanned root.
+        if [ -z "$GATELO_ROOT" ] || ! cd -- "$GATELO_ROOT"; then
+          echo "::warning::gatelo decorate skipped: the scanned root is unknown"
+          exit 0
+        fi
+        head="$(git rev-parse HEAD 2>/dev/null || true)"
+        if [ -z "$head" ] || { [ "$head" != "$GATELO_HEAD_SHA" ] && [ "$head" != "${GITHUB_SHA:-}" ]; }; then
+          echo "::warning::gatelo decorate skipped: the checkout is not the pull request head commit"
+          exit 0
+        fi
+        # The flag is always passed, so gatelo.yml alone never decides it.
+        if ! "$RUNNER_TEMP/gatelo-bin/gatelo" decorate --platform github --sarif "$GATELO_OUT" \
+          --result "$RUNNER_TEMP/gatelo-result.json" --security-details "$GATELO_SECURITY_DETAILS"; then
+          echo "::warning::gatelo decorate failed; the gate result is unchanged"
+        fi
     - name: Report
       if: inputs.report == 'true' && (steps.scan.outputs.status == '0' || steps.scan.outputs.status == '1') && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
       shell: bash

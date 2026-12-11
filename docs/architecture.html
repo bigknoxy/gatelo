@@ -132,7 +132,7 @@ flowchart LR
   sarif --> load["Load: size limits, strict parse; any unread result is an error; keep unsuppressed new-code findings"]
   res --> load
   env["CI environment: token, repository or project, head commit, fork flag"] --> load
-  load --> split["Withhold secrets always; security findings too unless the repository is private or show is set"]
+  load --> split["Withhold secrets always; security findings too unless the pipeline passes --security-details show and the config does not say count"]
   split --> md["mdsafe: the one Markdown escape authority, with size limits"]
   md --> http["Hardened HTTP client: own API host only, token never logged"]
   subgraph Boundary["Trust boundary"]
@@ -142,7 +142,19 @@ flowchart LR
   http -- "HTTPS, GITHUB_TOKEN with checks: write" --> gh
   http -- "HTTPS, System.AccessToken with Contribute to pull requests" --> ado
 </pre>
-<p>A fork pull request is skipped. <code>--dry-run</code> prints the requests and sends nothing.</p>
+<p>A fork pull request is skipped. <code>--dry-run</code> prints the requests and sends nothing.
+The GitHub Action runs this step only with <code>decorate: "true"</code>, on the
+<code>pull_request</code> event (it fails on <code>pull_request_target</code>) and never for a fork;
+the job grants <code>checks: write</code> and <code>pull-requests: read</code>, and only the decorate
+step receives the token. The Azure Pipelines step template does the same with
+<code>decorate: true</code>, in pull request builds that are not from a fork, mapping <code>System.AccessToken</code> into the
+decorate step only. Both wrappers post nothing unless the scanned checkout is the pull request's
+head commit or the platform's merge commit for it, and with decoration on they refuse <code>--root</code>,
+<code>--config</code> and <code>--result</code> in the scan arguments. <code>scan --result</code> records the
+scanned commit, and <code>decorate</code> refuses a result that names any other. The wrappers run
+<code>decorate</code> in the scan root, so it reads the same <code>gatelo.yml</code> as the scan.
+In the Azure Pipelines template the scan step neutralises logging commands in its output and, through
+<code>target</code> (<code>commands: restricted</code>, <code>settableVariables</code>), may set only its own two variables.</p>
 
 <h2>Autofix: <code>gatelo fix</code></h2>
 <p>Deterministic fixers first, then an opt-in LLM fallback (<code>--classes llm</code>, <code>fix.llm.enabled</code>). Refuses pull request builds. Never commits to the source repo; accepted
@@ -222,7 +234,7 @@ CI minutes, one server container and one PostgreSQL database.</p>
 <tr><td>Report tracker client: host allowlist (the tracker's own host), HTTPS for Azure DevOps, at most 5 redirects, response size cap, total call cap, bounded retries, no header logging</td><td>Built; tested against fake servers, not a live tracker</td></tr>
 <tr><td>Report trusts only items created by the bot identity (<code>GATELO_ADO_BOT_IDENTITY</code> on Azure DevOps); items with a missing or ambiguous marker are ignored. Caps (<code>max_new_per_run</code>, <code>max_open</code>) bound the damage of a bad run. Nothing is closed</td><td>Built; unit tested</td></tr>
 <tr><td>Decoration output: all finding text is cleaned and escaped by <code>mdsafe</code> before it is posted (no links, mentions or HTML from scan input), bodies are size-capped, and a test rejects hand-built display text in the platform packages</td><td>Built (partial): unit tested with a hostile corpus; rendering not yet checked on a live platform</td></tr>
-<tr><td>Decoration disclosure: secrets are never posted; other security findings are counts only unless the repository is known to be private or <code>show</code> is set. <code>gatelo.yml</code> is read from the pull request checkout</td><td>Built (partial): the pipeline flag <code>--security-details count</code> is the only setting a pull request's config cannot override</td></tr>
+<tr><td>Decoration disclosure: secrets are never posted; other security findings are counts only unless the pipeline passes <code>--security-details show</code>. <code>gatelo.yml</code>, read from the pull request checkout, can only lower that to <code>count</code></td><td>Built (partial): whoever can edit the workflow or pipeline file can still pass <code>show</code></td></tr>
 <tr><td>Decoration freshness: GitHub check on the head commit; Azure DevOps status on the iteration of the built commit. The posting identity is the CI job, so the verdict is advisory</td><td>Built (partial): resetting the status on new changes is a branch policy setting gatelo does not manage</td></tr>
 <tr><td>Bundle upload treated as untrusted input (size limits, schema validation, path checks)</td><td>Planned, Phase 2a</td></tr>
 <tr><td>Tokens hashed at rest, audit events for permission, token and gate changes</td><td>Planned, Phase 2a</td></tr>
@@ -266,6 +278,6 @@ flowchart LR
 <p>The server logs structured lines (Go <code>slog</code>) to standard error.</p>
 
 <p class="disclaimer">Not affiliated with or endorsed by SonarSource. SonarQube is a trademark of SonarSource SA.</p>
-<footer>Last updated: 2026-12-10</footer>
+<footer>Last updated: 2026-12-11</footer>
 </body>
 </html>
