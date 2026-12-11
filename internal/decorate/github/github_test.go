@@ -321,11 +321,11 @@ func TestReadEnv(t *testing.T) {
 	}{
 		"push":         {with(), Env{APIURL: "https://api.github.com", Repo: "o/r", SHA: sha, Token: token}},
 		"extra fields": {with("GITHUB_EVENT_PATH", event(t, `{"repository":{"private":true}}`)), Env{APIURL: "https://api.github.com", Repo: "o/r", SHA: sha, Token: token}},
-		"pr":           {with("GITHUB_EVENT_NAME", "pull_request", "GITHUB_EVENT_PATH", pr(`{"full_name":"O/R","fork":true}`, "false")), Env{APIURL: "https://api.github.com", Repo: "o/r", SHA: head, Token: token}},
-		"fork pr":      {with("GITHUB_EVENT_NAME", "pull_request", "GITHUB_EVENT_PATH", pr(`{"full_name":"x/r"}`, "true")), Env{APIURL: "https://api.github.com", Repo: "o/r", SHA: head, Token: token, Fork: true}},
+		"pr":           {with("GITHUB_EVENT_NAME", "pull_request", "GITHUB_EVENT_PATH", pr(`{"full_name":"O/R","fork":true}`, "false")), Env{APIURL: "https://api.github.com", Repo: "o/r", SHA: head, MergeSHA: sha, Token: token}},
+		"fork pr":      {with("GITHUB_EVENT_NAME", "pull_request", "GITHUB_EVENT_PATH", pr(`{"full_name":"x/r"}`, "true")), Env{APIURL: "https://api.github.com", Repo: "o/r", SHA: head, MergeSHA: sha, Token: token, Fork: true}},
 		"deleted fork": {with("GITHUB_EVENT_NAME", "pull_request_target", "GITHUB_EVENT_PATH", pr(`null`, "true")), Env{APIURL: "https://api.github.com", Repo: "o/r", SHA: head, Token: token, Fork: true}},
 		// A fork is skipped, so nothing needed only for posting is required.
-		"fork, no token": {with("GITHUB_TOKEN", "", "GITHUB_API_URL", "http://x", "GITHUB_EVENT_NAME", "pull_request", "GITHUB_EVENT_PATH", pr(`{"full_name":"x/r"}`, "false")), Env{APIURL: "https://api.github.com", Repo: "o/r", SHA: head, Fork: true}},
+		"fork, no token": {with("GITHUB_TOKEN", "", "GITHUB_API_URL", "http://x", "GITHUB_EVENT_NAME", "pull_request", "GITHUB_EVENT_PATH", pr(`{"full_name":"x/r"}`, "false")), Env{APIURL: "https://api.github.com", Repo: "o/r", SHA: head, MergeSHA: sha, Fork: true}},
 		"ghes":           {with("GITHUB_API_URL", "https://ghe.example/api/v3/"), Env{APIURL: "https://ghe.example/api/v3", Repo: "o/r", SHA: sha, Token: token}},
 	} {
 		got, err := ReadEnv(getenv(tc.env))

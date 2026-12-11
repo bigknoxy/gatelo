@@ -71,7 +71,7 @@ bin/gatelo scan --local --sarif results.sarif --coverage lcov.info --base origin
 | `--engine NAME` | Run a pinned engine over the root and merge its findings; repeatable. `gitleaks`, `ruff`, `bandit`, `eslint`, `staticcheck` or `gosec`. The two Go engines need the module's dependencies available offline; see [Go projects](#go-projects). `roslyn` is not run by `scan`: it needs evidence from `gatelo exec` and fails with exit `2` without it. |
 | `--exec-results DIR` | Import verified `gatelo exec` evidence from DIR as engine `roslyn`. Without the flag, `ROOT/.gatelo/exec` is used when it holds a `bundle.json`, and a notice says so. See [C# with Roslyn analyzers](#c-with-roslyn-analyzers). |
 | `--base REF` | Git ref to diff against (merge base). Without it, every finding counts as new code, and coverage on new code has no data, so a new-line coverage condition is reported as `NO DATA` and does not fail the gate. |
-| `--result FILE` | Write the gate verdict as JSON, for `gatelo decorate`. |
+| `--result FILE` | Write the gate verdict and the scanned commit (`head_sha`) as JSON, for `gatelo decorate`. |
 | `--out FILE` | Write the merged, deduplicated findings as SARIF 2.1.0, with engine file coverage in the run properties (see Engines). |
 | `--root DIR` | Directory to analyse; default is the current directory. It can be a subdirectory of the git repository. Paths in SARIF and coverage files, and relative `--config`, `--sarif`, `--coverage` and `--out` paths, are relative to it. |
 
@@ -560,7 +560,9 @@ The scan then also writes the gate result to the runner's temporary directory, a
 earlier result and `out` file, and a following step runs `gatelo decorate` with the job's
 `GITHUB_TOKEN`. It runs on the `pull_request` event only, when the scan exited `0` or `1`; with
 `decorate: "true"` the action fails on `pull_request_target`, and for a pull request from a fork
-the step does not run. Nothing is posted, with a warning, unless the
+the step does not run. With `decorate: "true"`, `args`
+cannot contain `--root`, `--config` or `--result`: the working directory is the scan root, and
+`gatelo.yml` there is the configuration. Nothing is posted, with a warning, unless the
 working directory is checked out at the head commit or at its merge commit, so a scan of the base
 branch can never pass the head. A failure to post is a warning
 and never changes the gate result. `decorate-security-details` (default `count`) is passed as `--security-details`.
@@ -577,7 +579,8 @@ identity needs **Contribute to pull requests** on the repository:
 
 The scan then also writes the gate result to the agent's temporary directory, after deleting any
 earlier result and SARIF, and a following step runs `gatelo decorate` with `System.AccessToken`
-mapped into that step only. It runs in pull request builds, when the scan exited `0` or `1`. For a
+mapped into that step only. `args` cannot contain `--root`, `--config` or `--result`: set the
+`root` parameter instead. It runs in pull request builds, when the scan exited `0` or `1`. For a
 pull request from a fork the step does not run, so the token is never mapped. Also skipped is a `root` that is not checked out at the source commit or
 its merge commit. A failure to post is a warning and never changes the gate result.
 `decorateSecurityDetails` (`count`, the default, or `show`) is passed as `--security-details`.
@@ -590,8 +593,12 @@ its merge commit. A failure to post is a warning and never changes the gate resu
 | `--config FILE` | Default `gatelo.yml` in the current directory, if it exists. |
 | `--dry-run` | Print the requests; send nothing. |
 
-Exit status: `0` posted or skipped, `2` usage or environment error, `3` the files could not be read
-or the platform refused. The gate verdict does not change it; the scan step carries that.
+Exit status: `0` posted or skipped, `2` usage or environment error, `3` the files could not be read,
+the result does not name the pull request's head or merge commit, or the platform refused. The gate verdict does not change it; the scan step carries that.
+
+`decorate` posts only a result whose `head_sha`, the commit checked out when the scan ran, is the
+pull request's head commit or the platform's merge commit (`GITHUB_SHA` on a `pull_request` run,
+`BUILD_SOURCEVERSION` on Azure DevOps). A result without one is refused. `--dry-run` does not check.
 
 What is posted:
 

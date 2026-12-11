@@ -177,7 +177,6 @@ func TestActionScanAndDecorate(t *testing.T) {
 		"off":                    {decorate: "false"},
 		"on":                     {decorate: "true"},
 		"on, no arguments":       {decorate: "true", scanExit: "1"},
-		"result in args loses":   {decorate: "true", args: "--result elsewhere.json"},
 		"decorate fails quietly": {decorate: "true", decorateExit: "3"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -204,7 +203,7 @@ func TestActionScanAndDecorate(t *testing.T) {
 			}
 			repo, _, head, _ := prCheckout(t)
 			out, err := runBash(t, `cd "$REPO"`+"\n"+a.step(t, "Decorate").Run, map[string]string{
-				"REPO": repo, "GATELO_HEAD_SHA": head,
+				"REPO": repo, "GATELO_ROOT": repo, "GATELO_HEAD_SHA": head,
 				"RUNNER_TEMP": temp, "CALLS": calls, "GATELO_OUT": "g.sarif", "GATELO_SECURITY_DETAILS": "count",
 				"GITHUB_TOKEN": "tkn", "FAKE_DECORATE": c.decorateExit,
 			})
@@ -360,7 +359,6 @@ func TestTemplateScanAndDecorate(t *testing.T) {
 		// Azure Pipelines renders a boolean parameter as "True" or "False".
 		"off":                    {decorate: "False"},
 		"on":                     {decorate: "True"},
-		"result in args loses":   {decorate: "True", args: "--result elsewhere.json"},
 		"decorate fails quietly": {decorate: "True", decorateExit: "3"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -442,8 +440,11 @@ func TestWrappersDecorateOnlyTheScannedHead(t *testing.T) {
 	if got := a.step(t, "Decorate").Env["GATELO_HEAD_SHA"]; got != "${{ github.event.pull_request.head.sha }}" {
 		t.Errorf("GATELO_HEAD_SHA = %q", got)
 	}
-	if got := steps["gatelo decorate"].Env["GATELO_ROOT"]; got != "${{ parameters.root }}" {
+	if got := steps["gatelo decorate"].Env["GATELO_ROOT"]; got != "$(GateloRoot)" {
 		t.Errorf("GATELO_ROOT = %q", got)
+	}
+	if got := a.step(t, "Decorate").Env["GATELO_ROOT"]; got != "${{ steps.scan.outputs.root }}" {
+		t.Errorf("action GATELO_ROOT = %q", got)
 	}
 	for name, c := range map[string]struct {
 		checkout string
@@ -495,5 +496,78 @@ func TestWrappersDecorateOnlyTheScannedHead(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// scanSteps runs each wrapper's scan step from dir.
+func scanSteps(t *testing.T, dir, decorate, args string) map[string]struct {
+	out, calls string
+	err        error
+} {
+	t.Helper()
+	_, steps, _ := loadTemplate(t)
+	runs := map[string]struct {
+		out, calls string
+		err        error
+	}{}
+	for wrapper, script := range map[string]string{
+		"action":   `cd "$DIR"` + "\n" + loadAction(t).step(t, "Scan").Run,
+		"template": steps["gatelo scan"].Bash,
+	} {
+		temp, calls := installFake(t)
+		output := filepath.Join(temp, "output")
+		script = strings.NewReplacer("$(Agent.TempDirectory)", temp, "$(Build.ArtifactStagingDirectory)", temp).Replace(script)
+		out, err := runBash(t, script, map[string]string{
+			"DIR": dir, "GATELO_ROOT": dir, "GATELO_BASE": "", "GATELO_GATE_OUTSIDE_PR": "True",
+			"RUNNER_TEMP": temp, "CALLS": calls, "GITHUB_STEP_SUMMARY": filepath.Join(temp, "summary"),
+			"GITHUB_OUTPUT": output, "GATELO_ENGINES": "gitleaks", "GATELO_ARGS": args,
+			"GATELO_OUT": "g.sarif", "GATELO_DECORATE": decorate,
+		})
+		runs[wrapper] = struct {
+			out, calls string
+			err        error
+		}{out + readFile(t, output), readFile(t, calls), err}
+	}
+	return runs
+}
+
+// The user's arguments come from the pipeline, and a root, config or result
+// among them would make decorate describe something other than what was scanned.
+func TestWrappersRefuseOverridesWhenDecorating(t *testing.T) {
+	for _, args := range []string{"--root sub", "-root=sub", "--config c.yml", "--config=c.yml",
+		"--result r.json", "-result=r.json", "--sarif a.sarif --root sub"} {
+		for wrapper, run := range scanSteps(t, t.TempDir(), "true", args) {
+			if run.err == nil || run.calls != "" || !strings.Contains(run.out, "not allowed in args") {
+				t.Errorf("%s, %q: err %v, calls %q, %s", wrapper, args, run.err, run.calls, run.out)
+			}
+		}
+		for wrapper, run := range scanSteps(t, t.TempDir(), "false", args) {
+			if run.err != nil || !strings.Contains(run.calls, args) {
+				t.Errorf("%s without decorate, %q: err %v, calls %q, %s", wrapper, args, run.err, run.calls, run.out)
+			}
+		}
+	}
+}
+
+func TestWrappersResolveTheRootOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs bash")
+	}
+	real, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	record := map[string]string{
+		"action":   "root=" + real + "\n",
+		"template": "##vso[task.setvariable variable=GateloRoot]" + real + "\n",
+	}
+	for wrapper, run := range scanSteps(t, link, "true", "") {
+		if run.err != nil || !strings.Contains(run.calls, "--root "+real+" ") || !strings.Contains(run.out, record[wrapper]) {
+			t.Errorf("%s: err %v, calls %q, %s", wrapper, run.err, run.calls, run.out)
+		}
 	}
 }

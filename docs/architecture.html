@@ -149,7 +149,9 @@ the job grants <code>checks: write</code> and <code>pull-requests: read</code>, 
 step receives the token. The Azure Pipelines step template does the same with
 <code>decorate: true</code>, in pull request builds that are not from a fork, mapping <code>System.AccessToken</code> into the
 decorate step only. Both wrappers post nothing unless the scanned checkout is the pull request's
-head commit or its merge commit.</p>
+head commit or its merge commit, and with decoration on they refuse <code>--root</code>,
+<code>--config</code> and <code>--result</code> in the scan arguments. <code>scan --result</code> records the
+scanned commit, and <code>decorate</code> refuses a result that names any other.</p>
 
 <h2>Autofix: <code>gatelo fix</code></h2>
 <p>Deterministic fixers first, then an opt-in LLM fallback (<code>--classes llm</code>, <code>fix.llm.enabled</code>). Refuses pull request builds. Never commits to the source repo; accepted

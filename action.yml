@@ -103,22 +103,34 @@ runs:
         fi
         flags=()
         for e in $GATELO_ENGINES; do flags+=(--engine "$e"); done
-        # For decorate, drop files an earlier run or the checkout left behind, and
-        # put --result after GATELO_ARGS so that it wins.
+        # GATELO_ARGS is intentionally word-split
+        # shellcheck disable=SC2086
+        set -- $GATELO_ARGS
+        # Decorate describes this root, its config and this result, so GATELO_ARGS may
+        # not replace them. Files an earlier run or the checkout left behind are dropped.
+        root=
         result=()
         if [ "$GATELO_DECORATE" = true ]; then
+          for a in "$@"; do
+            case "$a" in
+              -root*|--root*|-config*|--config*|-result*|--result*)
+                echo "::error::gatelo: --root, --config and --result are not allowed in args when decorate is true"
+                exit 1 ;;
+            esac
+          done
+          root="$(pwd -P)"
+          flags+=(--root "$root")
           rm -f -- "$RUNNER_TEMP/gatelo-result.json" "$GATELO_OUT"
           result=(--result "$RUNNER_TEMP/gatelo-result.json")
         fi
-        # GATELO_ARGS is intentionally word-split
         set +e
-        # shellcheck disable=SC2086
-        "$RUNNER_TEMP/gatelo-bin/gatelo" scan --local "${flags[@]}" --out "$GATELO_OUT" $GATELO_ARGS ${result[@]+"${result[@]}"} 2>&1 | tee "$RUNNER_TEMP/gatelo.log"
+        "$RUNNER_TEMP/gatelo-bin/gatelo" scan --local "${flags[@]}" --out "$GATELO_OUT" "$@" ${result[@]+"${result[@]}"} 2>&1 | tee "$RUNNER_TEMP/gatelo.log"
         status=${PIPESTATUS[0]}
         set -e
         { echo '## gatelo'; echo '```'; cat "$RUNNER_TEMP/gatelo.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
         # The status is re-raised by the last step so report can run in between.
         echo "status=$status" >> "$GITHUB_OUTPUT"
+        echo "root=$root" >> "$GITHUB_OUTPUT"
     - name: Decorate
       if: inputs.decorate == 'true' && (steps.scan.outputs.status == '0' || steps.scan.outputs.status == '1') && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
       shell: bash
@@ -127,12 +139,13 @@ runs:
         GATELO_OUT: ${{ inputs.out }}
         GATELO_SECURITY_DETAILS: ${{ inputs.decorate-security-details }}
         GATELO_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        GATELO_ROOT: ${{ steps.scan.outputs.root }}
       run: |
         set -uo pipefail
         # The result is posted on the head commit, so only a scan of that commit, or of
         # its merge commit, may be posted.
-        head="$(git rev-parse HEAD 2>/dev/null || true)"
-        merged="$(git cat-file commit HEAD 2>/dev/null | awk '/^$/ {body=1} !body && $1 == "parent" && ++n == 2 {print $2}' || true)"
+        head="$(git -C "$GATELO_ROOT" rev-parse HEAD 2>/dev/null || true)"
+        merged="$(git -C "$GATELO_ROOT" cat-file commit HEAD 2>/dev/null | awk '/^$/ {body=1} !body && $1 == "parent" && ++n == 2 {print $2}' || true)"
         if [ -z "$GATELO_HEAD_SHA" ] || { [ "$head" != "$GATELO_HEAD_SHA" ] && [ "$merged" != "$GATELO_HEAD_SHA" ]; }; then
           echo "::warning::gatelo decorate skipped: the checkout is not the pull request head commit"
           exit 0

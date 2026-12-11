@@ -22,7 +22,7 @@ var update = flag.Bool("update", false, "rewrite golden files")
 const (
 	sha    = "0123456789012345678901234567890123456789"
 	token  = "cli-test-token-value"
-	result = `{"schema":1,"status":"failed","conditions":[{"metric":"new_findings","min_severity":"major","op":"gt","threshold":0,"value":2,"status":"failed","detail":"2 new findings"}],"gatelo_version":"dev","counts":{"findings":2,"new_findings":2,"suppressed":0}}`
+	result = `{"schema":1,"head_sha":"` + sha + `","status":"failed","conditions":[{"metric":"new_findings","min_severity":"major","op":"gt","threshold":0,"value":2,"status":"failed","detail":"2 new findings"}],"gatelo_version":"dev","counts":{"findings":2,"new_findings":2,"suppressed":0}}`
 )
 
 // files writes a SARIF file with one plain and one security finding, and a
@@ -154,6 +154,52 @@ func TestPostAndExitCodes(t *testing.T) {
 		code, _, errOut := exec(env, &fake{}, args...)
 		if code != 3 || strings.Contains(errOut, "\n::") || !strings.HasPrefix(errOut, "gatelo decorate: ") {
 			t.Errorf("%s: code %d, stderr %q", name, code, errOut)
+		}
+	}
+}
+
+// A result is posted on the pull request, so it must name the pull request's
+// head commit or the merge commit the platform built for it.
+func TestOnlyTheScannedCommitIsDecorated(t *testing.T) {
+	const merge = "1111111111111111111111111111111111111111"
+	const other = "2222222222222222222222222222222222222222"
+	dir, args := files(t)
+	event := filepath.Join(dir, "event.json")
+	write(t, event, `{"pull_request":{"head":{"sha":"`+sha+`","repo":{"full_name":"owner/name"}}}}`)
+	githubPR := with(githubEnv, "GITHUB_EVENT_NAME", "pull_request", "GITHUB_EVENT_PATH", event, "GITHUB_SHA", merge)
+	for name, c := range map[string]struct {
+		env     map[string]string
+		scanned string
+		posted  bool
+	}{
+		"github head":  {githubPR, sha, true},
+		"github merge": {githubPR, merge, true},
+		"github other": {githubPR, other, false},
+		"github none":  {githubPR, "", false},
+		// There GITHUB_SHA is the base branch, which is not what was proposed.
+		"github target": {with(githubPR, "GITHUB_EVENT_NAME", "pull_request_target"), merge, false},
+		"github push":   {with(githubEnv, "GITHUB_EVENT_NAME", "push"), sha, true},
+		"ado head":      {adoEnv, sha, true},
+		"ado merge":     {with(adoEnv, "BUILD_SOURCEVERSION", merge), merge, true},
+		"ado other":     {with(adoEnv, "BUILD_SOURCEVERSION", merge), other, false},
+		"ado none":      {adoEnv, "", false},
+	} {
+		field := `"head_sha":"` + c.scanned + `",`
+		if c.scanned == "" {
+			field = ""
+		}
+		write(t, filepath.Join(dir, "r.json"), strings.Replace(result, `"head_sha":"`+sha+`",`, field, 1))
+		status := http.StatusCreated
+		if c.env["TF_BUILD"] != "" {
+			status = http.StatusOK
+		}
+		d := &fake{status: status}
+		code, _, errOut := exec(c.env, d, args...)
+		if c.posted && (code != 0 || len(d.methods) == 0) {
+			t.Errorf("%s: code %d, %v, %q", name, code, d.methods, errOut)
+		}
+		if !c.posted && (code != 3 || len(d.methods) != 0 || !strings.Contains(errOut, "head_sha")) {
+			t.Errorf("%s: code %d, %v, %q", name, code, d.methods, errOut)
 		}
 	}
 }

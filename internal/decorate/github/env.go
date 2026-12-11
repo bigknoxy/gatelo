@@ -22,7 +22,9 @@ type Env struct {
 	APIURL string
 	Repo   string // "owner/name"
 	SHA    string // head commit the check is attached to
-	Token  string
+	// MergeSHA is the merge commit a pull_request run checks out, else "".
+	MergeSHA string
+	Token    string
 	// Fork is a pull request whose head is in another repository; its token
 	// cannot write a check.
 	Fork bool
@@ -71,6 +73,10 @@ func ReadEnv(getenv func(string) string) (Env, error) {
 			return Env{}, errors.New("GITHUB_EVENT_PATH has no pull request head commit")
 		}
 		e.SHA = p.PullRequest.Head.SHA
+		// For other pull request events GITHUB_SHA is not a merge of the head.
+		if getenv("GITHUB_EVENT_NAME") == "pull_request" {
+			e.MergeSHA = getenv("GITHUB_SHA")
+		}
 		repo := p.PullRequest.Head.Repo
 		e.Fork = repo == nil || !strings.EqualFold(repo.FullName, e.Repo)
 	}

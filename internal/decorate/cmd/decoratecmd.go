@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"gatelo/internal/decorate"
@@ -30,7 +31,8 @@ Options:
   --dry-run                      print the requests; send nothing
 
 Exit status: 0 posted or skipped, 2 usage or environment error, 3 the files
-could not be read or the platform refused. The gate verdict does not change it.
+could not be read, the result is not of the pull request's head or merge commit,
+or the platform refused. The gate verdict does not change it.
 `
 
 const (
@@ -100,11 +102,11 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	}
 	o.mode = mode(o.details, inConfig)
 
-	var post func(*decorate.Report) error
+	var to target
 	if o.platform == platformGitHub {
-		post, err = githubPost(ctx, o, getenv, stdout, stderr, doer)
+		to, err = githubPost(ctx, o, getenv, stdout, stderr, doer)
 	} else {
-		post, err = adoPost(ctx, o, getenv, stdout, stderr, doer)
+		to, err = adoPost(ctx, o, getenv, stdout, stderr, doer)
 	}
 	if err != nil {
 		return report(exitUsage, err)
@@ -113,7 +115,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	if err != nil {
 		return report(exitPost, err)
 	}
-	err = post(loaded)
+	// The verdict is shown as the pull request's, so it must be of its code. A
+	// fork is skipped by post, and a dry run sends nothing.
+	if scanned := loaded.Gate.HeadSHA; !o.dryRun && !to.fork && (scanned == "" || !slices.Contains(to.commits, scanned)) {
+		return report(exitPost, errors.New("gate result: head_sha is missing or is neither the pull request's head commit nor its merge commit; nothing posted"))
+	}
+	err = to.post(loaded)
 	switch {
 	case errors.Is(err, github.ErrFork), errors.Is(err, azuredevops.ErrFork):
 		fmt.Fprintf(stdout, "gatelo decorate: skipped: %v\n", err)
@@ -169,13 +176,20 @@ func mode(flagged, inConfig string) decorate.Mode {
 	return decorate.CountOnly
 }
 
+// target is the pull request of this run.
+type target struct {
+	post    func(*decorate.Report) error
+	fork    bool
+	commits []string // the commits whose scan may be posted
+}
+
 const placeholderSHA = "0000000000000000000000000000000000000000"
 
-func githubPost(ctx context.Context, o options, getenv func(string) string, stdout, stderr io.Writer, doer github.Doer) (func(*decorate.Report) error, error) {
+func githubPost(ctx context.Context, o options, getenv func(string) string, stdout, stderr io.Writer, doer github.Doer) (target, error) {
 	env, err := github.ReadEnv(getenv)
 	if err != nil {
 		if !o.dryRun {
-			return nil, err
+			return target{}, err
 		}
 		fmt.Fprintln(stderr, "gatelo decorate: incomplete CI environment, dry run uses placeholder values")
 		env = github.Env{APIURL: "https://api.github.com", Repo: "OWNER/REPO", SHA: placeholderSHA}
@@ -185,19 +199,19 @@ func githubPost(ctx context.Context, o options, getenv func(string) string, stdo
 		doer = &printer{w: stdout}
 	case doer == nil && !env.Fork:
 		if doer, err = github.NewClient(env); err != nil {
-			return nil, err
+			return target{}, err
 		}
 	}
-	return func(r *decorate.Report) error {
+	return target{fork: env.Fork, commits: []string{env.SHA, env.MergeSHA}, post: func(r *decorate.Report) error {
 		return github.Decorate(ctx, doer, env, r, o.mode)
-	}, nil
+	}}, nil
 }
 
-func adoPost(ctx context.Context, o options, getenv func(string) string, stdout, stderr io.Writer, doer github.Doer) (func(*decorate.Report) error, error) {
+func adoPost(ctx context.Context, o options, getenv func(string) string, stdout, stderr io.Writer, doer github.Doer) (target, error) {
 	env, err := azuredevops.ReadEnv(getenv)
 	if err != nil {
 		if !o.dryRun {
-			return nil, err
+			return target{}, err
 		}
 		fmt.Fprintln(stderr, "gatelo decorate: incomplete CI environment, dry run uses placeholder values")
 		env = azuredevops.Env{CollectionURI: "https://dev.azure.example/ORG/", ProjectID: "PROJECT",
@@ -208,10 +222,10 @@ func adoPost(ctx context.Context, o options, getenv func(string) string, stdout,
 		doer = &printer{w: stdout, commit: env.SourceCommit}
 	case doer == nil && !env.Fork:
 		if doer, err = azuredevops.NewClient(env); err != nil {
-			return nil, err
+			return target{}, err
 		}
 	}
-	return func(r *decorate.Report) error {
+	return target{fork: env.Fork, commits: []string{env.SourceCommit, env.MergeCommit}, post: func(r *decorate.Report) error {
 		return azuredevops.Decorate(ctx, doer, env, r, o.mode)
-	}, nil
+	}}, nil
 }

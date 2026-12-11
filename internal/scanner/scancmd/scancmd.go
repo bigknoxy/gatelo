@@ -125,6 +125,11 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
+	// Read before anything else looks at the tree; "" when there is no commit.
+	scanned, err := newcode.Head(absRoot)
+	if err != nil {
+		scanned = ""
+	}
 	cfg, err := loadConfig(absRoot, configPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "gatelo scan: config: %v\n", err)
@@ -180,7 +185,6 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 	findings = excludeFindings(findings, cfg.Exclude)
 	var newLines model.LineSet
-	var headSHA string
 	if base == "" {
 		for i := range findings {
 			findings[i].IsNewCode = true
@@ -193,7 +197,6 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		newLines = rootRelativeLines(res.Prefix, res.Lines)
-		headSHA = res.HeadSHA
 		for i := range findings {
 			f := &findings[i]
 			loc := f.Location
@@ -237,7 +240,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	result := gate.Evaluate(cfg.Gate, gate.Input{Findings: findings, Coverage: cov, NewLines: newLines})
 	printSummary(stdout, findings, cov, newLines, result, engineResults)
 	if resultPath != "" {
-		if err := writeResult(resultPath, gateResult(findings, result, headSHA)); err != nil {
+		if err := writeResult(resultPath, gateResult(findings, result, unmovedHead(absRoot, scanned))); err != nil {
 			fmt.Fprintf(stderr, "gatelo scan: result: %v\n", err)
 			return 2
 		}

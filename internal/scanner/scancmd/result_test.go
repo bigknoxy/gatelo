@@ -98,6 +98,34 @@ func TestResultFileOnScanError(t *testing.T) {
 	}
 }
 
+// Decorate posts only a result that names the commit that was scanned, so scan
+// records it with or without --base.
+func TestResultRecordsScannedHead(t *testing.T) {
+	root, base := testRepo(t)
+	if err := os.Mkdir(filepath.Join(root, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	plain := t.TempDir()
+	for dir, want := range map[string]string{root: base, filepath.Join(root, "sub"): base, plain: ""} {
+		write(t, dir, "input.sarif", fixtureSARIFResults("tool"))
+		var out, errb bytes.Buffer
+		if code := Run([]string{"--local", "--root", dir, "--sarif", "input.sarif", "--result", "r.json"}, &out, &errb); code != 0 {
+			t.Fatalf("code=%d stderr=%s", code, errb.String())
+		}
+		if got := readResult(t, filepath.Join(dir, "r.json")).HeadSHA; got != want {
+			t.Errorf("%s: head_sha = %q, want %q", dir, got, want)
+		}
+	}
+	// A checkout that moved while it was scanned names no commit.
+	if got := unmovedHead(root, base); got != base {
+		t.Errorf("unmoved head = %q", got)
+	}
+	git(t, root, "commit", "--allow-empty", "-m", "moved")
+	if got := unmovedHead(root, base); got != "" {
+		t.Errorf("moved head = %q", got)
+	}
+}
+
 // Scan runs next to untrusted code and engines, so it must not link the code
 // that holds a platform token. Engine provisioning is its one use of HTTP.
 func TestScanLinksNoDecorationCode(t *testing.T) {
