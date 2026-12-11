@@ -1,0 +1,32 @@
+# Pull request validation for an Azure Repos copy of this repository.
+# Use it as the build validation policy on main. Mirrors the Go checks of
+# .github/workflows/ci.yml on a Linux agent.
+trigger: none
+pr: none # Azure Repos ignores pr:, branch policy queues the build
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  GOFLAGS: -mod=readonly
+  GOTOOLCHAIN: local
+
+steps:
+  - checkout: self
+    fetchDepth: 0
+  - bash: |
+      set -euo pipefail
+      v="$(sed -n 's/^go //p' go.mod)"
+      echo "##vso[task.setvariable variable=GO_VERSION]$v"
+    displayName: Read Go version from go.mod
+  - task: GoTool@0
+    inputs:
+      version: $(GO_VERSION)
+  - bash: go mod verify
+    displayName: go mod verify
+  - bash: go vet ./...
+    displayName: go vet
+  - bash: scripts/check-release-pins.sh
+    displayName: Check release pins
+  - bash: go test -race -count=1 ./...
+    displayName: go test

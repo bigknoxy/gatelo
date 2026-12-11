@@ -1,0 +1,66 @@
+# Build a tagged release from an Azure Repos copy of this repository and
+# publish it to an Azure Artifacts universal package feed.
+#
+# Pushing a v* tag runs it. The binaries come from scripts/build-release.sh,
+# which is reproducible, so they match the GitHub release of the same tag.
+# Grant the project build service Contributor on the feed. Set GATELO_FEED on
+# the pipeline to use a feed name other than gatelo.
+trigger:
+  branches:
+    exclude:
+      - '*'
+  tags:
+    include:
+      - v*
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  GOFLAGS: -mod=readonly
+  GOTOOLCHAIN: local
+
+steps:
+  - checkout: self
+    fetchDepth: 0
+  - bash: |
+      set -euo pipefail
+      case "$BUILD_SOURCEBRANCH" in
+        refs/tags/v*) tag=${BUILD_SOURCEBRANCH#refs/tags/} ;;
+        *) echo "release runs only for v* tags (got $BUILD_SOURCEBRANCH)" >&2; exit 1 ;;
+      esac
+      [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "bad tag $tag" >&2; exit 1; }
+      echo "##vso[task.setvariable variable=TAG]$tag"
+      echo "##vso[task.setvariable variable=GO_VERSION]$(sed -n 's/^go //p' go.mod)"
+    displayName: Read tag and Go version
+  - task: GoTool@0
+    inputs:
+      version: $(GO_VERSION)
+  - bash: go mod verify && go test -race -count=1 ./...
+    displayName: Test
+  - bash: scripts/build-release.sh "$TAG" "$(Build.ArtifactStagingDirectory)/dist"
+    displayName: Build release binaries
+  - bash: |
+      set -euo pipefail
+      az extension add --name azure-devops --version 1.0.11 --only-show-errors
+      org="${SYSTEM_COLLECTIONURI%/}"
+      feed="${GATELO_FEED:-gatelo}"
+      version="${TAG#v}"
+      count="$(az devops invoke --organization "$org" --area packaging --resource packages \
+        --route-parameters "project=$SYSTEM_TEAMPROJECT" "feedId=$feed" \
+        --query-parameters 'packageNameQuery=gatelo' 'protocolType=upack' 'includeAllVersions=true' \
+        --query "length(value[?name=='gatelo'].versions[] | [?version=='$version'])" --output tsv)"
+      [[ "$count" =~ ^[0-9]+$ ]] || { echo "could not check feed for existing version" >&2; exit 1; }
+      if [ "$count" -gt 0 ]; then
+        echo "gatelo $version already in feed '$feed'"
+        exit 0
+      fi
+      az artifacts universal publish --organization "$org" --project "$SYSTEM_TEAMPROJECT" --scope project \
+        --feed "$feed" --name gatelo --version "$version" \
+        --path "$(Build.ArtifactStagingDirectory)/dist" --description "gatelo $TAG"
+    displayName: Publish to feed
+    env:
+      AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)
+  - publish: $(Build.ArtifactStagingDirectory)/dist
+    artifact: release

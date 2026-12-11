@@ -472,6 +472,12 @@ The daily Azure DevOps pipeline `deploy/azure-pipelines/gatelo-feed-sync.yml` pu
 release into Azure Artifacts, verifying `SHA256SUMS` first. Grant the project build service
 Contributor access to the feed and mirror the publisher script and lock with the templates.
 
+When the source also lives in Azure Repos, that copy can build its own releases instead:
+`deploy/azure-pipelines/release.yml` runs on each pushed `v*` tag, tests, builds the binaries with
+`scripts/build-release.sh` (byte-identical to the GitHub release of the same tag) and publishes them
+to the feed, skipping versions already there. `deploy/azure-pipelines/ci.yml` is the matching pull
+request validation build for a branch policy on `main`.
+
 The version comes from the previous tag, never from commit message conventions:
 
 | Merged pull request has | Next version |
