@@ -341,3 +341,35 @@ func TestTemplateScanAndDecorate(t *testing.T) {
 		})
 	}
 }
+
+// A change to a CI wrapper must run the Go tests, which execute its scripts.
+func TestCIRunsGoTestsForWrapperChanges(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs bash")
+	}
+	script := readFile(t, "scripts/ci-changes.sh")
+	for _, changed := range []string{"action.yml", adoTemplate} {
+		t.Run(changed, func(t *testing.T) {
+			dir := t.TempDir()
+			env := map[string]string{"REPO": dir, "SCRIPT": script, "CHANGED": changed,
+				"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_SYSTEM": os.DevNull}
+			out, err := runBash(t, `set -euo pipefail
+cd "$REPO"
+git init -q
+mkdir -p scripts "$(dirname "$CHANGED")"
+printf '%s' "$SCRIPT" > scripts/ci-changes.sh
+commit() { git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm c; }
+commit
+base="$(git rev-parse HEAD)"
+echo x > "$CHANGED"
+commit
+EVENT=pull_request BASE="$base" ACTOR=someone bash scripts/ci-changes.sh 2>/dev/null`, env)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if !strings.Contains(out, "go=true") {
+				t.Errorf("Go tests skipped: %s", out)
+			}
+		})
+	}
+}

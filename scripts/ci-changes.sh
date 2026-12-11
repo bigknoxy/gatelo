@@ -23,6 +23,7 @@ while IFS= read -r f; do
     # Go sources and anything tests read come first, so no later pattern
     # (docs/*, web/*, *.md) can hide them.
     *.go|go.mod|go.sum|*/testdata/*) cross=true; go=true; docker=true ;;
+    deploy/azure-pipelines/*) cross=true; go=true; docker=true ;;
     *.md|docs/*|LICENSE|.github/dependabot.yml|.github/ISSUE_TEMPLATE/*) ;;
     # web/ is embedded into the Go binary (web/embed.go), so Go jobs run too.
     web/*) web=true; go=true; docker=true ;;
