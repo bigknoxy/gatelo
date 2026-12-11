@@ -151,7 +151,8 @@ step receives the token. The Azure Pipelines step template does the same with
 decorate step only. Both wrappers post nothing unless the scanned checkout is the pull request's
 head commit or the platform's merge commit for it, and with decoration on they refuse <code>--root</code>,
 <code>--config</code> and <code>--result</code> in the scan arguments. <code>scan --result</code> records the
-scanned commit, and <code>decorate</code> refuses a result that names any other.</p>
+scanned commit, and <code>decorate</code> refuses a result that names any other. The wrappers run
+<code>decorate</code> in the scan root, so it reads the same <code>gatelo.yml</code> as the scan.</p>
 
 <h2>Autofix: <code>gatelo fix</code></h2>
 <p>Deterministic fixers first, then an opt-in LLM fallback (<code>--classes llm</code>, <code>fix.llm.enabled</code>). Refuses pull request builds. Never commits to the source repo; accepted

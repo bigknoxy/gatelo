@@ -591,7 +591,7 @@ at `Build.SourceVersion` (the merge commit the build checks out). A failure to p
 | `--sarif FILE`, `--result FILE` | Required. The `--out` and `--result` files of the scan. |
 | `--platform github\|ado\|auto` | Default `auto`, from `GITHUB_ACTIONS` or `TF_BUILD`. |
 | `--security-details show\|count` | Default `count`: security findings are reduced to a total per severity. Only this flag can enable `show`. |
-| `--config FILE` | Default `gatelo.yml` in the current directory, if it exists. |
+| `--config FILE` | Default `gatelo.yml` in the current directory, if it exists. The CI wrappers run `decorate` in the scan root. |
 | `--dry-run` | Print the requests; send nothing. |
 
 Exit status: `0` posted or skipped, `2` usage or environment error, `3` the files could not be read,

@@ -26,6 +26,7 @@ scan)
   exit "${FAKE_SCAN:-0}" ;;
 decorate)
   echo "token=${GITHUB_TOKEN:-}${SYSTEM_ACCESSTOKEN:-}" >> "$CALLS"
+  echo "cwd=$(pwd -P)" >> "$CALLS"
   exit "${FAKE_DECORATE:-0}" ;;
 esac
 `
@@ -501,6 +502,51 @@ func TestWrappersDecorateOnlyTheScannedHead(t *testing.T) {
 				}
 				if warned := strings.Contains(out, run.warning); warned == c.posted {
 					t.Errorf("%s: warned = %v: %s", wrapper, warned, out)
+				}
+			}
+		})
+	}
+}
+
+// decorate reads gatelo.yml from its working directory, so it must run in the
+// root that was scanned, and not at all when that root is unknown.
+func TestWrappersDecorateInTheScannedRoot(t *testing.T) {
+	_, steps, _ := loadTemplate(t)
+	for name, known := range map[string]bool{"root": true, "no root": false} {
+		t.Run(name, func(t *testing.T) {
+			repo, _, head, merge := prCheckout(t)
+			real, err := filepath.EvalSymlinks(repo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root, start := repo, t.TempDir()
+			if !known {
+				root, start = "", repo
+			}
+			for wrapper, script := range map[string]string{
+				"action":   loadAction(t).step(t, "Decorate").Run,
+				"template": steps["gatelo decorate"].Bash,
+			} {
+				temp, calls := installFake(t)
+				if err := os.WriteFile(calls, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				script = strings.NewReplacer("$(Agent.TempDirectory)", temp, "$(Build.ArtifactStagingDirectory)", temp).Replace(script)
+				out, err := runBash(t, `cd "$START"`+"\n"+script, map[string]string{
+					"START": start, "GATELO_ROOT": root, "RUNNER_TEMP": temp, "CALLS": calls,
+					"GATELO_OUT": "g.sarif", "GATELO_SECURITY_DETAILS": "count",
+					"GATELO_HEAD_SHA": head, "SYSTEM_PULLREQUEST_SOURCECOMMITID": head,
+					"GITHUB_SHA": merge, "BUILD_SOURCEVERSION": merge,
+				})
+				if err != nil {
+					t.Fatalf("%s: %v\n%s", wrapper, err, out)
+				}
+				log := readFile(t, calls)
+				if known && !strings.Contains(log, "cwd="+real+"\n") {
+					t.Errorf("%s: not run in the root: %q %s", wrapper, log, out)
+				}
+				if !known && (log != "" || !strings.Contains(out, "warning")) {
+					t.Errorf("%s: posted without a root: %q %s", wrapper, log, out)
 				}
 			}
 		})

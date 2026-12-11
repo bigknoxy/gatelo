@@ -144,7 +144,12 @@ runs:
         set -uo pipefail
         # The result is posted on the head commit, so only a scan of that commit, or of
         # GitHub's merge commit for the pull request (GITHUB_SHA), may be posted.
-        head="$(git -C "$GATELO_ROOT" rev-parse HEAD 2>/dev/null || true)"
+        # decorate reads gatelo.yml from its working directory: use the scanned root.
+        if [ -z "$GATELO_ROOT" ] || ! cd -- "$GATELO_ROOT"; then
+          echo "::warning::gatelo decorate skipped: the scanned root is unknown"
+          exit 0
+        fi
+        head="$(git rev-parse HEAD 2>/dev/null || true)"
         if [ -z "$head" ] || { [ "$head" != "$GATELO_HEAD_SHA" ] && [ "$head" != "${GITHUB_SHA:-}" ]; }; then
           echo "::warning::gatelo decorate skipped: the checkout is not the pull request head commit"
           exit 0
