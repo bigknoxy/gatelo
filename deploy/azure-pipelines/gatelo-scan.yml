@@ -36,7 +36,7 @@
 #     the job must be allowed to use System.AccessToken (it is passed to the decorate step
 #     through the environment only).
 # The decorate step runs only for pull request builds, when the scan exited 0 or 1. It never
-# runs for a pull request from a fork. `args` cannot then contain --root, --config or --result.
+# runs for a pull request from a fork. `args` cannot then contain --root, --config, --result or --out.
 # Also skipped is a `root` that is not checked out at the pull
 # request's source commit or this build's merge commit. A failure to post logs a warning and never changes the
 # gate result. `decorateSecurityDetails: show` lists security findings in the pull request;
@@ -148,8 +148,8 @@ steps:
         # replace them.
         for a in "$@"; do
           case "$a" in
-            -root*|--root*|-config*|--config*|-result*|--result*)
-              echo "##vso[task.logissue type=error]gatelo: --root, --config and --result are not allowed in args when decorate is true."
+            -root*|--root*|-config*|--config*|-result*|--result*|-out*|--out*)
+              echo "##vso[task.logissue type=error]gatelo: --root, --config, --result and --out are not allowed in args when decorate is true."
               echo "##vso[task.setvariable variable=GateloScanStatus]2"
               exit 2 ;;
           esac
@@ -216,8 +216,8 @@ steps:
             echo "##vso[task.logissue type=warning]gatelo decorate failed; the gate result is unchanged."
           fi
         displayName: gatelo decorate
-        # Never runs for a fork, so System.AccessToken is never mapped into a fork build.
-        condition: and(succeededOrFailed(), eq(variables['Build.Reason'], 'PullRequest'), ne(variables['System.PullRequest.IsFork'], 'True'), or(eq(variables['GateloScanStatus'], '0'), eq(variables['GateloScanStatus'], '1')))
+        # Runs only when the agent says the PR is not a fork, so System.AccessToken is never mapped into a fork build.
+        condition: and(succeededOrFailed(), eq(variables['Build.Reason'], 'PullRequest'), eq(variables['System.PullRequest.IsFork'], 'False'), or(eq(variables['GateloScanStatus'], '0'), eq(variables['GateloScanStatus'], '1')))
         env:
           SYSTEM_ACCESSTOKEN: $(System.AccessToken)
           GATELO_SECURITY_DETAILS: ${{ parameters.decorateSecurityDetails }}

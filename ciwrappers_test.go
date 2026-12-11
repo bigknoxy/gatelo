@@ -391,7 +391,7 @@ func TestTemplateDecorateIsOptIn(t *testing.T) {
 	for _, want := range []string{"succeededOrFailed()", "eq(variables['Build.Reason'], 'PullRequest')",
 		"eq(variables['GateloScanStatus'], '0')", "eq(variables['GateloScanStatus'], '1')",
 		// A fork build must never have System.AccessToken mapped.
-		"ne(variables['System.PullRequest.IsFork'], 'True')"} {
+		"eq(variables['System.PullRequest.IsFork'], 'False')"} {
 		if !strings.Contains(s.Condition, want) {
 			t.Errorf("condition %q lacks %q", s.Condition, want)
 		}
@@ -643,7 +643,7 @@ func scanSteps(t *testing.T, dir, decorate, args string) map[string]struct {
 // among them would make decorate describe something other than what was scanned.
 func TestWrappersRefuseOverridesWhenDecorating(t *testing.T) {
 	for _, args := range []string{"--root sub", "-root=sub", "--config c.yml", "--config=c.yml",
-		"--result r.json", "-result=r.json", "--sarif a.sarif --root sub"} {
+		"--result r.json", "-result=r.json", "--out o.sarif", "-out=o.sarif", "--sarif a.sarif --root sub"} {
 		for wrapper, run := range scanSteps(t, t.TempDir(), "true", args) {
 			if run.err == nil || run.calls != "" || !strings.Contains(run.out, "not allowed in args") {
 				t.Errorf("%s, %q: err %v, calls %q, %s", wrapper, args, run.err, run.calls, run.out)

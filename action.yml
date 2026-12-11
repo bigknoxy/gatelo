@@ -113,8 +113,8 @@ runs:
         if [ "$GATELO_DECORATE" = true ]; then
           for a in "$@"; do
             case "$a" in
-              -root*|--root*|-config*|--config*|-result*|--result*)
-                echo "::error::gatelo: --root, --config and --result are not allowed in args when decorate is true"
+              -root*|--root*|-config*|--config*|-result*|--result*|-out*|--out*)
+                echo "::error::gatelo: --root, --config, --result and --out are not allowed in args when decorate is true"
                 exit 1 ;;
             esac
           done

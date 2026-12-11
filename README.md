@@ -563,7 +563,7 @@ earlier result and `out` file, and a following step runs `gatelo decorate` with 
 `GITHUB_TOKEN`. It runs on the `pull_request` event only, when the scan exited `0` or `1`; with
 `decorate: "true"` the action fails on `pull_request_target`, and for a pull request from a fork
 the step does not run. With `decorate: "true"`, `args`
-cannot contain `--root`, `--config` or `--result`: the working directory is the scan root, and
+cannot contain `--root`, `--config`, `--result` or `--out`: the working directory is the scan root, and
 `gatelo.yml` there is the configuration. Nothing is posted, with a warning, unless the
 working directory is checked out at the head commit or at `GITHUB_SHA` (GitHub's merge commit for
 the pull request), so a scan of the base
@@ -582,7 +582,7 @@ identity needs **Contribute to pull requests** on the repository:
 
 The scan then also writes the gate result to the agent's temporary directory, after deleting any
 earlier result and SARIF, and a following step runs `gatelo decorate` with `System.AccessToken`
-mapped into that step only. `args` cannot contain `--root`, `--config` or `--result`: set the
+mapped into that step only. `args` cannot contain `--root`, `--config`, `--result` or `--out`: set the
 `root` parameter instead. It runs in pull request builds, when the scan exited `0` or `1`. For a
 pull request from a fork the step does not run, so the token is never mapped. Also skipped is a `root` that is not checked out at the source commit or
 at `Build.SourceVersion` (the merge commit the build checks out). A failure to post is a warning and never changes the gate result.
