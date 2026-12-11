@@ -559,8 +559,10 @@ jobs:
 The scan then also writes the gate result to the runner's temporary directory, after deleting any
 earlier result and `out` file, and a following step runs `gatelo decorate` with the job's
 `GITHUB_TOKEN`. It runs on `pull_request` and `pull_request_target` events, when the scan exited
-`0` or `1`; a pull request from a fork is skipped. A failure to post is a warning and never changes
-the gate result. `decorate-security-details` (default `count`) is passed as `--security-details`.
+`0` or `1`; a pull request from a fork is skipped. Nothing is posted, with a warning, unless the
+working directory is checked out at the head commit or at its merge commit, so a scan of the base
+branch (the `pull_request_target` default) can never pass the head. A failure to post is a warning
+and never changes the gate result. `decorate-security-details` (default `count`) is passed as `--security-details`.
 
 Azure Pipelines: set `decorate: true` on the [step template](#azure-pipelines). The build service
 identity needs **Contribute to pull requests** on the repository:
@@ -575,7 +577,8 @@ identity needs **Contribute to pull requests** on the repository:
 The scan then also writes the gate result to the agent's temporary directory, after deleting any
 earlier result and SARIF, and a following step runs `gatelo decorate` with `System.AccessToken`
 mapped into that step only. It runs in pull request builds, when the scan exited `0` or `1`; a pull
-request from a fork is skipped. A failure to post is a warning and never changes the gate result.
+request from a fork is skipped, and so is a `root` that is not checked out at the source commit or
+its merge commit. A failure to post is a warning and never changes the gate result.
 `decorateSecurityDetails` (`count`, the default, or `show`) is passed as `--security-details`.
 
 | Flag | Meaning |

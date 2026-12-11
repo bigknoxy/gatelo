@@ -36,7 +36,8 @@
 #     the job must be allowed to use System.AccessToken (it is passed to the decorate step
 #     through the environment only).
 # The decorate step runs only for pull request builds, when the scan exited 0 or 1; a pull
-# request from a fork is skipped. A failure to post logs a warning and never changes the
+# request from a fork is skipped, and so is a `root` that is not checked out at the pull
+# request's source commit or its merge commit. A failure to post logs a warning and never changes the
 # gate result. `decorateSecurityDetails: show` lists security findings in the pull request;
 # the default `count` posts only their number.
 #
@@ -158,6 +159,15 @@ steps:
   - ${{ if eq(parameters.decorate, true) }}:
       - bash: |
           set -uo pipefail
+          # The result is posted for the source commit, so only a scan of that commit, or
+          # of its merge commit, may be posted.
+          source="${SYSTEM_PULLREQUEST_SOURCECOMMITID:-}"
+          head="$(git -C "$GATELO_ROOT" rev-parse HEAD 2>/dev/null || true)"
+          merged="$(git -C "$GATELO_ROOT" cat-file commit HEAD 2>/dev/null | awk '/^$/ {body=1} !body && $1 == "parent" && ++n == 2 {print $2}' || true)"
+          if [ -z "$source" ] || { [ "$head" != "$source" ] && [ "$merged" != "$source" ]; }; then
+            echo "##vso[task.logissue type=warning]gatelo decorate skipped: the checkout is not the pull request source commit."
+            exit 0
+          fi
           # The flag is always passed, so gatelo.yml alone never decides it.
           if ! "$(Agent.TempDirectory)/gatelo-bin/gatelo" decorate --platform ado \
             --sarif "$(Build.ArtifactStagingDirectory)/gatelo/gatelo.sarif" \
@@ -169,6 +179,7 @@ steps:
         env:
           SYSTEM_ACCESSTOKEN: $(System.AccessToken)
           GATELO_SECURITY_DETAILS: ${{ parameters.decorateSecurityDetails }}
+          GATELO_ROOT: ${{ parameters.root }}
   - ${{ if eq(parameters.report, true) }}:
       - bash: |
           set -uo pipefail

@@ -52,6 +52,32 @@ func runBash(t *testing.T, script string, env map[string]string) (string, error)
 	return string(out), err
 }
 
+// prCheckout makes a repository checked out at a pull request build's merge
+// commit and returns it with the commit ids of both parents and of the merge.
+func prCheckout(t *testing.T) (dir, base, head, merge string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("needs bash")
+	}
+	dir = t.TempDir()
+	out, err := runBash(t, `cd "$REPO"
+git init -q
+commit() { git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "$1"; }
+commit root
+git checkout -q -b pr
+commit head
+git checkout -q -b target HEAD~1
+commit base
+git -c user.name=t -c user.email=t@example.invalid merge -q --no-ff -m merge pr
+git rev-parse HEAD~1 pr HEAD`, map[string]string{
+		"REPO": dir, "GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_SYSTEM": os.DevNull})
+	ids := strings.Fields(out)
+	if err != nil || len(ids) != 3 {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	return dir, ids[0], ids[1], ids[2]
+}
+
 // installFake puts the fake gatelo in <temp>/gatelo-bin, where both wrappers
 // install the real one.
 func installFake(t *testing.T) (temp, calls string) {
@@ -172,7 +198,9 @@ func TestActionScanAndDecorate(t *testing.T) {
 			if c.decorate != "true" {
 				return
 			}
-			out, err := runBash(t, a.step(t, "Decorate").Run, map[string]string{
+			repo, _, head, _ := prCheckout(t)
+			out, err := runBash(t, `cd "$REPO"`+"\n"+a.step(t, "Decorate").Run, map[string]string{
+				"REPO": repo, "GATELO_HEAD_SHA": head,
 				"RUNNER_TEMP": temp, "CALLS": calls, "GATELO_OUT": "g.sarif", "GATELO_SECURITY_DETAILS": "count",
 				"GITHUB_TOKEN": "tkn", "FAKE_DECORATE": c.decorateExit,
 			})
@@ -326,6 +354,8 @@ func TestTemplateScanAndDecorate(t *testing.T) {
 			if !on {
 				return
 			}
+			repo, _, head, _ := prCheckout(t)
+			env["GATELO_ROOT"], env["SYSTEM_PULLREQUEST_SOURCECOMMITID"] = repo, head
 			out, err := runBash(t, expand(steps["gatelo decorate"].Bash), env)
 			if err != nil {
 				t.Fatalf("decorate step: %v\n%s", err, out)
@@ -369,6 +399,70 @@ EVENT=pull_request BASE="$base" ACTOR=someone bash scripts/ci-changes.sh 2>/dev/
 			}
 			if !strings.Contains(out, "go=true") {
 				t.Errorf("Go tests skipped: %s", out)
+			}
+		})
+	}
+}
+
+// A result is posted on the pull request's head commit, so it must come from a
+// scan of that commit: pull_request_target checks out the base by default.
+func TestWrappersDecorateOnlyTheScannedHead(t *testing.T) {
+	a := loadAction(t)
+	_, steps, _ := loadTemplate(t)
+	if got := a.step(t, "Decorate").Env["GATELO_HEAD_SHA"]; got != "${{ github.event.pull_request.head.sha }}" {
+		t.Errorf("GATELO_HEAD_SHA = %q", got)
+	}
+	if got := steps["gatelo decorate"].Env["GATELO_ROOT"]; got != "${{ parameters.root }}" {
+		t.Errorf("GATELO_ROOT = %q", got)
+	}
+	for name, c := range map[string]struct {
+		checkout string
+		shallow  bool
+		posted   bool
+	}{
+		"head":           {checkout: "head", posted: true},
+		"merge":          {checkout: "merge", posted: true},
+		"shallow merge":  {checkout: "merge", shallow: true, posted: true},
+		"base":           {checkout: "base"},
+		"not a checkout": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, base, head, merge := prCheckout(t)
+			if id := map[string]string{"head": head, "base": base, "merge": merge}[c.checkout]; id != "" {
+				if out, err := runBash(t, `git -C "$REPO" checkout -q "$ID"`, map[string]string{"REPO": repo, "ID": id}); err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+				if c.shallow {
+					if err := os.WriteFile(filepath.Join(repo, ".git", "shallow"), []byte(id+"\n"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			} else {
+				repo = t.TempDir()
+			}
+			for wrapper, run := range map[string]struct{ script, warning string }{
+				"action":   {`cd "$REPO"` + "\n" + a.step(t, "Decorate").Run, "::warning::"},
+				"template": {steps["gatelo decorate"].Bash, "##vso[task.logissue type=warning]"},
+			} {
+				temp, calls := installFake(t)
+				if err := os.WriteFile(calls, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				script := strings.NewReplacer("$(Agent.TempDirectory)", temp, "$(Build.ArtifactStagingDirectory)", temp).Replace(run.script)
+				out, err := runBash(t, script, map[string]string{
+					"REPO": repo, "GATELO_ROOT": repo, "RUNNER_TEMP": temp, "CALLS": calls, "GATELO_OUT": "g.sarif",
+					"GATELO_SECURITY_DETAILS": "count", "GATELO_HEAD_SHA": head, "SYSTEM_PULLREQUEST_SOURCECOMMITID": head,
+					"GIT_CEILING_DIRECTORIES": filepath.Dir(repo),
+				})
+				if err != nil {
+					t.Fatalf("%s: %v\n%s", wrapper, err, out)
+				}
+				if got := strings.Contains(readFile(t, calls), "decorate "); got != c.posted {
+					t.Errorf("%s: posted = %v: %s", wrapper, got, out)
+				}
+				if warned := strings.Contains(out, run.warning); warned == c.posted {
+					t.Errorf("%s: warned = %v: %s", wrapper, warned, out)
+				}
 			}
 		})
 	}

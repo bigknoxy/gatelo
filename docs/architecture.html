@@ -147,7 +147,8 @@ The GitHub Action runs this step only with <code>decorate: "true"</code>, on pul
 the job grants <code>checks: write</code> and <code>pull-requests: read</code>, and only the decorate
 step receives the token. The Azure Pipelines step template does the same with
 <code>decorate: true</code>, in pull request builds, mapping <code>System.AccessToken</code> into the
-decorate step only.</p>
+decorate step only. Both wrappers post nothing unless the scanned checkout is the pull request's
+head commit or its merge commit.</p>
 
 <h2>Autofix: <code>gatelo fix</code></h2>
 <p>Deterministic fixers first, then an opt-in LLM fallback (<code>--classes llm</code>, <code>fix.llm.enabled</code>). Refuses pull request builds. Never commits to the source repo; accepted

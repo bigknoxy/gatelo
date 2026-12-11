@@ -122,8 +122,17 @@ runs:
         GITHUB_TOKEN: ${{ github.token }}
         GATELO_OUT: ${{ inputs.out }}
         GATELO_SECURITY_DETAILS: ${{ inputs.decorate-security-details }}
+        GATELO_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       run: |
         set -uo pipefail
+        # The result is posted on the head commit, so only a scan of that commit, or of
+        # its merge commit, may be posted. pull_request_target checks out the base by default.
+        head="$(git rev-parse HEAD 2>/dev/null || true)"
+        merged="$(git cat-file commit HEAD 2>/dev/null | awk '/^$/ {body=1} !body && $1 == "parent" && ++n == 2 {print $2}' || true)"
+        if [ -z "$GATELO_HEAD_SHA" ] || { [ "$head" != "$GATELO_HEAD_SHA" ] && [ "$merged" != "$GATELO_HEAD_SHA" ]; }; then
+          echo "::warning::gatelo decorate skipped: the checkout is not the pull request head commit"
+          exit 0
+        fi
         # The flag is always passed, so gatelo.yml alone never decides it.
         if ! "$RUNNER_TEMP/gatelo-bin/gatelo" decorate --platform github --sarif "$GATELO_OUT" \
           --result "$RUNNER_TEMP/gatelo-result.json" --security-details "$GATELO_SECURITY_DETAILS"; then
