@@ -4,9 +4,11 @@ package gatelo
 // gatelo that records how it was called.
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"strings"
@@ -21,6 +23,7 @@ const fakeGatelo = `#!/usr/bin/env bash
 echo "$*" >> "$CALLS"
 case "$1" in
 scan)
+  [ -n "${FAKE_SCAN_OUTPUT:-}" ] && { echo "$FAKE_SCAN_OUTPUT"; echo "$FAKE_SCAN_OUTPUT" >&2; }
   result=
   while [ $# -gt 0 ]; do [ "$1" = --result ] && result="$2"; shift; done
   [ -n "$result" ] && [ -z "${FAKE_NO_RESULT:-}" ] && echo '{}' > "$result"
@@ -40,6 +43,10 @@ type ciStep struct {
 	Run         string            `yaml:"run"`
 	Bash        string            `yaml:"bash"`
 	Env         map[string]string `yaml:"env"`
+	Target      struct {
+		Commands          string `yaml:"commands"`
+		SettableVariables any    `yaml:"settableVariables"`
+	} `yaml:"target"`
 }
 
 // runBash runs a step script with only the given environment and PATH.
@@ -670,5 +677,40 @@ func TestWrappersResolveTheRootOnce(t *testing.T) {
 		if run.err != nil || !strings.Contains(run.calls, "--root "+real+" ") || !strings.Contains(run.out, record[wrapper]) {
 			t.Errorf("%s: err %v, calls %q, %s", wrapper, run.err, run.calls, run.out)
 		}
+	}
+}
+
+// The scan prints repository-influenced text before the step that holds the
+// token, so it must not be able to act as an agent logging command.
+func TestTemplateScanCannotReachTheTokenStep(t *testing.T) {
+	_, steps, _ := loadTemplate(t)
+	scan := steps["gatelo scan"]
+	if scan.Target.Commands != "restricted" {
+		t.Errorf("scan target commands = %q, want restricted", scan.Target.Commands)
+	}
+	// Only the two variables the step sets itself. PATH is absent, which also
+	// refuses task.prependpath.
+	want := []any{"GateloScanStatus", "GateloRoot"}
+	if !reflect.DeepEqual(scan.Target.SettableVariables, want) {
+		t.Errorf("scan settableVariables = %v, want %v", scan.Target.SettableVariables, want)
+	}
+
+	temp, calls := installFake(t)
+	injected := "x ##vso[task.setvariable variable=GateloRoot;isreadonly=true]/evil ##[command]y"
+	out, err := runBash(t, scan.Bash, map[string]string{
+		"CALLS": calls, "FAKE_SCAN": "1", "FAKE_SCAN_OUTPUT": injected,
+		"GATELO_ENGINES": "gitleaks", "GATELO_ROOT": t.TempDir(), "GATELO_BASE": "",
+		"GATELO_ARGS": "", "GATELO_GATE_OUTSIDE_PR": "true", "GATELO_DECORATE": "false",
+		"GATELO_TEMP": temp, "GATELO_STAGING": t.TempDir(),
+	})
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		t.Errorf("scan exit = %v, want the gate's 1\n%s", err, out)
+	}
+	if got := strings.Count(out, "/evil"); got != 2 {
+		t.Errorf("scan output shown %d times, want stdout and stderr\n%s", got, out)
+	}
+	if strings.Contains(out, "##vso[task.setvariable variable=GateloRoot") || strings.Contains(out, "##[") {
+		t.Errorf("a logging command from the scan survived\n%s", out)
 	}
 }

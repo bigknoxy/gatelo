@@ -515,6 +515,8 @@ artifact (the name the SARIF SAST Scans Tab extension reads). `decorate: true` a
 on the pull request (see [Pull request decoration](#pull-request-decoration-gatelo-decorate)). In a pull request build it gates only
 new code against the PR's target branch (the checkout needs `fetchDepth: 0`). Parameters and agent
 directories reach the shell through environment variables, never as macros pasted into a script.
+Logging commands in the scan's output are neutralised, and the scan step may set only its own two
+variables (`target.settableVariables`), so scanned code cannot steer a later step that holds a token.
 
 [docs/ci-rollout.md](docs/ci-rollout.md) shows how to publish a release to a feed, the
 per-organisation wrapper template and the lines each repository or pipeline adds.

@@ -162,9 +162,12 @@ steps:
         rm -f -- "$GATELO_TEMP/gatelo-result.json" "$GATELO_STAGING/gatelo/gatelo.sarif"
         result=(--result "$GATELO_TEMP/gatelo-result.json")
       fi
+      # The output carries rule messages and paths from the scanned code, so neutralise
+      # logging commands before the agent reads it.
       "$GATELO_TEMP/gatelo-bin/gatelo" scan --local --root "$root" "${flags[@]}" \
-        --out "$GATELO_STAGING/gatelo/gatelo.sarif" "$@" ${result[@]+"${result[@]}"}
-      status=$?
+        --out "$GATELO_STAGING/gatelo/gatelo.sarif" "$@" ${result[@]+"${result[@]}"} 2>&1 |
+        LC_ALL=C sed 's/##vso\[/##vso_[/g; s/##\[/##_[/g'
+      status=${PIPESTATUS[0]}
       echo "##vso[task.setvariable variable=GateloScanStatus]$status"
       # Set after the scan, so nothing the scan printed can replace it.
       if [ "$decorate" = true ]; then echo "##vso[task.setvariable variable=GateloRoot]$root"; fi
@@ -174,6 +177,13 @@ steps:
       fi
       exit "$status"
     displayName: gatelo scan
+    # Second guard: the agent lets this step set only these two variables, which it sets
+    # after the scan, and no PATH entry.
+    target:
+      commands: restricted
+      settableVariables:
+        - GateloScanStatus
+        - GateloRoot
     env:
       GATELO_ENGINES: ${{ join(' ', parameters.engines) }}
       GATELO_ROOT: ${{ parameters.root }}
