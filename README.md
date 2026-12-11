@@ -436,8 +436,9 @@ digest and the binary against `SHA256SUMS`, then runs `gatelo scan --local` with
 writes the merged SARIF and copies the output into the job summary. Its exit status is the scan's.
 Inputs: `engines` (space-separated, default `gitleaks`), `args` (extra `scan` arguments), `out`
 (default `gatelo.sarif`), `version` and `sha256sums` (override the pin), `repository` and `token`
-(where the release is downloaded from), and `build-from-source` (build from the action's source with
-the runner's Go instead). Inputs reach the shell through environment variables, never by expression
+(where the release is downloaded from), `build-from-source` (build from the action's source with
+the runner's Go instead), and `decorate` (default `false`) with `decorate-security-details`
+(default `count`), see [Pull request decoration](#pull-request-decoration-gatelo-decorate). Inputs reach the shell through environment variables, never by expression
 substitution. `.github/workflows/dogfood.yml` runs it on this repository for every pull request,
 once built from source and once from the pinned release.
 
@@ -529,34 +530,36 @@ gatelo scan --local --base origin/main --out gatelo.sarif --result gatelo-result
 gatelo decorate --sarif gatelo.sarif --result gatelo-result.json --dry-run   # print the requests
 ```
 
-GitHub Actions, on `pull_request`. Check out the head commit, because that is where the check run
-and its annotations go. Keep both files outside the checkout, so a file committed by the pull
-request cannot stand in for a scan result:
+GitHub Actions: set `decorate: "true"` on the action. Check out the head commit, because that is
+where the check run and its annotations go. The job needs `checks: write` and `pull-requests: read`
+besides `contents: read`:
 
 ```yaml
+on: pull_request
 permissions:
   contents: read
   checks: write
-steps:
-  - uses: actions/checkout@<commit-sha>
-    with:
-      ref: ${{ github.event.pull_request.head.sha }}
-      fetch-depth: 0
-      persist-credentials: false
-  - uses: <owner>/<repo>@<commit-sha>
-    with:
-      build-from-source: "true" # until the pinned release has decorate
-      out: ${{ runner.temp }}/gatelo.sarif
-      args: --base origin/${{ github.base_ref }} --result ${{ runner.temp }}/gatelo-result.json
-  - if: ${{ !cancelled() }}
-    env:
-      GITHUB_TOKEN: ${{ github.token }}
-    run: >
-      "$RUNNER_TEMP/gatelo-bin/gatelo" decorate
-      --sarif "$RUNNER_TEMP/gatelo.sarif" --result "$RUNNER_TEMP/gatelo-result.json"
+  pull-requests: read
+jobs:
+  gatelo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<commit-sha>
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: <owner>/<repo>@<commit-sha>
+        with:
+          args: --base origin/${{ github.base_ref }}
+          decorate: "true"
 ```
 
-`build-from-source` needs Go on the runner.
+The scan then also writes the gate result to the runner's temporary directory, after deleting any
+earlier result and `out` file, and a following step runs `gatelo decorate` with the job's
+`GITHUB_TOKEN`. It runs on `pull_request` and `pull_request_target` events, when the scan exited
+`0` or `1`; a pull request from a fork is skipped. A failure to post is a warning and never changes
+the gate result. `decorate-security-details` (default `count`) is passed as `--security-details`.
 
 Azure Pipelines, with the step template below. The build service identity needs **Contribute to
 pull requests** on the repository, and `System.AccessToken` must be mapped into the step. The step

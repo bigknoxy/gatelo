@@ -37,6 +37,12 @@ inputs:
   report-token:
     description: Token `report` uses to create issues. There is no default; the caller must supply it. It needs only the issues write permission (grant it at job level). Not needed for a dry run.
     default: ""
+  decorate:
+    description: 'Run `gatelo decorate` after the scan to post the verdict and new-code findings on the pull request (pull_request and pull_request_target only; fork pull requests are skipped). The job needs the permissions `checks: write` and `pull-requests: read`, and should check out the pull request''s head commit. Needs a gatelo release that contains `decorate`, or build-from-source.'
+    default: "false"
+  decorate-security-details:
+    description: '`count` posts security findings as totals only; `show` posts their details. Only this input can enable `show`; gatelo.yml from the pull request can only restrict it.'
+    default: count
 outputs:
   sarif:
     description: Path of the merged SARIF output.
@@ -88,19 +94,41 @@ runs:
         GATELO_ENGINES: ${{ inputs.engines }}
         GATELO_ARGS: ${{ inputs.args }}
         GATELO_OUT: ${{ inputs.out }}
+        GATELO_DECORATE: ${{ inputs.decorate }}
       run: |
         set -euo pipefail
         flags=()
         for e in $GATELO_ENGINES; do flags+=(--engine "$e"); done
+        # For decorate, drop files an earlier run or the checkout left behind, and
+        # put --result after GATELO_ARGS so that it wins.
+        result=()
+        if [ "$GATELO_DECORATE" = true ]; then
+          rm -f -- "$RUNNER_TEMP/gatelo-result.json" "$GATELO_OUT"
+          result=(--result "$RUNNER_TEMP/gatelo-result.json")
+        fi
         # GATELO_ARGS is intentionally word-split
         set +e
         # shellcheck disable=SC2086
-        "$RUNNER_TEMP/gatelo-bin/gatelo" scan --local "${flags[@]}" --out "$GATELO_OUT" $GATELO_ARGS 2>&1 | tee "$RUNNER_TEMP/gatelo.log"
+        "$RUNNER_TEMP/gatelo-bin/gatelo" scan --local "${flags[@]}" --out "$GATELO_OUT" $GATELO_ARGS ${result[@]+"${result[@]}"} 2>&1 | tee "$RUNNER_TEMP/gatelo.log"
         status=${PIPESTATUS[0]}
         set -e
         { echo '## gatelo'; echo '```'; cat "$RUNNER_TEMP/gatelo.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
         # The status is re-raised by the last step so report can run in between.
         echo "status=$status" >> "$GITHUB_OUTPUT"
+    - name: Decorate
+      if: inputs.decorate == 'true' && (steps.scan.outputs.status == '0' || steps.scan.outputs.status == '1') && (github.event_name == 'pull_request' || github.event_name == 'pull_request_target')
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        GATELO_OUT: ${{ inputs.out }}
+        GATELO_SECURITY_DETAILS: ${{ inputs.decorate-security-details }}
+      run: |
+        set -uo pipefail
+        # The flag is always passed, so gatelo.yml alone never decides it.
+        if ! "$RUNNER_TEMP/gatelo-bin/gatelo" decorate --platform github --sarif "$GATELO_OUT" \
+          --result "$RUNNER_TEMP/gatelo-result.json" --security-details "$GATELO_SECURITY_DETAILS"; then
+          echo "::warning::gatelo decorate failed; the gate result is unchanged"
+        fi
     - name: Report
       if: inputs.report == 'true' && (steps.scan.outputs.status == '0' || steps.scan.outputs.status == '1') && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
       shell: bash
