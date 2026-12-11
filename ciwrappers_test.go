@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -317,6 +318,33 @@ func loadTemplate(t *testing.T) (map[string]adoParameter, map[string]ciStep, map
 	return params, steps, guards
 }
 
+// The agent pastes a $(Name) macro into the script before bash parses it, so a
+// directory with shell characters in it would run. Scripts read the environment.
+func TestTemplateScriptsHaveNoMacros(t *testing.T) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(readFile(t, adoTemplate)), &doc); err != nil {
+		t.Fatal(err)
+	}
+	macro := regexp.MustCompile(`\$\([A-Za-z]+\.[A-Za-z0-9_.]+\)`)
+	scripts := 0
+	var walk func(*yaml.Node)
+	walk = func(n *yaml.Node) {
+		for i, c := range n.Content {
+			if n.Kind == yaml.MappingNode && i%2 == 0 && c.Value == "bash" {
+				scripts++
+				if found := macro.FindAllString(n.Content[i+1].Value, -1); found != nil {
+					t.Errorf("line %d: macros in script source: %v", c.Line, found)
+				}
+			}
+			walk(c)
+		}
+	}
+	walk(&doc)
+	if scripts == 0 {
+		t.Fatal("no scripts found")
+	}
+}
+
 func TestTemplateDecorateIsOptIn(t *testing.T) {
 	params, steps, guards := loadTemplate(t)
 	if got := params["decorate"].Default; got != false {
@@ -366,14 +394,13 @@ func TestTemplateScanAndDecorate(t *testing.T) {
 			temp, calls := installFake(t)
 			result := filepath.Join(temp, "gatelo-result.json")
 			sarif := filepath.Join(temp, "gatelo", "gatelo.sarif")
-			// Macros are expanded by the agent before bash sees the script.
-			expand := strings.NewReplacer("$(Agent.TempDirectory)", temp, "$(Build.ArtifactStagingDirectory)", temp).Replace
 			env := map[string]string{
 				"CALLS": calls, "GATELO_ENGINES": "gitleaks", "GATELO_ROOT": temp, "GATELO_BASE": "",
+				"AGENT_TEMPDIRECTORY": temp, "BUILD_ARTIFACTSTAGINGDIRECTORY": temp,
 				"GATELO_ARGS": c.args, "GATELO_GATE_OUTSIDE_PR": "True", "GATELO_DECORATE": c.decorate,
 				"GATELO_SECURITY_DETAILS": "count", "SYSTEM_ACCESSTOKEN": "tkn", "FAKE_DECORATE": c.decorateExit,
 			}
-			if out, err := runBash(t, expand(steps["gatelo scan"].Bash), env); err != nil {
+			if out, err := runBash(t, steps["gatelo scan"].Bash, env); err != nil {
 				t.Fatalf("scan step: %v\n%s", err, out)
 			}
 			on := c.decorate == "True"
@@ -386,7 +413,7 @@ func TestTemplateScanAndDecorate(t *testing.T) {
 			repo, _, head, merge := prCheckout(t) // checked out at the merge commit
 			env["GATELO_ROOT"], env["SYSTEM_PULLREQUEST_SOURCECOMMITID"] = repo, head
 			env["BUILD_SOURCEVERSION"] = merge
-			out, err := runBash(t, expand(steps["gatelo decorate"].Bash), env)
+			out, err := runBash(t, steps["gatelo decorate"].Bash, env)
 			if err != nil {
 				t.Fatalf("decorate step: %v\n%s", err, out)
 			}
@@ -487,8 +514,8 @@ func TestWrappersDecorateOnlyTheScannedHead(t *testing.T) {
 				if err := os.WriteFile(calls, nil, 0o600); err != nil {
 					t.Fatal(err)
 				}
-				script := strings.NewReplacer("$(Agent.TempDirectory)", temp, "$(Build.ArtifactStagingDirectory)", temp).Replace(run.script)
-				out, err := runBash(t, script, map[string]string{
+				out, err := runBash(t, run.script, map[string]string{
+					"AGENT_TEMPDIRECTORY": temp, "BUILD_ARTIFACTSTAGINGDIRECTORY": temp,
 					"REPO": repo, "GATELO_ROOT": repo, "RUNNER_TEMP": temp, "CALLS": calls, "GATELO_OUT": "g.sarif",
 					"GATELO_SECURITY_DETAILS": "count", "GATELO_HEAD_SHA": head, "SYSTEM_PULLREQUEST_SOURCECOMMITID": head,
 					"GIT_CEILING_DIRECTORIES": filepath.Dir(repo),
@@ -531,8 +558,8 @@ func TestWrappersDecorateInTheScannedRoot(t *testing.T) {
 				if err := os.WriteFile(calls, nil, 0o600); err != nil {
 					t.Fatal(err)
 				}
-				script = strings.NewReplacer("$(Agent.TempDirectory)", temp, "$(Build.ArtifactStagingDirectory)", temp).Replace(script)
 				out, err := runBash(t, `cd "$START"`+"\n"+script, map[string]string{
+					"AGENT_TEMPDIRECTORY": temp, "BUILD_ARTIFACTSTAGINGDIRECTORY": temp,
 					"START": start, "GATELO_ROOT": root, "RUNNER_TEMP": temp, "CALLS": calls,
 					"GATELO_OUT": "g.sarif", "GATELO_SECURITY_DETAILS": "count",
 					"GATELO_HEAD_SHA": head, "SYSTEM_PULLREQUEST_SOURCECOMMITID": head,
@@ -570,8 +597,8 @@ func scanSteps(t *testing.T, dir, decorate, args string) map[string]struct {
 	} {
 		temp, calls := installFake(t)
 		output := filepath.Join(temp, "output")
-		script = strings.NewReplacer("$(Agent.TempDirectory)", temp, "$(Build.ArtifactStagingDirectory)", temp).Replace(script)
 		out, err := runBash(t, script, map[string]string{
+			"AGENT_TEMPDIRECTORY": temp, "BUILD_ARTIFACTSTAGINGDIRECTORY": temp,
 			"DIR": dir, "GATELO_ROOT": dir, "GATELO_BASE": "", "GATELO_GATE_OUTSIDE_PR": "True",
 			"RUNNER_TEMP": temp, "CALLS": calls, "GITHUB_STEP_SUMMARY": filepath.Join(temp, "summary"),
 			"GITHUB_OUTPUT": output, "GATELO_ENGINES": "gitleaks", "GATELO_ARGS": args,

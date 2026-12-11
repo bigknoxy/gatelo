@@ -513,8 +513,8 @@ Package from an Azure Artifacts feed, checks it against the pinned `sha256sums` 
 action does, scans `root` with the given `engines` and publishes the SARIF as the `CodeAnalysisLogs`
 artifact (the name the SARIF SAST Scans Tab extension reads). `decorate: true` also posts the result
 on the pull request (see [Pull request decoration](#pull-request-decoration-gatelo-decorate)). In a pull request build it gates only
-new code against the PR's target branch (the checkout needs `fetchDepth: 0`). Parameters reach the
-shell through environment variables.
+new code against the PR's target branch (the checkout needs `fetchDepth: 0`). Parameters and agent
+directories reach the shell through environment variables, never as macros pasted into a script.
 
 [docs/ci-rollout.md](docs/ci-rollout.md) shows how to publish a release to a feed, the
 per-organisation wrapper template and the lines each repository or pipeline adds.

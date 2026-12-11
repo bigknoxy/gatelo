@@ -91,7 +91,7 @@ parameters:
 steps:
   # Created first so the SARIF publish step never adds a second, misleading error when an
   # earlier step fails.
-  - bash: mkdir -p "$(Build.ArtifactStagingDirectory)/gatelo"
+  - bash: mkdir -p "$BUILD_ARTIFACTSTAGINGDIRECTORY/gatelo"
     displayName: Prepare gatelo output
   - task: UniversalPackages@0
     displayName: Download gatelo ${{ parameters.version }}
@@ -103,7 +103,7 @@ steps:
       vstsPackageVersion: ${{ parameters.version }}
   - bash: |
       set -euo pipefail
-      cd "$(Agent.TempDirectory)/gatelo-pkg"
+      cd "$AGENT_TEMPDIRECTORY/gatelo-pkg"
       sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
       echo "${GATELO_SUMS}  SHA256SUMS" | sha256 -c -
       case "$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) echo "unsupported agent OS: $(uname -s)" >&2; exit 1 ;; esac
@@ -111,9 +111,9 @@ steps:
       bin="gatelo-${os}-${arch}"
       line="$(grep -E "^[0-9a-f]{64}  ${bin}\$" SHA256SUMS)" || { echo "no ${bin} in SHA256SUMS" >&2; exit 1; }
       echo "$line" | sha256 -c -
-      mkdir -p "$(Agent.TempDirectory)/gatelo-bin"
-      install -m 0755 "$bin" "$(Agent.TempDirectory)/gatelo-bin/gatelo"
-      "$(Agent.TempDirectory)/gatelo-bin/gatelo" version
+      mkdir -p "$AGENT_TEMPDIRECTORY/gatelo-bin"
+      install -m 0755 "$bin" "$AGENT_TEMPDIRECTORY/gatelo-bin/gatelo"
+      "$AGENT_TEMPDIRECTORY/gatelo-bin/gatelo" version
     displayName: Verify gatelo
     env:
       GATELO_SUMS: ${{ parameters.sha256sums }}
@@ -132,7 +132,7 @@ steps:
         fi
         flags+=(--base "$GATELO_BASE")
       fi
-      mkdir -p "$(Build.ArtifactStagingDirectory)/gatelo"
+      mkdir -p "$BUILD_ARTIFACTSTAGINGDIRECTORY/gatelo"
       # shellcheck disable=SC2086 # GATELO_ARGS is intentionally word-split
       set -- $GATELO_ARGS
       root="$GATELO_ROOT"
@@ -154,11 +154,11 @@ steps:
           exit 2
         fi
         # Decoration must never read files left by an earlier run.
-        rm -f -- "$(Agent.TempDirectory)/gatelo-result.json" "$(Build.ArtifactStagingDirectory)/gatelo/gatelo.sarif"
-        result=(--result "$(Agent.TempDirectory)/gatelo-result.json")
+        rm -f -- "$AGENT_TEMPDIRECTORY/gatelo-result.json" "$BUILD_ARTIFACTSTAGINGDIRECTORY/gatelo/gatelo.sarif"
+        result=(--result "$AGENT_TEMPDIRECTORY/gatelo-result.json")
       fi
-      "$(Agent.TempDirectory)/gatelo-bin/gatelo" scan --local --root "$root" "${flags[@]}" \
-        --out "$(Build.ArtifactStagingDirectory)/gatelo/gatelo.sarif" "$@" ${result[@]+"${result[@]}"}
+      "$AGENT_TEMPDIRECTORY/gatelo-bin/gatelo" scan --local --root "$root" "${flags[@]}" \
+        --out "$BUILD_ARTIFACTSTAGINGDIRECTORY/gatelo/gatelo.sarif" "$@" ${result[@]+"${result[@]}"}
       status=$?
       echo "##vso[task.setvariable variable=GateloScanStatus]$status"
       # Set after the scan, so nothing the scan printed can replace it.
@@ -193,9 +193,9 @@ steps:
             exit 0
           fi
           # The flag is always passed, so gatelo.yml alone never decides it.
-          if ! "$(Agent.TempDirectory)/gatelo-bin/gatelo" decorate --platform ado \
-            --sarif "$(Build.ArtifactStagingDirectory)/gatelo/gatelo.sarif" \
-            --result "$(Agent.TempDirectory)/gatelo-result.json" --security-details "$GATELO_SECURITY_DETAILS"; then
+          if ! "$AGENT_TEMPDIRECTORY/gatelo-bin/gatelo" decorate --platform ado \
+            --sarif "$BUILD_ARTIFACTSTAGINGDIRECTORY/gatelo/gatelo.sarif" \
+            --result "$AGENT_TEMPDIRECTORY/gatelo-result.json" --security-details "$GATELO_SECURITY_DETAILS"; then
             echo "##vso[task.logissue type=warning]gatelo decorate failed; the gate result is unchanged."
           fi
         displayName: gatelo decorate
@@ -215,10 +215,10 @@ steps:
             echo "gatelo report skipped: branch '$branch' is not in reportBranches."
             exit 0
           fi
-          out="$(Build.ArtifactStagingDirectory)/gatelo"
+          out="$BUILD_ARTIFACTSTAGINGDIRECTORY/gatelo"
           flags=()
           if [ "$(echo "$GATELO_REPORT_DRY_RUN" | tr "[:upper:]" "[:lower:]")" = true ]; then flags+=(--dry-run); fi
-          "$(Agent.TempDirectory)/gatelo-bin/gatelo" report --tracker ado \
+          "$AGENT_TEMPDIRECTORY/gatelo-bin/gatelo" report --tracker ado \
             --sarif "$out/gatelo.sarif" "${flags[@]}" > "$out/gatelo-report.json"
           status=$?
           # Neutralise logging commands: the JSON carries rule IDs and paths from the SARIF.
