@@ -201,9 +201,9 @@ func TestActionScanAndDecorate(t *testing.T) {
 			if c.decorate != "true" {
 				return
 			}
-			repo, _, head, _ := prCheckout(t)
+			repo, _, head, merge := prCheckout(t) // checked out at the merge commit
 			out, err := runBash(t, `cd "$REPO"`+"\n"+a.step(t, "Decorate").Run, map[string]string{
-				"REPO": repo, "GATELO_ROOT": repo, "GATELO_HEAD_SHA": head,
+				"REPO": repo, "GATELO_ROOT": repo, "GATELO_HEAD_SHA": head, "GITHUB_SHA": merge,
 				"RUNNER_TEMP": temp, "CALLS": calls, "GATELO_OUT": "g.sarif", "GATELO_SECURITY_DETAILS": "count",
 				"GITHUB_TOKEN": "tkn", "FAKE_DECORATE": c.decorateExit,
 			})
@@ -382,8 +382,9 @@ func TestTemplateScanAndDecorate(t *testing.T) {
 			if !on {
 				return
 			}
-			repo, _, head, _ := prCheckout(t)
+			repo, _, head, merge := prCheckout(t) // checked out at the merge commit
 			env["GATELO_ROOT"], env["SYSTEM_PULLREQUEST_SOURCECOMMITID"] = repo, head
+			env["BUILD_SOURCEVERSION"] = merge
 			out, err := runBash(t, expand(steps["gatelo decorate"].Bash), env)
 			if err != nil {
 				t.Fatalf("decorate step: %v\n%s", err, out)
@@ -449,16 +450,22 @@ func TestWrappersDecorateOnlyTheScannedHead(t *testing.T) {
 	for name, c := range map[string]struct {
 		checkout string
 		shallow  bool
+		platform bool // the platform names the checkout as its merge commit
 		posted   bool
 	}{
 		"head":           {checkout: "head", posted: true},
-		"merge":          {checkout: "merge", posted: true},
-		"shallow merge":  {checkout: "merge", shallow: true, posted: true},
+		"merge":          {checkout: "merge", platform: true, posted: true},
+		"shallow merge":  {checkout: "merge", shallow: true, platform: true, posted: true},
+		"other merge":    {checkout: "merge"},
 		"base":           {checkout: "base"},
 		"not a checkout": {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo, base, head, merge := prCheckout(t)
+			platform := strings.Repeat("0", 40)
+			if c.platform {
+				platform = merge
+			}
 			if id := map[string]string{"head": head, "base": base, "merge": merge}[c.checkout]; id != "" {
 				if out, err := runBash(t, `git -C "$REPO" checkout -q "$ID"`, map[string]string{"REPO": repo, "ID": id}); err != nil {
 					t.Fatalf("%v\n%s", err, out)
@@ -484,6 +491,7 @@ func TestWrappersDecorateOnlyTheScannedHead(t *testing.T) {
 					"REPO": repo, "GATELO_ROOT": repo, "RUNNER_TEMP": temp, "CALLS": calls, "GATELO_OUT": "g.sarif",
 					"GATELO_SECURITY_DETAILS": "count", "GATELO_HEAD_SHA": head, "SYSTEM_PULLREQUEST_SOURCECOMMITID": head,
 					"GIT_CEILING_DIRECTORIES": filepath.Dir(repo),
+					"GITHUB_SHA":              platform, "BUILD_SOURCEVERSION": platform,
 				})
 				if err != nil {
 					t.Fatalf("%s: %v\n%s", wrapper, err, out)

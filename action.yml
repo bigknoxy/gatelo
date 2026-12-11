@@ -143,10 +143,9 @@ runs:
       run: |
         set -uo pipefail
         # The result is posted on the head commit, so only a scan of that commit, or of
-        # its merge commit, may be posted.
+        # GitHub's merge commit for the pull request (GITHUB_SHA), may be posted.
         head="$(git -C "$GATELO_ROOT" rev-parse HEAD 2>/dev/null || true)"
-        merged="$(git -C "$GATELO_ROOT" cat-file commit HEAD 2>/dev/null | awk '/^$/ {body=1} !body && $1 == "parent" && ++n == 2 {print $2}' || true)"
-        if [ -z "$GATELO_HEAD_SHA" ] || { [ "$head" != "$GATELO_HEAD_SHA" ] && [ "$merged" != "$GATELO_HEAD_SHA" ]; }; then
+        if [ -z "$head" ] || { [ "$head" != "$GATELO_HEAD_SHA" ] && [ "$head" != "${GITHUB_SHA:-}" ]; }; then
           echo "::warning::gatelo decorate skipped: the checkout is not the pull request head commit"
           exit 0
         fi

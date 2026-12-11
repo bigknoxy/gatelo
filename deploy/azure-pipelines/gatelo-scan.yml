@@ -38,7 +38,7 @@
 # The decorate step runs only for pull request builds, when the scan exited 0 or 1. It never
 # runs for a pull request from a fork. `args` cannot then contain --root, --config or --result.
 # Also skipped is a `root` that is not checked out at the pull
-# request's source commit or its merge commit. A failure to post logs a warning and never changes the
+# request's source commit or this build's merge commit. A failure to post logs a warning and never changes the
 # gate result. `decorateSecurityDetails: show` lists security findings in the pull request;
 # the default `count` posts only their number.
 #
@@ -179,12 +179,11 @@ steps:
   - ${{ if eq(parameters.decorate, true) }}:
       - bash: |
           set -uo pipefail
-          # The result is posted for the source commit, so only a scan of that commit, or
-          # of its merge commit, may be posted.
+          # The result is posted for the source commit, so only a scan of that commit, or of
+          # the merge commit this build checks out (BUILD_SOURCEVERSION), may be posted.
           source="${SYSTEM_PULLREQUEST_SOURCECOMMITID:-}"
           head="$(git -C "$GATELO_ROOT" rev-parse HEAD 2>/dev/null || true)"
-          merged="$(git -C "$GATELO_ROOT" cat-file commit HEAD 2>/dev/null | awk '/^$/ {body=1} !body && $1 == "parent" && ++n == 2 {print $2}' || true)"
-          if [ -z "$source" ] || { [ "$head" != "$source" ] && [ "$merged" != "$source" ]; }; then
+          if [ -z "$head" ] || { [ "$head" != "$source" ] && [ "$head" != "${BUILD_SOURCEVERSION:-}" ]; }; then
             echo "##vso[task.logissue type=warning]gatelo decorate skipped: the checkout is not the pull request source commit."
             exit 0
           fi

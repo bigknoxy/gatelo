@@ -563,7 +563,8 @@ earlier result and `out` file, and a following step runs `gatelo decorate` with 
 the step does not run. With `decorate: "true"`, `args`
 cannot contain `--root`, `--config` or `--result`: the working directory is the scan root, and
 `gatelo.yml` there is the configuration. Nothing is posted, with a warning, unless the
-working directory is checked out at the head commit or at its merge commit, so a scan of the base
+working directory is checked out at the head commit or at `GITHUB_SHA` (GitHub's merge commit for
+the pull request), so a scan of the base
 branch can never pass the head. A failure to post is a warning
 and never changes the gate result. `decorate-security-details` (default `count`) is passed as `--security-details`.
 
@@ -582,7 +583,7 @@ earlier result and SARIF, and a following step runs `gatelo decorate` with `Syst
 mapped into that step only. `args` cannot contain `--root`, `--config` or `--result`: set the
 `root` parameter instead. It runs in pull request builds, when the scan exited `0` or `1`. For a
 pull request from a fork the step does not run, so the token is never mapped. Also skipped is a `root` that is not checked out at the source commit or
-its merge commit. A failure to post is a warning and never changes the gate result.
+at `Build.SourceVersion` (the merge commit the build checks out). A failure to post is a warning and never changes the gate result.
 `decorateSecurityDetails` (`count`, the default, or `show`) is passed as `--security-details`.
 
 | Flag | Meaning |
