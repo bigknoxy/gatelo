@@ -246,6 +246,13 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
+      # The pins job pushes the new lock to main; this checkout predates it, so
+      # pin the lock locally to the release just built and verify against that.
+      # Preparation runs without the feed token, which only the publish step sees.
+      - name: Pin the lock to this release
+        run: scripts/bump-release-pins.sh "$TAG" "$SUMS"
+      - name: Install the azure-devops CLI extension
+        run: az extension add --name azure-devops --version 1.0.11 --only-show-errors
       - name: Publish to the Azure Artifacts feed
         env:
           GH_TOKEN: ${{ github.token }}
@@ -255,10 +262,5 @@ jobs:
           ADO_PROJECT: ${{ vars.ADO_PROJECT }}
           ADO_FEED: ${{ vars.ADO_FEED || 'gatelo' }}
         run: |
-          set -euo pipefail
-          # The pins job pushes the new lock to main; this checkout predates it, so
-          # pin the lock locally to the release just built and verify against that.
-          scripts/bump-release-pins.sh "$TAG" "$SUMS"
-          az extension add --name azure-devops --only-show-errors
           scripts/publish-ado-feed.sh --organization "$ADO_ORGANIZATION" \
             --project "$ADO_PROJECT" --feed "$ADO_FEED"
