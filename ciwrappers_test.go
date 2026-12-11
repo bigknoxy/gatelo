@@ -44,6 +44,7 @@ type ciStep struct {
 func runBash(t *testing.T, script string, env map[string]string) (string, error) {
 	t.Helper()
 	cmd := exec.Command("bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script)
+	cmd.Dir = t.TempDir() // relative paths a script writes stay out of the source tree
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
