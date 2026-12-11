@@ -24,6 +24,7 @@ const (
 	statusName     = "gate"
 	maxDescription = 256
 	textComment    = 1
+	maxPages       = 50
 )
 
 // Doer sends one request. *tracker.Client is one.
@@ -129,18 +130,16 @@ func Decorate(ctx context.Context, d Doer, e Env, r *decorate.Report, mode decor
 
 // iterations returns the newest iteration of commit and the newest of all.
 func iterations(ctx context.Context, d Doer, pr, commit string) (scanned, latest int, err error) {
-	var list struct {
-		Value []struct {
-			ID              int `json:"id"`
-			SourceRefCommit struct {
-				CommitID string `json:"commitId"`
-			} `json:"sourceRefCommit"`
-		} `json:"value"`
+	var items []struct {
+		ID              int `json:"id"`
+		SourceRefCommit struct {
+			CommitID string `json:"commitId"`
+		} `json:"sourceRefCommit"`
 	}
-	if err := call(ctx, d, http.MethodGet, pr+"/iterations"+apiVersion, nil, &list); err != nil {
+	if err := list(ctx, d, pr+"/iterations"+apiVersion, &items); err != nil {
 		return 0, 0, err
 	}
-	for _, it := range list.Value {
+	for _, it := range items {
 		latest = max(latest, it.ID)
 		if strings.EqualFold(it.SourceRefCommit.CommitID, commit) {
 			scanned = max(scanned, it.ID)
@@ -167,13 +166,11 @@ func upsertThread(ctx context.Context, d Doer, e Env, pr, summary, threadStatus 
 	if connection.User.ID == "" {
 		return errors.New("the token has no identity")
 	}
-	var list struct {
-		Value []thread `json:"value"`
-	}
-	if err := call(ctx, d, http.MethodGet, pr+"/threads"+apiVersion, nil, &list); err != nil {
+	var threads []thread
+	if err := list(ctx, d, pr+"/threads"+apiVersion, &threads); err != nil {
 		return err
 	}
-	for _, t := range list.Value {
+	for _, t := range threads {
 		if t.IsDeleted || len(t.Comments) == 0 {
 			continue
 		}
@@ -204,31 +201,45 @@ func describe(r *decorate.Report) string {
 	return mdsafe.Plain("Quality gate failed: "+strconv.Itoa(len(r.Findings))+" findings in new code", maxDescription)
 }
 
-// call sends in as JSON and decodes the answer into out; either may be nil. A
-// response body never goes into an error: it is not ours.
-func call(ctx context.Context, d Doer, method, url string, in, out any) error {
+// send marshals in when present and performs the request.
+func send(ctx context.Context, d Doer, method, url string, in any) (*tracker.Response, error) {
 	var body []byte
 	h := http.Header{"Accept": {"application/json"}, "User-Agent": {"gatelo"}}
 	if in != nil {
 		data, err := json.Marshal(in)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		body = data
 		h.Set("Content-Type", "application/json")
 	}
-	resp, err := d.Do(ctx, method, url, h, body)
-	if err != nil {
-		return err
-	}
+	return d.Do(ctx, method, url, h, body)
+}
+
+// check turns a non-success response into an error. A body never goes into an
+// error: it is not ours.
+func check(resp *tracker.Response) error {
 	switch resp.Status {
 	case http.StatusOK:
+		return nil
 	case http.StatusNonAuthoritativeInfo, http.StatusUnauthorized, http.StatusForbidden:
 		// 203 is the sign-in page that a refused token gets.
 		return fmt.Errorf("HTTP %d: give the build service identity of the project the permission "+
 			`"Contribute to pull requests" on the repository`, resp.Status)
 	default:
 		return fmt.Errorf("HTTP %d", resp.Status)
+	}
+}
+
+// call sends in as JSON and decodes the answer into out; either may be nil. A
+// response body never goes into an error: it is not ours.
+func call(ctx context.Context, d Doer, method, url string, in, out any) error {
+	resp, err := send(ctx, d, method, url, in)
+	if err != nil {
+		return err
+	}
+	if err := check(resp); err != nil {
+		return err
 	}
 	if out == nil {
 		return nil
@@ -237,4 +248,43 @@ func call(ctx context.Context, d Doer, method, url string, in, out any) error {
 		return errors.New("the response is not the expected JSON")
 	}
 	return nil
+}
+
+// pageURL adds the continuation token to a list URL that already carries
+// api-version, as the continuationToken query parameter.
+func pageURL(base, token string) string {
+	if token == "" {
+		return base
+	}
+	return base + "&continuationToken=" + url.QueryEscape(token)
+}
+
+// list GETs base and follows the x-ms-continuationtoken response header until it
+// is absent, decoding each page's value array into out. It fails closed: more
+// than maxPages pages is an error and out is not returned.
+func list[T any](ctx context.Context, d Doer, base string, out *[]T) error {
+	token := ""
+	for page := 1; ; page++ {
+		resp, err := send(ctx, d, http.MethodGet, pageURL(base, token), nil)
+		if err != nil {
+			return err
+		}
+		if err := check(resp); err != nil {
+			return err
+		}
+		var value struct {
+			Items []T `json:"value"`
+		}
+		if err := json.Unmarshal(resp.Body, &value); err != nil {
+			return errors.New("the response is not the expected JSON")
+		}
+		*out = append(*out, value.Items...)
+		token = strings.TrimSpace(resp.Header.Get("x-ms-continuationtoken"))
+		if token == "" {
+			return nil
+		}
+		if page == maxPages {
+			return fmt.Errorf("continuation cap of %d pages exceeded", maxPages)
+		}
+	}
 }
