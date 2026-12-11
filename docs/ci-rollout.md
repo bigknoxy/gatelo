@@ -50,12 +50,20 @@ shasum -a 256 dist-gh/SHA256SUMS                                  # the digest t
 ```
 
 See "Verifying a release" in the [README](../README.md) for the signature and provenance checks.
-For Azure DevOps, publish the same files to the feed:
+For Azure DevOps, the `ado-feed` job of `auto-release.yml` publishes the same files to the feed
+once the `ADO_ORGANIZATION` and `ADO_PROJECT` repository variables (and `ADO_FEED` if the feed is
+not named `gatelo`) and an `ADO_FEED_PAT` secret with Packaging read and write are set in the
+`release` environment. To publish by hand, after signing in with `az login`:
 
 ```
-az artifacts universal publish --organization https://dev.azure.com/<org> --project <project> \
-  --scope project --feed gatelo --name gatelo --version X.Y.Z --path dist-gh
+scripts/publish-ado-feed.sh --organization https://dev.azure.com/<org> --project <project> --dry-run
+scripts/publish-ado-feed.sh --organization https://dev.azure.com/<org> --project <project>
 ```
+
+The script downloads the release pinned in `deploy/gatelo-release.lock`, refuses to publish unless
+`SHA256SUMS` matches the lock and every file matches `SHA256SUMS`, then publishes it as universal
+package `gatelo`. Then point the wrapper template in your templates repository at the new version
+and `sha256sums`, and tag that repository so pipelines can pin the tag.
 
 ## GitHub Actions
 

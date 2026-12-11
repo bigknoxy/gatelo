@@ -209,13 +209,24 @@ steps:
             echo "##vso[task.logissue type=warning]gatelo decorate skipped: the checkout is not the pull request source commit."
             exit 0
           fi
-          # The flag is always passed, so gatelo.yml alone never decides it.
-          if ! "$GATELO_TEMP/gatelo-bin/gatelo" decorate --platform ado \
+          # The flag is always passed, so gatelo.yml alone never decides it. Its output
+          # carries paths and messages from the SARIF and the server: neutralise logging commands.
+          set +e
+          "$GATELO_TEMP/gatelo-bin/gatelo" decorate --platform ado \
             --sarif "$GATELO_STAGING/gatelo/gatelo.sarif" \
-            --result "$GATELO_TEMP/gatelo-result.json" --security-details "$GATELO_SECURITY_DETAILS"; then
+            --result "$GATELO_TEMP/gatelo-result.json" --security-details "$GATELO_SECURITY_DETAILS" 2>&1 |
+            LC_ALL=C sed 's/##vso\[/##vso_[/g; s/##\[/##_[/g'
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
             echo "##vso[task.logissue type=warning]gatelo decorate failed; the gate result is unchanged."
           fi
+          exit 0
         displayName: gatelo decorate
+        # The step holds System.AccessToken: it may set no variable and run no command
+        # beyond warnings.
+        target:
+          commands: restricted
+          settableVariables: none
         # Runs only when the agent says the PR is not a fork, so System.AccessToken is never mapped into a fork build.
         condition: and(succeededOrFailed(), eq(variables['Build.Reason'], 'PullRequest'), eq(variables['System.PullRequest.IsFork'], 'False'), or(eq(variables['GateloScanStatus'], '0'), eq(variables['GateloScanStatus'], '1')))
         env:
@@ -237,16 +248,20 @@ steps:
           out="$GATELO_STAGING/gatelo"
           flags=()
           if [ "$(echo "$GATELO_REPORT_DRY_RUN" | tr "[:upper:]" "[:lower:]")" = true ]; then flags+=(--dry-run); fi
+          set +e
+          # Neutralise logging commands: the JSON and errors carry rule IDs and paths from the SARIF.
           "$GATELO_TEMP/gatelo-bin/gatelo" report --tracker ado \
-            --sarif "$out/gatelo.sarif" "${flags[@]}" > "$out/gatelo-report.json"
+            --sarif "$out/gatelo.sarif" ${flags[@]+"${flags[@]}"} > "$out/gatelo-report.json" 2> "$GATELO_TEMP/gatelo-report.err"
           status=$?
-          # Neutralise logging commands: the JSON carries rule IDs and paths from the SARIF.
-          sed 's/##vso\[/##vso_[/g; s/##\[/##_[/g' "$out/gatelo-report.json"
+          LC_ALL=C sed 's/##vso\[/##vso_[/g; s/##\[/##_[/g' "$out/gatelo-report.json" "$GATELO_TEMP/gatelo-report.err"
           if [ "$status" -eq 2 ]; then
             echo "##vso[task.logissue type=warning]gatelo report failed (exit 2); the gate result is unchanged."
           fi
           exit 0
         displayName: gatelo report
+        target:
+          commands: restricted
+          settableVariables: none
         condition: and(succeededOrFailed(), ne(variables['Build.Reason'], 'PullRequest'), or(eq(variables['GateloScanStatus'], '0'), eq(variables['GateloScanStatus'], '1')))
         env:
           SYSTEM_ACCESSTOKEN: $(System.AccessToken)
