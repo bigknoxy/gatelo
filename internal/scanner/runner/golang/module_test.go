@@ -17,7 +17,7 @@ func goRootWith(t *testing.T, version string) string {
 
 // checkModule runs both halves, as the adapters do across Prepare and Env.
 func checkModule(root, goRoot string) error {
-	directive, err := CheckLayout(root)
+	directive, _, err := CheckLayout(root, nil)
 	if err != nil {
 		return err
 	}
@@ -106,7 +106,7 @@ func TestCheckLayoutLocalReplace(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()
 			write(t, root, map[string]string{"go.mod": "module m\n\n" + c.replace + "\n"})
-			_, err := CheckLayout(root)
+			_, _, err := CheckLayout(root, nil)
 			if c.want == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -127,7 +127,7 @@ func TestCheckLayoutVendorLocalReplace(t *testing.T) {
 		"go.mod":             "module m\n",
 		"vendor/modules.txt": "# example.com/old v1.0.0 => ../local\n# example.com/old => ../local\n",
 	})
-	_, err := CheckLayout(root)
+	_, _, err := CheckLayout(root, nil)
 	want := "go.mod replace to a local path unsupported: ../local"
 	if err == nil || err.Error() != want {
 		t.Fatalf("err=%v, want %q", err, want)
@@ -192,7 +192,7 @@ func TestCheckLayoutVendorLocalReplaceQuoted(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			write(t, root, map[string]string{"go.mod": "module m\n", "vendor/modules.txt": line + "\n"})
-			_, err := CheckLayout(root)
+			_, _, err := CheckLayout(root, nil)
 			if err == nil || !strings.HasPrefix(err.Error(), "go.mod replace to a local path unsupported: ../a") {
 				t.Fatalf("err=%v", err)
 			}
@@ -201,7 +201,7 @@ func TestCheckLayoutVendorLocalReplaceQuoted(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, map[string]string{"go.mod": "module m\n",
 		"vendor/modules.txt": "# example.com/old v1.0.0 => example.com/new v1.2.3\n"})
-	if _, err := CheckLayout(root); err != nil {
+	if _, _, err := CheckLayout(root, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -209,7 +209,7 @@ func TestCheckLayoutVendorLocalReplaceQuoted(t *testing.T) {
 func TestCheckLayoutMalformedReplace(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, map[string]string{"go.mod": "module m\n\nreplace a => \"../x\n"})
-	if _, err := CheckLayout(root); err == nil {
+	if _, _, err := CheckLayout(root, nil); err == nil {
 		t.Fatal("unterminated string accepted")
 	}
 }
@@ -227,7 +227,7 @@ func TestPrepareVendorSymlinkBeforeRead(t *testing.T) {
 		if err := os.Symlink(outside, filepath.Join(root, "vendor")); err != nil {
 			t.Fatal(err)
 		}
-		err := Prepare(root, t.TempDir())
+		err := Prepare(root, t.TempDir(), nil)
 		if err == nil || !strings.Contains(err.Error(), "symlink in vendor unsupported: vendor") ||
 			strings.Contains(err.Error(), "local path") {
 			t.Fatalf("err=%v", err)
@@ -241,7 +241,7 @@ func TestPrepareVendorSymlinkBeforeRead(t *testing.T) {
 		if err := os.Symlink(filepath.Join(outside, "m.txt"), filepath.Join(root, "vendor", "modules.txt")); err != nil {
 			t.Fatal(err)
 		}
-		err := Prepare(root, t.TempDir())
+		err := Prepare(root, t.TempDir(), nil)
 		if err == nil || !strings.Contains(err.Error(), "symlink in vendor unsupported: vendor/modules.txt") ||
 			strings.Contains(err.Error(), "local path") {
 			t.Fatalf("err=%v", err)
@@ -250,9 +250,48 @@ func TestPrepareVendorSymlinkBeforeRead(t *testing.T) {
 	t.Run("modules.txt is a directory", func(t *testing.T) {
 		root := t.TempDir()
 		write(t, root, map[string]string{"go.mod": modFile, "a.go": "package m\n", "vendor/modules.txt/x": "x"})
-		err := Prepare(root, t.TempDir())
+		err := Prepare(root, t.TempDir(), nil)
 		if err == nil || !strings.Contains(err.Error(), "vendor/modules.txt is not a regular file") {
 			t.Fatalf("err=%v", err)
 		}
 	})
+}
+
+func TestCheckLayoutExcludedNested(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{
+		"go.mod":                  modFile,
+		"a.go":                    "package m\n",
+		"spikes/ts/go.mod":        "module x\n",
+		"spikes/ts/x.go":          "package x\n",
+		"spikes/ts/b_wasm/go.mod": "module y\n",
+		"spikes/ts/b_wasm/y.go":   "package y\n",
+		"other/go.mod":            "module z\n",
+	})
+	if _, _, err := CheckLayout(root, []string{"spikes/**"}); err == nil ||
+		!strings.Contains(err.Error(), "other/go.mod") || strings.Contains(err.Error(), "spikes") {
+		t.Fatalf("partial exclude: err=%v", err)
+	}
+	_, skip, err := CheckLayout(root, []string{"spikes/**", "other"})
+	if err != nil {
+		t.Fatalf("err=%v", err)
+	}
+	if strings.Join(skip, ",") != "other,spikes/ts/b_wasm,spikes/ts" {
+		t.Fatalf("skip=%v", skip)
+	}
+	inv, err := Scan(root, skip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(inv.Analysed, ",") != "a.go" || len(inv.Skipped) != 2 {
+		t.Fatalf("inv=%+v", inv)
+	}
+	for _, s := range inv.Skipped {
+		if s.Reason != reasonExcludedMod {
+			t.Fatalf("skipped=%+v", s)
+		}
+	}
+	if underAny([]string{"spikes/ts"}, "spikes/tsx/a.go") {
+		t.Fatal("prefix must stop at a segment boundary")
+	}
 }

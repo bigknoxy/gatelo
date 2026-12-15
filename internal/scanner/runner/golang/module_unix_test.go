@@ -18,7 +18,7 @@ func TestPrepareVendorFIFOModulesTxt(t *testing.T) {
 	}
 	t.Setenv("GATELO_GOMODCACHE", "")
 	done := make(chan error, 1)
-	go func() { done <- Prepare(root, t.TempDir()) }()
+	go func() { done <- Prepare(root, t.TempDir(), nil) }()
 	select {
 	case err := <-done:
 		if err == nil || !strings.Contains(err.Error(), "vendor/modules.txt is not a regular file") {

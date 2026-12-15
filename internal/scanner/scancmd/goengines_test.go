@@ -28,7 +28,7 @@ func Upper(s string) string {
 `
 
 func TestAdaptersRegistered(t *testing.T) {
-	got, err := selectEngines([]string{"staticcheck", "gosec"})
+	got, err := selectEngines([]string{"staticcheck", "gosec"}, nil)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("got=%v err=%v", got, err)
 	}

@@ -98,7 +98,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			runnable = append(runnable, n)
 		}
 	}
-	selected, err := selectEngines(runnable)
+	selected, err := selectEngines(runnable, nil)
 	if err != nil {
 		fmt.Fprintf(stderr, "gatelo scan: %v\n", err)
 		fs.Usage()
@@ -133,6 +133,11 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	cfg, err := loadConfig(absRoot, configPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "gatelo scan: config: %v\n", err)
+		return 2
+	}
+	// Names were validated above; rebuild with sources.exclude now it is known.
+	if selected, err = selectEngines(runnable, cfg.Exclude); err != nil {
+		fmt.Fprintf(stderr, "gatelo scan: %v\n", err)
 		return 2
 	}
 	if len(sarifPaths) == 0 {

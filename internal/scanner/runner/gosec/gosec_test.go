@@ -34,6 +34,28 @@ func TestArgv(t *testing.T) {
 	}
 }
 
+func TestArgvExcludedNestedModule(t *testing.T) {
+	root := t.TempDir()
+	for f, body := range map[string]string{
+		"go.mod":            "module m\n\ngo 1.22\n",
+		"a.go":              "package m\n",
+		"spikes/ts/go.mod":  "module ts\n\ngo 1.22\n",
+		"spikes/ts/main.go": "package main\n",
+	} {
+		p := filepath.Join(root, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := Adapter{Exclude: []string{"spikes/**"}}.Argv("/x/gosec", root, "/tmp/o.sarif")
+	if n := len(got); got[n-1] != "./..." || got[n-2] != "-exclude-dir=spikes/ts" {
+		t.Fatalf("%v", got)
+	}
+}
+
 func TestSucceeded(t *testing.T) {
 	for code, want := range map[int]bool{0: true, 1: false, 2: false, -1: false} {
 		if got := (Adapter{}).Succeeded(code); got != want {
@@ -175,7 +197,7 @@ const cleanJSON = `{"Golang errors":{},"Issues":[],"Stats":{"files":1,"lines":5,
 
 func runtimes(t *testing.T) map[string]string {
 	restore := golang.SetGoListRunnerForTesting(func(_ context.Context, root, _ string, _ []string) ([]byte, error) {
-		inv, err := golang.Scan(root)
+		inv, err := golang.Scan(root, nil)
 		if err != nil {
 			return nil, err
 		}

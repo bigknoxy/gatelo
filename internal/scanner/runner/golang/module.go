@@ -6,8 +6,11 @@ import (
 	"go/version"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
+
+	"gatelo/internal/scanner/config"
 )
 
 // maxNestedShown bounds the nested go.mod paths an error names.
@@ -25,45 +28,51 @@ const maxNestedShown = 10
 //
 // It does not compare the directive with the toolchain: the runtime directory
 // is not known until Env. See CheckToolchain.
-func CheckLayout(root string) (string, error) {
+//
+// A nested module whose go.mod path or directory matches a sources.exclude
+// glob is not refused: its directory is returned in skip, and Scan records
+// its Go files as skipped. Its findings would be dropped anyway, and "./..."
+// never enters it.
+func CheckLayout(root string, exclude []string) (directive string, skip []string, err error) {
 	goMod := filepath.Join(root, "go.mod")
 	fi, err := os.Lstat(goMod)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return "", errors.New("no go.mod at tree root")
+		return "", nil, errors.New("no go.mod at tree root")
 	case err != nil:
-		return "", err
+		return "", nil, err
 	case !fi.Mode().IsRegular():
-		return "", errors.New("go.mod at tree root is not a regular file")
+		return "", nil, errors.New("go.mod at tree root is not a regular file")
 	}
 	for _, name := range []string{"go.work", "go.work.sum"} {
 		if _, err := os.Lstat(filepath.Join(root, name)); err == nil {
-			return "", errors.New("go.work workspaces unsupported; scan each module")
+			return "", nil, errors.New("go.work workspaces unsupported; scan each module")
 		} else if !errors.Is(err, fs.ErrNotExist) {
-			return "", err
+			return "", nil, err
 		}
 	}
 	if err := checkVendor(root); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if err := checkNested(root); err != nil {
-		return "", err
+	skip, err = checkNested(root, exclude)
+	if err != nil {
+		return "", nil, err
 	}
 	data, err := os.ReadFile(goMod)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := checkLocalReplacements(string(data)); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := checkVendorReplacements(root); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	directive := goDirective(string(data))
+	directive = goDirective(string(data))
 	if directive != "" && !version.IsValid("go"+directive) {
-		return "", fmt.Errorf("go.mod has an invalid go directive %q", directive)
+		return "", nil, fmt.Errorf("go.mod has an invalid go directive %q", directive)
 	}
-	return directive, nil
+	return directive, skip, nil
 }
 
 // checkVendor makes vendor/modules.txt safe to read: vendor must be a real
@@ -127,8 +136,8 @@ func CheckToolchain(directive, goRoot string) error {
 }
 
 // checkNested refuses go.mod files below the root module.
-func checkNested(root string) error {
-	var found []string
+func checkNested(root string, exclude []string) ([]string, error) {
+	var found, skip []string
 	total := 0
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -151,24 +160,51 @@ func checkNested(root string) error {
 			if rel == "go.mod" {
 				return nil
 			}
+			rel = filepath.ToSlash(rel)
+			dir := path.Dir(rel)
+			if excludedPath(exclude, rel) || excludedPath(exclude, dir) {
+				skip = append(skip, dir)
+				return nil
+			}
 			total++
 			if len(found) < maxNestedShown {
-				found = append(found, filepath.ToSlash(rel))
+				found = append(found, rel)
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if total == 0 {
-		return nil
+		return skip, nil
 	}
 	msg := "nested modules unsupported; scan each module separately (found " + strings.Join(found, ", ")
 	if total > len(found) {
 		msg += fmt.Sprintf(", and %d more", total-len(found))
 	}
-	return errors.New(msg + ")")
+	return nil, errors.New(msg + ")")
+}
+
+// excludedPath reports whether p matches any sources.exclude glob. The globs
+// were validated when the config loaded.
+func excludedPath(exclude []string, p string) bool {
+	for _, g := range exclude {
+		if ok, _ := config.Match(g, p); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// underAny reports whether rel is a dir in dirs or lies below one.
+func underAny(dirs []string, rel string) bool {
+	for _, d := range dirs {
+		if rel == d || strings.HasPrefix(rel, d+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // pinnedVersion reads the toolchain version, such as "go1.27.5", from the

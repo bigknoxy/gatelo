@@ -73,7 +73,7 @@ func TestScan(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()
 			write(t, root, c.files)
-			inv, err := Scan(root)
+			inv, err := Scan(root, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -98,7 +98,7 @@ func TestScanSymlinkedFileFails(t *testing.T) {
 	if err := os.Symlink(filepath.Join(outside, "x.go"), filepath.Join(root, "evil.go")); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Scan(root)
+	_, err := Scan(root, nil)
 	if err == nil || !strings.Contains(err.Error(), "evil.go") {
 		t.Fatalf("err=%v", err)
 	}
@@ -117,7 +117,7 @@ func TestScanSymlinkedDirFails(t *testing.T) {
 			if err := os.Symlink(outside, filepath.Join(root, filepath.FromSlash(rel))); err != nil {
 				t.Fatal(err)
 			}
-			_, err := Scan(root)
+			_, err := Scan(root, nil)
 			if err == nil || err.Error() != "symlinked directory unsupported: "+rel {
 				t.Fatalf("err=%v", err)
 			}
@@ -138,7 +138,7 @@ func TestScanSymlinkedEngineInputsFail(t *testing.T) {
 			if err := os.Symlink(filepath.Join(outside, "f"), filepath.Join(root, filepath.FromSlash(name))); err != nil {
 				t.Fatal(err)
 			}
-			_, err := Scan(root)
+			_, err := Scan(root, nil)
 			if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "symlink") {
 				t.Fatalf("err=%v", err)
 			}
@@ -160,7 +160,7 @@ func TestScanSymlinkedOtherFileAllowed(t *testing.T) {
 	if err := os.Symlink(filepath.Join(outside, "missing"), filepath.Join(root, "dangling")); err != nil {
 		t.Fatal(err)
 	}
-	inv, err := Scan(root)
+	inv, err := Scan(root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestScanSymlinkInVendorIgnored(t *testing.T) {
 	if err := os.Symlink("/etc/passwd", filepath.Join(root, "vendor", "evil.go")); err != nil {
 		t.Fatal(err)
 	}
-	inv, err := Scan(root)
+	inv, err := Scan(root, nil)
 	if err == nil || err.Error() != "symlink in vendor unsupported: vendor/evil.go" {
 		t.Fatalf("inventory=%+v err=%v", inv, err)
 	}
@@ -193,7 +193,7 @@ func TestScanSymlinkDirInVendor(t *testing.T) {
 	if err := os.Symlink(t.TempDir(), filepath.Join(root, "vendor", "linked")); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Scan(root)
+	_, err := Scan(root, nil)
 	if err == nil || err.Error() != "symlink in vendor unsupported: vendor/linked" {
 		t.Fatalf("err=%v", err)
 	}

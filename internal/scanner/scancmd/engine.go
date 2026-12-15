@@ -30,7 +30,9 @@ var adapters = []runner.Adapter{gitleaks.Adapter{}, ruff.Adapter{}, staticcheck.
 // may be set. It is a variable so tests can substitute a fake engine.
 var provision = provisionPinned
 
-func selectEngines(names []string) ([]runner.Adapter, error) {
+// selectEngines returns the adapters for names. exclude is sources.exclude;
+// the Go engines use it to skip excluded nested modules.
+func selectEngines(names, exclude []string) ([]runner.Adapter, error) {
 	var out []runner.Adapter
 	seen := map[string]bool{}
 	for _, n := range names {
@@ -40,7 +42,14 @@ func selectEngines(names []string) ([]runner.Adapter, error) {
 		}
 		if !seen[n] {
 			seen[n] = true
-			out = append(out, adapters[i])
+			a := adapters[i]
+			switch a.(type) {
+			case gosec.Adapter:
+				a = gosec.Adapter{Exclude: exclude}
+			case staticcheck.Adapter:
+				a = staticcheck.Adapter{Exclude: exclude}
+			}
+			out = append(out, a)
 		}
 	}
 	return out, nil

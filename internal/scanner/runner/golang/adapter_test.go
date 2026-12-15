@@ -27,7 +27,7 @@ func TestPrepareEnvRoundTrip(t *testing.T) {
 	write(t, root, map[string]string{"go.mod": modFile, "a.go": "package m\n", "testdata/x.go": "package x\n"})
 	dir := t.TempDir()
 	t.Setenv("GATELO_GOMODCACHE", "")
-	if err := Prepare(root, dir); err != nil {
+	if err := Prepare(root, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, d := range []string{"home", "xdgcache", "localappdata", "appdata"} {
@@ -64,7 +64,7 @@ func TestPrepareVendorAndModCache(t *testing.T) {
 	cache := t.TempDir()
 	t.Setenv("GATELO_GOMODCACHE", cache)
 	dir := t.TempDir()
-	if err := Prepare(root, dir); err != nil {
+	if err := Prepare(root, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	env, err := Env(runner.EnvInput{Dir: dir, Runtimes: map[string]string{"go": runtimeDir(t, "go1.27.5\n")}})
@@ -110,7 +110,7 @@ func TestPrepareFails(t *testing.T) {
 				}
 			}
 			t.Setenv("GATELO_GOMODCACHE", c.cache)
-			err := Prepare(root, t.TempDir())
+			err := Prepare(root, t.TempDir(), nil)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("got %v, want %q", err, c.want)
 			}
@@ -123,7 +123,7 @@ func TestEnvFails(t *testing.T) {
 	write(t, root, map[string]string{"go.mod": "module m\n\ngo 1.99\n", "a.go": "package m\n"})
 	t.Setenv("GATELO_GOMODCACHE", "")
 	dir := t.TempDir()
-	if err := Prepare(root, dir); err != nil {
+	if err := Prepare(root, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	_, err := Env(runner.EnvInput{Dir: dir, Runtimes: map[string]string{"go": runtimeDir(t, "go1.27.5\n")}})
@@ -154,7 +154,7 @@ func TestVerifyInventoryRejectsNewerToolchainDirective(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, map[string]string{"go.mod": "module m\n\ngo 1.99\n", "a.go": "package m\n"})
 	dir := t.TempDir()
-	if err := Prepare(root, dir); err != nil {
+	if err := Prepare(root, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	in := runner.EnvInput{Dir: dir, Runtimes: map[string]string{"go": runtimeDir(t, "go1.27.5\n")}}
@@ -169,7 +169,7 @@ func TestEnvNoRuntime(t *testing.T) {
 	write(t, root, map[string]string{"go.mod": modFile, "a.go": "package m\n"})
 	t.Setenv("GATELO_GOMODCACHE", "")
 	dir := t.TempDir()
-	if err := Prepare(root, dir); err != nil {
+	if err := Prepare(root, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Env(runner.EnvInput{Dir: dir}); err == nil {

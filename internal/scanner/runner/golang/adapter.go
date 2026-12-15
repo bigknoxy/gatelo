@@ -29,12 +29,14 @@ var envDirs = []string{"home", "xdgcache", "localappdata", "appdata"}
 // Prepare checks the module layout, inventories the tree, resolves the module
 // mode and cache, and records them in dir. An invalid GATELO_GOMODCACHE fails
 // here, before the engine starts.
-func Prepare(root, dir string) error {
-	directive, err := CheckLayout(root)
+//
+// exclude is sources.exclude; see CheckLayout.
+func Prepare(root, dir string, exclude []string) error {
+	directive, skip, err := CheckLayout(root, exclude)
 	if err != nil {
 		return err
 	}
-	inv, err := Scan(root)
+	inv, err := Scan(root, skip)
 	if err != nil {
 		return fmt.Errorf("listing Go files: %w", err)
 	}

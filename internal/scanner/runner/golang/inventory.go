@@ -25,6 +25,7 @@ const (
 	reasonIgnoredDir  = "go-ignored-dir"
 	reasonConstraints = "build-constraints"
 	reasonCgo         = "cgo"
+	reasonExcludedMod = "excluded-nested-module"
 )
 
 // Inventory is the tree's Go files as the engines will see them.
@@ -54,7 +55,10 @@ func hostContext() build.Context {
 // engines do not report on. A symlink to a directory, or one named go.mod,
 // go.sum, staticcheck.conf or *.go in any case, is an error, because the engines
 // read through it and the target may lie outside root.
-func Scan(root string) (Inventory, error) {
+//
+// Go files under a directory in skipMods (excluded nested modules) are
+// recorded as skipped, not analysed.
+func Scan(root string, skipMods []string) (Inventory, error) {
 	var inv Inventory
 	ctxt := hostContext()
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -86,6 +90,10 @@ func Scan(root string) (Inventory, error) {
 			return scanSymlink(p, rel)
 		}
 		if !d.Type().IsRegular() || !strings.EqualFold(ext, ".go") {
+			return nil
+		}
+		if underAny(skipMods, rel) {
+			inv.Skipped = append(inv.Skipped, runner.SkippedFile{Path: rel, Reason: reasonExcludedMod})
 			return nil
 		}
 		if ext != ".go" {

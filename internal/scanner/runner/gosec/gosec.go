@@ -29,7 +29,11 @@ import (
 // as the SARIF to -out. SARIF keeps no trace of a package that failed to load,
 // the JSON report does ("Golang errors") and counts the files it visited
 // ("Stats"), which Validate checks.
-type Adapter struct{}
+type Adapter struct {
+	// Exclude is sources.exclude: nested modules it matches are skipped
+	// rather than refused.
+	Exclude []string
+}
 
 var (
 	_ runner.Adapter              = Adapter{}
@@ -47,8 +51,17 @@ var (
 func (Adapter) Name() string { return "gosec" }
 
 // Argv builds the command line. The working directory is root.
-func (Adapter) Argv(exe, _, out string) []string {
-	return []string{exe, "-fmt", "sarif", "-out", out, "-stdout", "-verbose", "json", "-no-fail", "-tests", "-nosec", "-exclude-generated=false", "./..."}
+func (a Adapter) Argv(exe, root, out string) []string {
+	argv := []string{exe, "-fmt", "sarif", "-out", out, "-stdout", "-verbose", "json", "-no-fail", "-tests", "-nosec", "-exclude-generated=false"}
+	// gosec walks directories itself and, unlike go list, does not stop at a
+	// nested module, so modules excluded by sources.exclude are named here.
+	// Prepare already ran the same check, so an error here cannot occur.
+	if _, skip, err := golang.CheckLayout(root, a.Exclude); err == nil {
+		for _, d := range skip {
+			argv = append(argv, "-exclude-dir="+d)
+		}
+	}
+	return append(argv, "./...")
 }
 
 // Stdout: the JSON report is captured for Validate.
@@ -61,7 +74,9 @@ func (Adapter) Succeeded(code int) bool { return code == 0 }
 func (Adapter) Applies(root string) (bool, string, error) { return golang.Applies(root) }
 
 // Prepare checks the module layout and records the inventory.
-func (Adapter) Prepare(root, dir string) ([]string, error) { return nil, golang.Prepare(root, dir) }
+func (a Adapter) Prepare(root, dir string) ([]string, error) {
+	return nil, golang.Prepare(root, dir, a.Exclude)
+}
 
 // Env is the hermetic Go environment.
 func (Adapter) Env(in runner.EnvInput) ([]string, error) { return golang.Env(in) }
