@@ -128,7 +128,7 @@ func fakeEngine(t *testing.T, stdoutFile string) string {
 
 func runtimes(t *testing.T) map[string]string {
 	restore := golang.SetGoListRunnerForTesting(func(_ context.Context, root, _ string, _ []string) ([]byte, error) {
-		inv, err := golang.Scan(root)
+		inv, err := golang.Scan(root, nil)
 		if err != nil {
 			return nil, err
 		}

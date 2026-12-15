@@ -98,8 +98,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			runnable = append(runnable, n)
 		}
 	}
-	selected, err := selectEngines(runnable)
-	if err != nil {
+	// Validate engine names before the config loads; the adapters are built
+	// again below with sources.exclude.
+	if _, err := selectEngines(runnable, nil); err != nil {
 		fmt.Fprintf(stderr, "gatelo scan: %v\n", err)
 		fs.Usage()
 		return 2
@@ -133,6 +134,12 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	cfg, err := loadConfig(absRoot, configPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "gatelo scan: config: %v\n", err)
+		return 2
+	}
+	// Names were validated above; rebuild with sources.exclude now it is known.
+	selected, err := selectEngines(runnable, cfg.Exclude)
+	if err != nil {
+		fmt.Fprintf(stderr, "gatelo scan: %v\n", err)
 		return 2
 	}
 	if len(sarifPaths) == 0 {

@@ -20,7 +20,11 @@ import (
 // explicitly: every check except the package-comment and naming style checks
 // that fire on most code. -show-ignored reports //lint:ignore'd findings
 // marked suppressed; the runner clears suppressions, so they stay findings.
-type Adapter struct{}
+type Adapter struct {
+	// Exclude is sources.exclude: nested modules it matches are skipped
+	// rather than refused.
+	Exclude []string
+}
 
 var (
 	_ runner.Adapter          = Adapter{}
@@ -57,7 +61,9 @@ func (Adapter) Succeeded(code int) bool { return code == 0 }
 func (Adapter) Applies(root string) (bool, string, error) { return golang.Applies(root) }
 
 // Prepare checks the module layout and records the inventory.
-func (Adapter) Prepare(root, dir string) ([]string, error) { return nil, golang.Prepare(root, dir) }
+func (a Adapter) Prepare(root, dir string) ([]string, error) {
+	return nil, golang.Prepare(root, dir, a.Exclude)
+}
 
 // Env is the hermetic Go environment.
 func (Adapter) Env(in runner.EnvInput) ([]string, error) { return golang.Env(in) }

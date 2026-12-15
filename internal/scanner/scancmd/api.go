@@ -17,7 +17,7 @@ import (
 // programmatic entry point for commands that must re-run the engines that
 // produced a SARIF file (gatelo fix).
 func RunPinned(ctx context.Context, names []string, root string, stderr io.Writer) ([]model.Finding, []runner.Result, error) {
-	selected, err := selectEngines(names)
+	selected, err := selectEngines(names, nil)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -878,6 +878,11 @@ and `[...]` match within one path segment; a whole segment `**` matches zero or 
 matches the whole path, so `vendor/**` matches `vendor/x/y.go` but not `src/vendor/y.go`; use
 `**/vendor/**` for that.
 
+For the Go engines (staticcheck, gosec) a nested module (`go.mod` below the root) is normally an error.
+A nested module whose `go.mod` or directory matches `sources.exclude` is skipped instead: its files are
+reported as skipped (`excluded-nested-module`) and gosec is told to leave its directory out. `gatelo fix`
+does not read `sources.exclude`.
+
 ```yaml
 sources:
   exclude: ["vendor/**", "**/*.generated.cs"]

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -19,7 +20,14 @@ import (
 const spike = "../golang/testdata/spike"
 
 func TestArgv(t *testing.T) {
-	got := Adapter{}.Argv("/x/gosec", "/repo", "/tmp/o.sarif")
+	mod := t.TempDir()
+	if err := os.WriteFile(filepath.Join(mod, "go.mod"), []byte("module m\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := Adapter{}.Argv("/x/gosec", mod, "/tmp/o.sarif")
+	if bad := (Adapter{}).Argv("/x/gosec", "/nonexistent", "/o"); bad[len(bad)-2] != "-exclude-dir=." {
+		t.Fatalf("layout error must fail closed: %v", bad)
+	}
 	want := []string{"/x/gosec", "-fmt", "sarif", "-out", "/tmp/o.sarif", "-stdout", "-verbose", "json",
 		"-no-fail", "-tests", "-nosec", "-exclude-generated=false", "./..."}
 	if !slices.Equal(got, want) {
@@ -31,6 +39,28 @@ func TestArgv(t *testing.T) {
 	// SARIF goes to -out; stdout carries the JSON report Validate reads.
 	if sr, ok := any(Adapter{}).(runner.StdoutReporter); !ok || sr.Stdout() != runner.StdoutCapture {
 		t.Fatal("gosec stdout must be captured")
+	}
+}
+
+func TestArgvExcludedNestedModule(t *testing.T) {
+	root := t.TempDir()
+	for f, body := range map[string]string{
+		"go.mod":            "module m\n\ngo 1.22\n",
+		"a.go":              "package m\n",
+		"spikes/ts/go.mod":  "module ts\n\ngo 1.22\n",
+		"spikes/ts/main.go": "package main\n",
+	} {
+		p := filepath.Join(root, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := Adapter{Exclude: []string{"spikes/**"}}.Argv("/x/gosec", root, "/tmp/o.sarif")
+	if n := len(got); got[n-1] != "./..." || got[n-2] != `-exclude-dir=^(\./)?spikes/ts(/|$)` {
+		t.Fatalf("%v", got)
 	}
 }
 
@@ -175,7 +205,7 @@ const cleanJSON = `{"Golang errors":{},"Issues":[],"Stats":{"files":1,"lines":5,
 
 func runtimes(t *testing.T) map[string]string {
 	restore := golang.SetGoListRunnerForTesting(func(_ context.Context, root, _ string, _ []string) ([]byte, error) {
-		inv, err := golang.Scan(root)
+		inv, err := golang.Scan(root, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -385,4 +415,22 @@ func TestValidateErrorNamesFirstPathSorted(t *testing.T) {
 func jsonStr(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b[1 : len(b)-1])
+}
+
+// TestExcludeDirPattern feeds the pattern through gosec's own transformation
+// (slashes escaped, wrapped in optional separators) and checks siblings stay.
+func TestExcludeDirPattern(t *testing.T) {
+	pat := excludeDirPattern("spikes/ts")
+	re := regexp.MustCompile(`([\\/])?` + strings.ReplaceAll(pat, "/", `\/`) + `([\\/])?`)
+	for p, want := range map[string]bool{
+		"spikes/ts": true, "spikes/ts/sub": true, "./spikes/ts": true,
+		"spikes/ts2": false, "other/spikes/ts": false, "spikes": false,
+	} {
+		if re.MatchString(p) != want {
+			t.Errorf("%s: want %v", p, want)
+		}
+	}
+	if !regexp.MustCompile(excludeDirPattern("a.b[1")).MatchString("a.b[1") {
+		t.Error("metacharacters must be quoted")
+	}
 }
