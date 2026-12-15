@@ -2,5 +2,5 @@
 # in an Azure Pipelines wrapper template. sha256sums is the SHA-256 of the
 # release's SHA256SUMS file: pinning it pins every platform's binary.
 # action.yml reads this file; scripts/check-release-pins.sh keeps docs/ci-rollout.md in step.
-version=v0.1.10
-sha256sums=d8cfcb9a7d838aa44702536e415d024e5076018e3b4095e303e967411f25ef5f
+version=v0.1.11
+sha256sums=cab430e1ca294b988ccddad65120997c92b2d0e15df687d2284e08c3d34453b3
