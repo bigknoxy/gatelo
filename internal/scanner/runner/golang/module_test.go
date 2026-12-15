@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -293,5 +294,25 @@ func TestCheckLayoutExcludedNested(t *testing.T) {
 	}
 	if underAny([]string{"spikes/ts"}, "spikes/tsx/a.go") {
 		t.Fatal("prefix must stop at a segment boundary")
+	}
+}
+
+func TestCheckLayoutModuleInsideExcludedModule(t *testing.T) {
+	root := t.TempDir()
+	for _, f := range []string{"go.mod", "spikes/ts/go.mod", "spikes/ts/sub/go.mod"} {
+		p := filepath.Join(root, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("module m\n\ngo 1.22\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, skip, err := CheckLayout(root, []string{"spikes/ts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(skip, "spikes/ts") || !slices.Contains(skip, "spikes/ts/sub") {
+		t.Fatalf("skip = %v", skip)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gatelo/internal/scanner/config"
@@ -137,7 +138,7 @@ func CheckToolchain(directive, goRoot string) error {
 
 // checkNested refuses go.mod files below the root module.
 func checkNested(root string, exclude []string) ([]string, error) {
-	var found, skip []string
+	var found, skip, mods []string
 	total := 0
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -160,22 +161,34 @@ func checkNested(root string, exclude []string) ([]string, error) {
 			if rel == "go.mod" {
 				return nil
 			}
-			rel = filepath.ToSlash(rel)
-			dir := path.Dir(rel)
-			if excludedPath(exclude, rel) || excludedPath(exclude, dir) {
-				skip = append(skip, dir)
-				return nil
-			}
-			total++
-			if len(found) < maxNestedShown {
-				found = append(found, rel)
-			}
+			mods = append(mods, filepath.ToSlash(rel))
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
+	// A module is skipped when its go.mod or directory is excluded. A module
+	// nested inside a skipped one is skipped with it: go list never enters it.
+	for _, rel := range mods {
+		if dir := path.Dir(rel); excludedPath(exclude, rel) || excludedPath(exclude, dir) {
+			skip = append(skip, dir)
+		}
+	}
+	var kept []string
+	for _, rel := range mods {
+		if dir := path.Dir(rel); underAny(skip, dir) {
+			if !slices.Contains(skip, dir) {
+				kept = append(kept, dir)
+			}
+			continue
+		}
+		total++
+		if len(found) < maxNestedShown {
+			found = append(found, rel)
+		}
+	}
+	skip = append(skip, kept...)
 	if total == 0 {
 		return skip, nil
 	}

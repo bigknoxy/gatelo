@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -19,7 +20,14 @@ import (
 const spike = "../golang/testdata/spike"
 
 func TestArgv(t *testing.T) {
-	got := Adapter{}.Argv("/x/gosec", "/repo", "/tmp/o.sarif")
+	mod := t.TempDir()
+	if err := os.WriteFile(filepath.Join(mod, "go.mod"), []byte("module m\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := Adapter{}.Argv("/x/gosec", mod, "/tmp/o.sarif")
+	if bad := (Adapter{}).Argv("/x/gosec", "/nonexistent", "/o"); bad[len(bad)-2] != "-exclude-dir=." {
+		t.Fatalf("layout error must fail closed: %v", bad)
+	}
 	want := []string{"/x/gosec", "-fmt", "sarif", "-out", "/tmp/o.sarif", "-stdout", "-verbose", "json",
 		"-no-fail", "-tests", "-nosec", "-exclude-generated=false", "./..."}
 	if !slices.Equal(got, want) {
@@ -51,7 +59,7 @@ func TestArgvExcludedNestedModule(t *testing.T) {
 		}
 	}
 	got := Adapter{Exclude: []string{"spikes/**"}}.Argv("/x/gosec", root, "/tmp/o.sarif")
-	if n := len(got); got[n-1] != "./..." || got[n-2] != "-exclude-dir=spikes/ts" {
+	if n := len(got); got[n-1] != "./..." || got[n-2] != `-exclude-dir=^(\./)?spikes/ts(/|$)` {
 		t.Fatalf("%v", got)
 	}
 }
@@ -407,4 +415,22 @@ func TestValidateErrorNamesFirstPathSorted(t *testing.T) {
 func jsonStr(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b[1 : len(b)-1])
+}
+
+// TestExcludeDirPattern feeds the pattern through gosec's own transformation
+// (slashes escaped, wrapped in optional separators) and checks siblings stay.
+func TestExcludeDirPattern(t *testing.T) {
+	pat := excludeDirPattern("spikes/ts")
+	re := regexp.MustCompile(`([\\/])?` + strings.ReplaceAll(pat, "/", `\/`) + `([\\/])?`)
+	for p, want := range map[string]bool{
+		"spikes/ts": true, "spikes/ts/sub": true, "./spikes/ts": true,
+		"spikes/ts2": false, "other/spikes/ts": false, "spikes": false,
+	} {
+		if re.MatchString(p) != want {
+			t.Errorf("%s: want %v", p, want)
+		}
+	}
+	if !regexp.MustCompile(excludeDirPattern("a.b[1")).MatchString("a.b[1") {
+		t.Error("metacharacters must be quoted")
+	}
 }

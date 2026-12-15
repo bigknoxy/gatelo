@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -55,11 +56,14 @@ func (a Adapter) Argv(exe, root, out string) []string {
 	argv := []string{exe, "-fmt", "sarif", "-out", out, "-stdout", "-verbose", "json", "-no-fail", "-tests", "-nosec", "-exclude-generated=false"}
 	// gosec walks directories itself and, unlike go list, does not stop at a
 	// nested module, so modules excluded by sources.exclude are named here.
-	// Prepare already ran the same check, so an error here cannot occur.
-	if _, skip, err := golang.CheckLayout(root, a.Exclude); err == nil {
-		for _, d := range skip {
-			argv = append(argv, "-exclude-dir="+d)
-		}
+	_, skip, err := golang.CheckLayout(root, a.Exclude)
+	if err != nil {
+		// Fail closed: exclude everything, so gosec visits no files and
+		// Validate rejects the run against the inventory.
+		return append(argv, "-exclude-dir=.", "./...")
+	}
+	for _, d := range skip {
+		argv = append(argv, "-exclude-dir="+excludeDirPattern(d))
 	}
 	return append(argv, "./...")
 }
@@ -220,4 +224,12 @@ func ruleSeverity(props map[string]json.RawMessage) (string, error) {
 		return "", errors.New("gosec rule has no severity tag")
 	}
 	return found, nil
+}
+
+// excludeDirPattern anchors one repo-relative directory for gosec, which
+// compiles each -exclude-dir value into an unanchored regular expression and
+// matches it against package directories relative to the root (spikes/ts,
+// or ./spikes/ts). Without anchors spikes/ts would also drop spikes/ts2.
+func excludeDirPattern(dir string) string {
+	return `^(\./)?` + regexp.QuoteMeta(dir) + `(/|$)`
 }
